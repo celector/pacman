@@ -7,12 +7,17 @@ import sys
 import urllib.request
 import os
 
+AVATAR_DIR = os.path.join("avatar et font", "avatar")
+
+
 def download_image(url, filename="avatar.png"):
-    """Télécharge une image depuis une URL"""
+    """Télécharge une image depuis une URL dans le dossier avatar/."""
     try:
+        os.makedirs(AVATAR_DIR, exist_ok=True)
+        dest = os.path.join(AVATAR_DIR, os.path.basename(filename))
         print(f"Téléchargement de {url}...")
-        urllib.request.urlretrieve(url, filename)
-        print(f"Image téléchargée avec succès : {filename}")
+        urllib.request.urlretrieve(url, dest)
+        print(f"Image téléchargée avec succès : {dest}")
         return True
     except Exception as e:
         print(f"Erreur lors du téléchargement : {e}")

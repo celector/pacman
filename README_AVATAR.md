@@ -1,18 +1,10 @@
-# Instructions pour ajouter l'image d'avatar
+# Avatars et fonts
 
-Pour que l'image d'avatar s'affiche dans le jeu, placez votre image dans le dossier du jeu avec l'un de ces noms :
+Placez vos images dans :
 
-- `avatar.png`
-- `avatar.jpg`
-- `avatar.jpeg`
-- `cat_ghost.png`
-- `cat_ghost.jpg`
+- **Avatars** → `avatar et font/avatar/`
+- **Fonts** (fonds de profil) → `avatar et font/font/`
 
-L'image sera automatiquement chargée et affichée dans le menu Avatar.
+Formats acceptés : PNG, JPG, JPEG, WEBP.
 
-## Format recommandé
-
-- Format : PNG ou JPG
-- Taille : L'image sera automatiquement redimensionnée pour s'adapter à l'écran
-- Nom : `avatar.png` (recommandé)
-
+Les menus Avatar et Font chargent automatiquement tout le contenu de ces dossiers.

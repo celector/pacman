@@ -58,7 +58,13 @@ env/
 # Game specific
 savegame.pkl
 *.pkl
+pacman_marketplace.json
+pacman_market_payments.json
+pacman_live_catalog.json
 
 # Logs
 *.log
+
+# Musiques générées (cache)
+.music_cache/
 

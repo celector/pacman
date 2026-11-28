@@ -1,0 +1,150 @@
+"""Paramètres globaux : volume et touches de jeu."""
+import json
+import os
+
+import pygame
+
+SETTINGS_FILE = "pacman_settings.json"
+
+DEFAULT_CONTROLS = {
+    "up": int(pygame.K_UP),
+    "down": int(pygame.K_DOWN),
+    "left": int(pygame.K_LEFT),
+    "right": int(pygame.K_RIGHT),
+}
+
+DEFAULT_SETTINGS = {
+    "music_volume": 0.48,
+    "sfx_volume": 0.6,
+    "controls": DEFAULT_CONTROLS.copy(),
+}
+
+CONTROL_LABELS = {
+    "up": "Haut",
+    "down": "Bas",
+    "left": "Gauche",
+    "right": "Droite",
+}
+
+CONTROL_ORDER = ("up", "down", "left", "right")
+
+FORBIDDEN_BIND_KEYS = {
+    pygame.K_ESCAPE,
+}
+
+
+def _normalize_settings(data):
+    if not isinstance(data, dict):
+        data = {}
+    music_volume = data.get("music_volume", DEFAULT_SETTINGS["music_volume"])
+    sfx_volume = data.get("sfx_volume", DEFAULT_SETTINGS["sfx_volume"])
+    try:
+        music_volume = max(0.0, min(1.0, float(music_volume)))
+    except (TypeError, ValueError):
+        music_volume = DEFAULT_SETTINGS["music_volume"]
+    try:
+        sfx_volume = max(0.0, min(1.0, float(sfx_volume)))
+    except (TypeError, ValueError):
+        sfx_volume = DEFAULT_SETTINGS["sfx_volume"]
+    controls = DEFAULT_CONTROLS.copy()
+    raw_controls = data.get("controls", {})
+    if isinstance(raw_controls, dict):
+        for name in CONTROL_ORDER:
+            key = raw_controls.get(name)
+            if isinstance(key, int) and key > 0:
+                controls[name] = key
+    return {
+        "music_volume": music_volume,
+        "sfx_volume": sfx_volume,
+        "controls": controls,
+    }
+
+
+def load_settings():
+    if os.path.isfile(SETTINGS_FILE):
+        try:
+            with open(SETTINGS_FILE, encoding="utf-8") as f:
+                return _normalize_settings(json.load(f))
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+    return _normalize_settings({})
+
+
+def save_settings(settings):
+    normalized = _normalize_settings(settings)
+    try:
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(normalized, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+    return normalized
+
+
+def reset_controls(settings):
+    settings["controls"] = DEFAULT_CONTROLS.copy()
+    return settings
+
+
+def key_display_name(key_code):
+    if not isinstance(key_code, int):
+        return "?"
+    try:
+        name = pygame.key.name(key_code)
+        if not name:
+            return "?"
+        special = {
+            "up": "Flèche haut",
+            "down": "Flèche bas",
+            "left": "Flèche gauche",
+            "right": "Flèche droite",
+            "return": "Entrée",
+            "space": "Espace",
+        }
+        return special.get(name.lower(), name.upper())
+    except Exception:
+        return "?"
+
+
+def movement_from_key(key_code, controls):
+    """Retourne (dx, dy) ou None si la touche n'est pas un déplacement."""
+    if key_code == controls.get("up"):
+        return (0, -1)
+    if key_code == controls.get("down"):
+        return (0, 1)
+    if key_code == controls.get("left"):
+        return (-1, 0)
+    if key_code == controls.get("right"):
+        return (1, 0)
+    return None
+
+
+def can_bind_key(key_code):
+    if key_code in FORBIDDEN_BIND_KEYS:
+        return False
+    if key_code in (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LCTRL, pygame.K_RCTRL,
+                    pygame.K_LALT, pygame.K_RALT, pygame.K_TAB):
+        return False
+    return True
+
+
+def apply_control_preset(settings, preset):
+    if preset == "zqsd":
+        settings["controls"] = {
+            "up": int(pygame.K_z),
+            "down": int(pygame.K_s),
+            "left": int(pygame.K_q),
+            "right": int(pygame.K_d),
+        }
+    else:
+        settings["controls"] = DEFAULT_CONTROLS.copy()
+    return settings
+
+
+def bind_control(settings, action, key_code):
+    if action not in CONTROL_ORDER or not can_bind_key(key_code):
+        return False
+    for other in CONTROL_ORDER:
+        if other != action and settings["controls"].get(other) == key_code:
+            return False
+    settings["controls"][action] = int(key_code)
+    return True

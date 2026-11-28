@@ -1,0 +1,746 @@
+"""Concours local : recherche d'un 2e joueur, puis partie à deux."""
+import json
+import math
+import os
+import random
+import socket
+import tempfile
+import time
+import uuid
+
+import pygame
+
+MAGIC = "ORBERUSH_LOCAL_v1"
+UDP_PORT = 27182
+HEARTBEAT_DIR = os.path.join(tempfile.gettempdir(), "orberush_concours")
+PEER_TTL = 2.8
+CELL = 30
+GRID_W = 21
+GRID_H = 21
+RESPAWN_SECONDS = 3.0
+INVULN_SECONDS = 2.0
+POWER_SECONDS = 6.0
+MODE_EQUIPE = "equipe"
+MODE_CONCOURS = "concours"
+EQUIPE_LIVES = 2
+CONCOURS_LIVES = 3
+ELIMINATED_UNTIL = 1e12
+
+YELLOW = (40, 220, 200)
+CYAN = (80, 220, 255)
+BLUE = (33, 33, 255)
+ORANGE = (255, 170, 50)
+PINK = (95, 115, 145)
+RED = (255, 40, 40)
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+
+
+class LocalConcoursSearcher:
+    def __init__(self):
+        self.instance_id = uuid.uuid4().hex[:12]
+        self.player_name = "Muncher"
+        self.sock = None
+        self.peer = None
+        self.chosen_mode = None
+        self.peer_mode = None
+        self.match = None
+        self._last_broadcast = 0.0
+        self._last_heartbeat = 0.0
+        self._file_path = os.path.join(HEARTBEAT_DIR, f"{self.instance_id}.json")
+
+    def start(self, player_name=""):
+        self.stop()
+        self.instance_id = uuid.uuid4().hex[:12]
+        self.player_name = (player_name or "Muncher").strip() or "Muncher"
+        self.peer = None
+        self.chosen_mode = None
+        self.peer_mode = None
+        self.match = None
+        self._file_path = os.path.join(HEARTBEAT_DIR, f"{self.instance_id}.json")
+        self._last_broadcast = 0.0
+        self._last_heartbeat = 0.0
+        os.makedirs(HEARTBEAT_DIR, exist_ok=True)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except OSError:
+            pass
+        self.sock.setblocking(False)
+        try:
+            self.sock.bind(("", UDP_PORT))
+        except OSError:
+            try:
+                self.sock.bind(("127.0.0.1", 0))
+            except OSError:
+                self.sock.close()
+                self.sock = None
+        self._write_heartbeat()
+        self._broadcast()
+
+    def stop(self):
+        self.peer = None
+        self.chosen_mode = None
+        self.peer_mode = None
+        self.match = None
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+        try:
+            if os.path.isfile(self._file_path):
+                os.remove(self._file_path)
+        except OSError:
+            pass
+
+    def choose_mode(self, mode):
+        self.chosen_mode = mode
+        self._send({"type": "mode", "mode": mode})
+        self._write_heartbeat()
+        self._broadcast()
+
+    def both_ready(self):
+        return bool(self.peer and self.chosen_mode and self.chosen_mode == self.peer_mode)
+
+    def is_host(self):
+        if not self.peer:
+            return True
+        return self.instance_id < self.peer["id"]
+
+    def start_match(self, maze_template):
+        host = self.is_host()
+        my_slot = 0 if host else 1
+        names = [self.player_name, self.peer.get("name") or "Muncher"]
+        if not host:
+            names = [self.peer.get("name") or "Muncher", self.player_name]
+        self.match = LocalConcoursMatch(maze_template, self.chosen_mode, host, my_slot, names)
+        self._send({"type": "start", "mode": self.chosen_mode})
+        return self.match
+
+    def send_input(self, direction):
+        if direction is None:
+            return
+        dx, dy = direction
+        if self.match is not None:
+            self.match.set_local_dir(dx, dy)
+        self._send({"type": "input", "dx": dx, "dy": dy})
+
+    def tick(self):
+        now = time.time()
+        if now - self._last_heartbeat >= 0.35:
+            self._write_heartbeat()
+            self._last_heartbeat = now
+        if now - self._last_broadcast >= 0.4:
+            self._broadcast()
+            self._last_broadcast = now
+        self._recv_udp()
+        file_peer = self._scan_files(now)
+        if self.peer is None and file_peer is not None:
+            self.peer = file_peer
+            if file_peer.get("mode"):
+                self.peer_mode = file_peer["mode"]
+        if self.peer and now - self.peer.get("seen", now) > PEER_TTL:
+            if self.match is None:
+                self.peer = None
+                self.peer_mode = None
+        if self.match is not None:
+            if self.match.is_host:
+                self.match.tick(now)
+                self._send({"type": "state", "state": self.match.snapshot()})
+        return self.peer
+
+    def _base_msg(self):
+        return {
+            "magic": MAGIC,
+            "id": self.instance_id,
+            "name": self.player_name,
+            "pid": os.getpid(),
+            "ts": time.time(),
+            "mode": self.chosen_mode,
+        }
+
+    def _payload(self):
+        msg = self._base_msg()
+        msg["type"] = "hello"
+        return json.dumps(msg, ensure_ascii=False).encode("utf-8")
+
+    def _send(self, extra):
+        if self.sock is None:
+            return
+        msg = self._base_msg()
+        msg.update(extra)
+        data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
+        targets = [("255.255.255.255", UDP_PORT), ("127.0.0.1", UDP_PORT)]
+        addr = (self.peer or {}).get("addr")
+        if addr:
+            targets.append(addr)
+        for target in targets:
+            try:
+                self.sock.sendto(data, target)
+            except OSError:
+                pass
+
+    def _write_heartbeat(self):
+        try:
+            os.makedirs(HEARTBEAT_DIR, exist_ok=True)
+            with open(self._file_path, "w", encoding="utf-8") as f:
+                f.write(self._payload().decode("utf-8"))
+        except OSError:
+            pass
+
+    def _broadcast(self):
+        self._send({"type": "hello"})
+
+    def _handle_msg(self, info, addr=None):
+        if not isinstance(info, dict) or info.get("magic") != MAGIC:
+            return
+        other_id = str(info.get("id") or "")
+        if not other_id or other_id == self.instance_id:
+            return
+        msg_type = info.get("type") or "hello"
+        if msg_type in ("hello", "mode", "start"):
+            self.peer = {
+                "id": other_id,
+                "name": str(info.get("name") or "Muncher"),
+                "addr": addr,
+                "seen": time.time(),
+                "mode": info.get("mode"),
+            }
+            if info.get("mode"):
+                self.peer_mode = info.get("mode")
+        elif msg_type == "input" and self.match is not None:
+            self.match.set_remote_dir(int(info.get("dx") or 0), int(info.get("dy") or 0))
+        elif msg_type == "state" and self.match is not None and not self.match.is_host:
+            self.match.apply_snapshot(info.get("state") or {})
+
+    def _recv_udp(self):
+        if self.sock is None:
+            return
+        for _ in range(24):
+            try:
+                data, addr = self.sock.recvfrom(8192)
+            except BlockingIOError:
+                break
+            except OSError:
+                break
+            try:
+                info = json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+                continue
+            self._handle_msg(info, addr)
+
+    def _scan_files(self, now):
+        found = None
+        try:
+            names = os.listdir(HEARTBEAT_DIR)
+        except OSError:
+            return None
+        for name in names:
+            path = os.path.join(HEARTBEAT_DIR, name)
+            if path == self._file_path or not name.endswith(".json"):
+                continue
+            try:
+                with open(path, encoding="utf-8") as f:
+                    info = json.load(f)
+            except (OSError, json.JSONDecodeError, TypeError):
+                continue
+            ts = float(info.get("ts") or 0)
+            if now - ts > PEER_TTL:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                continue
+            if str(info.get("id") or "") == self.instance_id:
+                continue
+            found = {
+                "id": str(info.get("id") or ""),
+                "name": str(info.get("name") or "Muncher"),
+                "addr": None,
+                "seen": now,
+                "mode": info.get("mode"),
+            }
+            if info.get("mode"):
+                self.peer_mode = info.get("mode")
+            break
+        return found
+
+
+class LocalConcoursMatch:
+    def __init__(self, maze_template, mode, is_host, my_slot, names):
+        self.maze = [row[:] for row in maze_template]
+        self.mode = mode
+        self.is_host = is_host
+        self.my_slot = my_slot
+        self.won = False
+        self.lost = False
+        self.team_lives = EQUIPE_LIVES
+        start_lives = EQUIPE_LIVES if mode == MODE_EQUIPE else CONCOURS_LIVES
+        spawns = _find_spawns(self.maze)
+        self.players = []
+        colors = (YELLOW, CYAN)
+        for i in range(2):
+            sx, sy = spawns[i]
+            self.players.append({
+                "x": sx, "y": sy, "sx": sx, "sy": sy,
+                "dx": 0, "dy": 0, "ndx": 0, "ndy": 0,
+                "score": 0, "pellets": 0, "lives": start_lives,
+                "dead_until": 0.0, "invuln_until": 0.0,
+                "name": names[i] if i < len(names) else f"J{i+1}",
+                "color": colors[i],
+            })
+        self.ghosts = []
+        for gx, gy, color in ((10, 9, BLUE), (11, 9, ORANGE), (9, 9, PINK)):
+            if _can_walk(self.maze, gx, gy):
+                self.ghosts.append({"x": gx, "y": gy, "sx": gx, "sy": gy, "dx": 0, "dy": -1, "color": color})
+        if not self.ghosts:
+            gx, gy = _first_walkable(self.maze)
+            self.ghosts.append({"x": gx, "y": gy, "sx": gx, "sy": gy, "dx": 1, "dy": 0, "color": BLUE})
+        self.vulnerable_until = 0.0
+
+    def set_local_dir(self, dx, dy):
+        p = self.players[self.my_slot]
+        p["ndx"], p["ndy"] = dx, dy
+
+    def set_remote_dir(self, dx, dy):
+        other = 1 - self.my_slot
+        p = self.players[other]
+        p["ndx"], p["ndy"] = dx, dy
+
+    def tick(self, now):
+        if self.won or self.lost:
+            return
+        for p in self.players:
+            if p["lives"] <= 0:
+                continue
+            if now < p["dead_until"]:
+                continue
+            if p["dead_until"] and now >= p["dead_until"]:
+                p["x"], p["y"] = p["sx"], p["sy"]
+                p["dx"] = p["dy"] = 0
+                p["invuln_until"] = now + INVULN_SECONDS
+                p["dead_until"] = 0.0
+            _move_actor(p, self.maze)
+            cell = self.maze[p["y"]][p["x"]]
+            if cell == 2:
+                self.maze[p["y"]][p["x"]] = 0
+                p["score"] += 10
+                p["pellets"] += 1
+            elif cell == 3:
+                self.maze[p["y"]][p["x"]] = 0
+                p["score"] += 50
+                p["pellets"] += 1
+                self.vulnerable_until = now + POWER_SECONDS
+        living = [p for p in self.players if p["lives"] > 0 and now >= p["dead_until"]]
+        vuln = now < self.vulnerable_until
+        for g in self.ghosts:
+            target = _nearest(g, living) if living else None
+            if vuln and target:
+                _flee_ghost(g, self.maze, target)
+            else:
+                _chase_ghost(g, self.maze, target)
+            for p in living:
+                if p["lives"] <= 0 or now < p["dead_until"]:
+                    continue
+                if g["x"] == p["x"] and g["y"] == p["y"]:
+                    if now < p["invuln_until"]:
+                        continue
+                    if vuln:
+                        p["score"] += 200
+                        g["x"], g["y"] = g["sx"], g["sy"]
+                    else:
+                        self._kill_player(p, now)
+        self._check_end()
+
+    def _kill_player(self, player, now):
+        player["dx"] = player["dy"] = 0
+        player["x"], player["y"] = player["sx"], player["sy"]
+        if self.mode == MODE_EQUIPE:
+            self.team_lives = max(0, self.team_lives - 1)
+            if self.team_lives <= 0:
+                player["lives"] = 0
+                player["dead_until"] = now + ELIMINATED_UNTIL
+                self.lost = True
+            else:
+                player["dead_until"] = now + RESPAWN_SECONDS
+        else:
+            player["lives"] = max(0, player["lives"] - 1)
+            if player["lives"] <= 0:
+                player["dead_until"] = now + ELIMINATED_UNTIL
+            else:
+                player["dead_until"] = now + RESPAWN_SECONDS
+
+    def _check_end(self):
+        if self.lost:
+            return
+        maze_empty = _remaining_points(self.maze) == 0
+        if self.mode == MODE_EQUIPE:
+            if maze_empty:
+                self.won = True
+            return
+        both_out = all(p["lives"] <= 0 for p in self.players)
+        if maze_empty or both_out:
+            self.won = True
+
+    def snapshot(self):
+        return {
+            "maze": self.maze,
+            "players": [
+                {k: p[k] for k in (
+                    "x", "y", "dx", "dy", "score", "pellets", "lives",
+                    "dead_until", "invuln_until", "name",
+                )}
+                for p in self.players
+            ],
+            "ghosts": [{k: g[k] for k in ("x", "y", "color")} for g in self.ghosts],
+            "vulnerable_until": self.vulnerable_until,
+            "won": self.won,
+            "lost": self.lost,
+            "team_lives": self.team_lives,
+            "mode": self.mode,
+        }
+
+    def apply_snapshot(self, state):
+        if not state:
+            return
+        maze = state.get("maze")
+        if maze:
+            self.maze = maze
+        for i, pdata in enumerate(state.get("players") or []):
+            if i < len(self.players):
+                self.players[i].update(pdata)
+        ghosts = state.get("ghosts")
+        if ghosts:
+            self.ghosts = ghosts
+        self.vulnerable_until = float(state.get("vulnerable_until") or 0)
+        self.won = bool(state.get("won"))
+        self.lost = bool(state.get("lost"))
+        if "team_lives" in state:
+            self.team_lives = int(state.get("team_lives") or 0)
+
+
+def _can_walk(maze, x, y):
+    if x < 0 or x >= GRID_W:
+        return True
+    if y < 0 or y >= GRID_H:
+        return False
+    return maze[y][x] != 1
+
+
+def _first_walkable(maze):
+    for y in range(GRID_H):
+        for x in range(GRID_W):
+            if maze[y][x] != 1:
+                return x, y
+    return 1, 1
+
+
+def _find_spawns(maze):
+    preferred = [(10, 15), (8, 15), (12, 15), (10, 14), (9, 15)]
+    found = []
+    for x, y in preferred:
+        if 0 <= y < GRID_H and 0 <= x < GRID_W and maze[y][x] != 1:
+            found.append((x, y))
+        if len(found) == 2:
+            return found
+    for y in range(GRID_H - 1, -1, -1):
+        for x in range(GRID_W):
+            if maze[y][x] != 1 and (x, y) not in found:
+                found.append((x, y))
+            if len(found) == 2:
+                return found
+    a = _first_walkable(maze)
+    return [a, a]
+
+
+def _move_actor(p, maze):
+    ndx, ndy = p["ndx"], p["ndy"]
+    if (ndx or ndy) and _can_walk(maze, p["x"] + ndx, p["y"] + ndy):
+        p["dx"], p["dy"] = ndx, ndy
+    nx, ny = p["x"] + p["dx"], p["y"] + p["dy"]
+    if nx < 0:
+        p["x"] = GRID_W - 1
+        return
+    if nx >= GRID_W:
+        p["x"] = 0
+        return
+    if _can_walk(maze, nx, ny):
+        p["x"], p["y"] = nx, ny
+
+
+def _ghost_dirs(g, maze, want):
+    dirs = [want, (want[1], want[0]), (-want[1], -want[0]), (-want[0], -want[1])]
+    seen = []
+    for d in dirs:
+        if d not in seen:
+            seen.append(d)
+    random.shuffle(seen[1:])
+    for dx, dy in dirs:
+        if _can_walk(maze, g["x"] + dx, g["y"] + dy):
+            return dx, dy
+    return 0, 0
+
+
+def _chase_ghost(g, maze, target):
+    if target is None:
+        dx, dy = random.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
+    else:
+        wx = 1 if target["x"] > g["x"] else (-1 if target["x"] < g["x"] else 0)
+        wy = 1 if target["y"] > g["y"] else (-1 if target["y"] < g["y"] else 0)
+        want = (wx, 0) if abs(target["x"] - g["x"]) >= abs(target["y"] - g["y"]) else (0, wy)
+        if want == (0, 0):
+            want = (wx or 1, wy)
+        dx, dy = _ghost_dirs(g, maze, want)
+    nx, ny = g["x"] + dx, g["y"] + dy
+    if nx < 0:
+        g["x"] = GRID_W - 1
+        return
+    if nx >= GRID_W:
+        g["x"] = 0
+        return
+    if _can_walk(maze, nx, ny):
+        g["x"], g["y"] = nx, ny
+        g["dx"], g["dy"] = dx, dy
+
+
+def _flee_ghost(g, maze, target):
+    fake = {"x": g["x"] * 2 - target["x"], "y": g["y"] * 2 - target["y"]}
+    _chase_ghost(g, maze, fake)
+
+
+def _nearest(g, players):
+    best = None
+    best_d = 10 ** 9
+    for p in players:
+        d = abs(p["x"] - g["x"]) + abs(p["y"] - g["y"])
+        if d < best_d:
+            best_d = d
+            best = p
+    return best
+
+
+def _remaining_points(maze):
+    return sum(row.count(2) + row.count(3) for row in maze)
+
+
+def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, peer=None, chosen_mode=None, peer_mode=None):
+    t = elapsed_ms / 1000.0
+    screen.fill((12, 8, 18))
+    for i in range(18):
+        x = 20 + (i * 73) % (window_width - 40)
+        y = 40 + (i * 41) % (window_height - 80)
+        y = int(y + math.sin(t * 1.4 + i) * 6)
+        pygame.draw.circle(screen, (70, 50, 20) if i % 3 else (120, 90, 30), (x, y), 3)
+
+    retour_button = pygame.Rect(10, 10, 100, 40)
+    pygame.draw.rect(screen, (200, 0, 0), retour_button)
+    pygame.draw.rect(screen, WHITE, retour_button, 2)
+    font_retour = pygame.font.Font(None, 36)
+    retour_text = font_retour.render("RETOUR", True, WHITE)
+    screen.blit(retour_text, retour_text.get_rect(center=retour_button.center))
+
+    font_title = pygame.font.Font(None, 48)
+    title = font_title.render("CONCOURS LOCAL", True, YELLOW)
+    screen.blit(title, title.get_rect(center=(window_width // 2, 58)))
+
+    equipe_button = None
+    concours_button = None
+    if peer:
+        font_ok = pygame.font.Font(None, 30)
+        ok = font_ok.render(f"2e joueur trouvé : {peer.get('name', 'Joueur')}", True, (80, 255, 120))
+        screen.blit(ok, ok.get_rect(center=(window_width // 2, 100)))
+
+        font_btn = pygame.font.Font(None, 32)
+        bw, bh = 300, 56
+        cx = window_width // 2 - bw // 2
+        equipe_button = pygame.Rect(cx, 230, bw, bh)
+        concours_button = pygame.Rect(cx, 330, bw, bh)
+        for rect, label, mode in (
+            (equipe_button, "1  ÉQUIPE", MODE_EQUIPE),
+            (concours_button, "2  CONCOURS", MODE_CONCOURS),
+        ):
+            selected = chosen_mode == mode
+            if selected:
+                color = (40, 140, 70)
+            elif mode == MODE_EQUIPE:
+                color = (40, 80, 160)
+            else:
+                color = (160, 90, 20)
+            pygame.draw.rect(screen, color, rect, border_radius=8)
+            pygame.draw.rect(screen, YELLOW if selected else WHITE, rect, 3, border_radius=8)
+            text = font_btn.render(label, True, WHITE)
+            screen.blit(text, text.get_rect(center=rect.center))
+
+        font_rule = pygame.font.Font(None, 22)
+        equipe_rule = font_rule.render("2 vies — 2 morts = perdu", True, (180, 190, 220))
+        concours_rule = font_rule.render("3 vies — le plus de P gagne", True, (220, 190, 150))
+        screen.blit(equipe_rule, equipe_rule.get_rect(center=(window_width // 2, 298)))
+        screen.blit(concours_rule, concours_rule.get_rect(center=(window_width // 2, 398)))
+
+        font_hint = pygame.font.Font(None, 24)
+        if chosen_mode and peer_mode and chosen_mode != peer_mode:
+            hint = "L'autre joueur a choisi un autre mode..."
+        elif chosen_mode:
+            hint = "En attente que l'autre joueur choisisse le même mode..."
+        else:
+            hint = "Choisissez un mode. Même map que le solo, à 2."
+        hint_s = font_hint.render(hint, True, (180, 180, 190))
+        screen.blit(hint_s, hint_s.get_rect(center=(window_width // 2, 450)))
+    else:
+        cx, cy = window_width // 2, window_height // 2 - 20
+        _draw_loading_muncher(screen, cx, cy, 54, t, 0.35 + 0.32 * abs(math.sin(t * 8)))
+        dots = int(t * 2.4) % 4
+        font_status = pygame.font.Font(None, 32)
+        status = font_status.render("Recherche d'un 2e joueur lancée" + "." * dots, True, (230, 230, 230))
+        screen.blit(status, status.get_rect(center=(window_width // 2, cy + 100)))
+        bar_w, bar_h = 280, 14
+        bar = pygame.Rect(window_width // 2 - bar_w // 2, cy + 170, bar_w, bar_h)
+        pygame.draw.rect(screen, (40, 40, 50), bar, border_radius=7)
+        fill_w = int((0.15 + 0.7 * ((t * 0.55) % 1.0)) * (bar_w - 4))
+        pygame.draw.rect(screen, YELLOW, pygame.Rect(bar.x + 2, bar.y + 2, max(8, fill_w), bar_h - 4), border_radius=6)
+
+    return {"retour": retour_button, "equipe": equipe_button, "concours": concours_button}
+
+
+def draw_local_match(screen, match, now=None):
+    now = now or time.time()
+    screen.fill((0, 0, 20))
+    maze = match.maze
+    vuln = now < match.vulnerable_until
+    for y in range(min(GRID_H, len(maze))):
+        row = maze[y]
+        for x in range(min(GRID_W, len(row))):
+            rect = pygame.Rect(x * CELL, y * CELL, CELL, CELL)
+            cell = row[x]
+            if cell == 1:
+                pygame.draw.rect(screen, (0, 0, 180), rect)
+                pygame.draw.rect(screen, (0, 0, 110), rect, 1)
+            else:
+                pygame.draw.rect(screen, (0, 0, 20), rect)
+                cx = rect.centerx
+                cy = rect.centery
+                if cell == 2:
+                    pygame.draw.circle(screen, (255, 200, 120), (cx, cy), 3)
+                elif cell == 3:
+                    pygame.draw.circle(screen, (255, 220, 180), (cx, cy), 8)
+
+    for g in match.ghosts:
+        _draw_ghost(screen, g["x"], g["y"], BLUE if vuln else tuple(g.get("color") or BLUE))
+
+    for p in match.players:
+        remaining = p["dead_until"] - now
+        if p.get("lives", 1) <= 0:
+            continue
+        if remaining > 0:
+            _draw_respawn_timer(screen, p, remaining)
+            continue
+        invuln = now < p["invuln_until"]
+        if invuln and int(now * 8) % 2 == 0:
+            continue
+        _draw_pac(screen, p["x"], p["y"], p["dx"], p["dy"], p["color"])
+
+    font = pygame.font.Font(None, 28)
+    if match.mode == MODE_CONCOURS:
+        y = 8
+        for i, p in enumerate(match.players):
+            lives = max(0, int(p.get("lives", 0)))
+            line = f"{p['name']}: {int(p.get('pellets', 0))} P   {lives} vie{'s' if lives != 1 else ''}"
+            color = YELLOW if i == 0 else CYAN
+            screen.blit(font.render(line, True, color), (8, y))
+            y += 26
+    else:
+        total = match.players[0]["score"] + match.players[1]["score"]
+        lives = max(0, int(getattr(match, "team_lives", 0)))
+        screen.blit(font.render(f"Équipe: {total}   {lives} vie{'s' if lives != 1 else ''}", True, YELLOW), (8, 8))
+        names = f"{match.players[0]['name']}  +  {match.players[1]['name']}"
+        screen.blit(pygame.font.Font(None, 22).render(names, True, WHITE), (8, 34))
+
+    retour = pygame.Rect(GRID_W * CELL - 108, 6, 100, 34)
+    pygame.draw.rect(screen, RED, retour)
+    pygame.draw.rect(screen, WHITE, retour, 2)
+    rt = pygame.font.Font(None, 28).render("RETOUR", True, WHITE)
+    screen.blit(rt, rt.get_rect(center=retour.center))
+
+    if match.lost or match.won:
+        overlay = pygame.Surface((GRID_W * CELL, 70), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        screen.blit(overlay, (0, GRID_H * CELL // 2 - 35))
+        if match.lost:
+            msg = "Défaite : 2 morts"
+            color = RED
+        elif match.mode == MODE_CONCOURS:
+            a, b = int(match.players[0].get("pellets", 0)), int(match.players[1].get("pellets", 0))
+            if a == b:
+                msg = f"Égalité ! {a} P"
+            else:
+                winner = match.players[0] if a > b else match.players[1]
+                msg = f"Gagnant : {winner['name']}  ({max(a, b)} P)"
+            color = YELLOW
+        else:
+            msg = "Victoire d'équipe !"
+            color = YELLOW
+        ms = pygame.font.Font(None, 42).render(msg, True, color)
+        screen.blit(ms, ms.get_rect(center=(GRID_W * CELL // 2, GRID_H * CELL // 2)))
+    return retour
+
+
+def _draw_pac(screen, x, y, dx, dy, color):
+    import sys
+    mod = sys.modules.get("__main__")
+    if mod is not None and hasattr(mod, "draw_muncher_body"):
+        draw_muncher_body = mod.draw_muncher_body
+    else:
+        from pacman import draw_muncher_body
+    cx = x * CELL + CELL // 2
+    cy = y * CELL + CELL // 2
+    radius = CELL // 2 - 2
+    direction = (dx, dy) if (dx, dy) != (0, 0) else (1, 0)
+    draw_muncher_body(screen, cx, cy, radius, color, direction, True, BLACK)
+
+
+def _draw_ghost(screen, x, y, color):
+    """Fantôme (tête + torse + bras)."""
+    cx = x * CELL + CELL // 2
+    cy = y * CELL + CELL // 2
+    r = CELL // 2 - 2
+    head_r = max(3, int(r * 0.55))
+    head_y = cy - int(r * 0.35)
+    body_top = head_y + head_r - 1
+    body_bot = cy + int(r * 0.95)
+    half_top = max(3, int(r * 0.45))
+    half_bot = max(4, int(r * 0.55))
+    pygame.draw.polygon(
+        screen, color,
+        [(cx - half_top, body_top), (cx + half_top, body_top),
+         (cx + half_bot, body_bot), (cx - half_bot, body_bot)],
+    )
+    arm_y = body_top + max(2, (body_bot - body_top) // 3)
+    pygame.draw.line(screen, color, (cx - half_top, arm_y), (cx - r, arm_y + 2), max(2, r // 4))
+    pygame.draw.line(screen, color, (cx + half_top, arm_y), (cx + r, arm_y - 1), max(2, r // 4))
+    pygame.draw.circle(screen, color, (cx, head_y), head_r)
+    pygame.draw.circle(screen, (220, 240, 180), (cx - max(2, head_r // 3), head_y - 1), max(2, head_r // 4))
+    pygame.draw.circle(screen, (180, 220, 140), (cx + max(2, head_r // 3) + 1, head_y), max(2, head_r // 5))
+    pygame.draw.circle(screen, BLACK, (cx - max(2, head_r // 3), head_y - 1), max(1, head_r // 7))
+    pygame.draw.circle(screen, BLACK, (cx + max(2, head_r // 3) + 1, head_y), max(1, head_r // 8))
+
+
+def _draw_respawn_timer(screen, player, remaining):
+    cx = player["sx"] * CELL + CELL // 2
+    cy = player["sy"] * CELL + CELL // 2
+    pygame.draw.circle(screen, (60, 60, 80), (cx, cy), 12, 2)
+    txt = pygame.font.Font(None, 26).render(str(int(math.ceil(remaining))), True, player["color"])
+    screen.blit(txt, txt.get_rect(center=(cx, cy)))
+
+
+def _draw_loading_muncher(screen, x, y, radius, t, mouth):
+    import sys
+    mod = sys.modules.get("__main__")
+    if mod is not None and hasattr(mod, "draw_muncher_body"):
+        draw_muncher_body = mod.draw_muncher_body
+    else:
+        from pacman import draw_muncher_body
+    mouth_open = abs(math.sin(t * 8)) > 0.3 if mouth is None else bool(mouth)
+    draw_muncher_body(screen, x, y, radius, (40, 220, 200), (1, 0), mouth_open, (12, 8, 18))

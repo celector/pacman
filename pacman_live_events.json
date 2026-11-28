@@ -1,0 +1,88 @@
+{
+  "feed_url": null,
+  "reference_date": null,
+  "events": [
+    {
+      "id": "live_jo_hiver_2026",
+      "label": "JO d'hiver Milano-Cortina 2026",
+      "category": "jo",
+      "season": "hiver",
+      "known_from": "2026-02-06",
+      "duration_days": 15,
+      "auto_publish": true,
+      "source": "calendrier"
+    },
+    {
+      "id": "live_jo_ete_2028",
+      "label": "JO d'été Los Angeles 2028",
+      "category": "jo_ete",
+      "season": "ete",
+      "known_from": "2028-07-14",
+      "duration_days": 15,
+      "auto_publish": true,
+      "source": "calendrier"
+    },
+    {
+      "id": "live_eclipse_2029",
+      "label": "Éclipse solaire 2029",
+      "category": "eclipse",
+      "season": "ete",
+      "known_from": "2029-08-01",
+      "duration_days": 5,
+      "auto_publish": true,
+      "source": "calendrier"
+    },
+    {
+      "id": "live_expo_2030",
+      "label": "Exposition universelle 2030",
+      "category": "expo",
+      "season": "ete",
+      "known_from": "2030-06-15",
+      "duration_days": 15,
+      "auto_publish": true,
+      "source": "calendrier"
+    },
+    {
+      "id": "live_auto_canicule_2026_08",
+      "label": "Canicule août 2026",
+      "category": "canicule",
+      "season": "ete",
+      "known_from": "2026-08-17",
+      "duration_days": 10,
+      "auto_publish": true,
+      "source": "meteo"
+    },
+    {
+      "id": "live_auto_eclipse_2026_08",
+      "label": "Éclipse août 2026",
+      "category": "eclipse",
+      "season": "ete",
+      "known_from": "2026-08-17",
+      "duration_days": 5,
+      "auto_publish": true,
+      "source": "actu"
+    },
+    {
+      "id": "live_auto_conflit_2026_09",
+      "label": "Tensions septembre 2026",
+      "category": "conflit",
+      "season": "automne",
+      "known_from": "2026-09-27",
+      "duration_days": 8,
+      "auto_publish": true,
+      "source": "actu"
+    },
+    {
+      "id": "live_auto_conflit_2026_10",
+      "label": "Tensions octobre 2026",
+      "category": "conflit",
+      "season": "automne",
+      "known_from": "2026-10-08",
+      "duration_days": 8,
+      "auto_publish": true,
+      "source": "actu"
+    }
+  ],
+  "last_discovery": "2026-11-28T12:43:46",
+  "_comment": "Ne rien remplir : le jeu regarde l'actu et la météo tout seul, puis crée et publie les objets (2 à 15 j)."
+}

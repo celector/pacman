@@ -1,42 +1,443 @@
 [
   {
-    "player_name": "hector",
-    "selected_avatar": "avatar1",
-    "selected_font": "plein de carré.png",
-    "trophies": [],
+    "player_name": "j",
+    "selected_avatar": "avatar et font\\avatar\\avatar_48_croix_energie.png",
+    "selected_font": "avatar et font\\font\\font_04_arc_en_ciel.png",
+    "trophies": [
+      "premier_niveau",
+      "niveau_1_fini",
+      "niveau_10_fini",
+      "fin_facile",
+      "fin_difficile",
+      "fin_hardcore",
+      "survie_fantome",
+      "survie_tueur",
+      "survie_tueur_prodige",
+      "survie_tueur_serie",
+      "secret_siecle",
+      "secret_cent",
+      "secret_serie",
+      "secret_miam",
+      "secret_code",
+      "secret_chance",
+      "secret_silence",
+      "secret_vieux_joueur",
+      "secret_poil",
+      "secret_pacifiste",
+      "secret_saisonnier",
+      "secret_miroir",
+      "secret_six_seven",
+      "secret_createur",
+      "secret_somnambule",
+      "secret_annee",
+      "secret_chant_du_coq",
+      "secret_fantome_ami",
+      "secret_fauche",
+      "secret_millionnaire",
+      "secret_revendre",
+      "secret_globe_trotter",
+      "secret_ctrl_z",
+      "secret_don_hector",
+      "equip_premier_achat",
+      "equip_gadget",
+      "equip_pouvoir",
+      "equip_objet",
+      "equip_capacite",
+      "equip_collection",
+      "equip_gadget_utilise",
+      "equip_equipe",
+      "equip_vendeur_pouvoir"
+    ],
+    "owned_fonts": [],
+    "owned_avatars": [],
     "game_data": {
-      "pouvoir_items": [],
-      "gadget_items": [],
-      "objet_items": [],
-      "capacite_items": [],
-      "inventaire_items": {},
-      "jeton_poche": 0,
-      "crown_poche": 0,
-      "bon_marche_ameliore": false,
-      "battle_pass_xp": [
-        {
-          "player_name": "hector",
-          "selected_avatar": "avatar2",
-          "selected_font": "plein de carré.png",
-          "trophies": [],
-          "game_data": {
-            "pouvoir_items": [],
-            "gadget_items": [],
-            "objet_items": [],
-            "capacite_items": [],
-            "inventaire_items": {},
-            "jeton_poche": 0,
-            "crown_poche": 0,
-            "bon_marche_ameliore": false
-          }
-        }
+      "pouvoir_items": [
+        "longue vue",
+        "double longue vue",
+        "puenteur",
+        "bon goût",
+        "pas d'indigestion",
+        "skin rouge",
+        "skin rose",
+        "glace",
+        "skin orange",
+        "skin bleu"
       ],
+      "gadget_items": [
+        "explosion",
+        "vision x",
+        "bombe téléguidée",
+        "tp",
+        "mur",
+        "portail",
+        "piège",
+        "mort",
+        "tir",
+        "feu"
+      ],
+      "objet_items": [
+        "flamme",
+        "pièce mythique",
+        "infra rouge",
+        "coffre fort",
+        "coffre au trésor",
+        "double gadget",
+        "bric",
+        "givre",
+        "armure de fer",
+        "grosse armure"
+      ],
+      "capacite_items": [
+        "bon marché",
+        "pacgum",
+        "bonbe",
+        "gel",
+        "lunette",
+        "gel",
+        "lunette",
+        "gel",
+        "gel",
+        "gel",
+        "gel",
+        "gel",
+        "gel",
+        "gel",
+        "gel",
+        "bonbe",
+        "bonbe",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "pacgum",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "bon marché",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "gadget",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "piquant",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "indigestion",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "bonne vue",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité",
+        "invincibilité"
+      ],
+      "inventaire_items": {
+        "grid_0_0": {
+          "type": "explosion",
+          "name": "Explosion"
+        },
+        "grid_0_1": {
+          "type": "vision x",
+          "name": "Vision X"
+        },
+        "grid_0_2": {
+          "type": "bombe téléguidée",
+          "name": "Bombe Téléguidée"
+        },
+        "grid_0_3": {
+          "type": "tp",
+          "name": "TP"
+        },
+        "grid_1_0": {
+          "type": "mur",
+          "name": "Mur"
+        },
+        "grid_1_1": {
+          "type": "portail",
+          "name": "Portail"
+        },
+        "grid_1_2": {
+          "type": "piège",
+          "name": "Piège"
+        },
+        "grid_1_3": {
+          "type": "mort",
+          "name": "Mort"
+        },
+        "grid_2_0": {
+          "type": "tir",
+          "name": "Tir"
+        },
+        "grid_2_1": {
+          "type": "feu",
+          "name": "Feu"
+        },
+        "pouvoir": {
+          "type": "longue vue",
+          "name": "Longue-vue"
+        },
+        "grid_2_2": {
+          "type": "double longue vue",
+          "name": "Double longue-vue"
+        },
+        "grid_2_3": {
+          "type": "puenteur",
+          "name": "Puenteur"
+        },
+        "grid_3_0": {
+          "type": "bon goût",
+          "name": "Bon goût"
+        },
+        "grid_3_1": {
+          "type": "pas d'indigestion",
+          "name": "Pas d'indigestion"
+        },
+        "grid_3_2": {
+          "type": "skin rouge",
+          "name": "Skin rouge"
+        },
+        "grid_3_3": {
+          "type": "skin rose",
+          "name": "Skin rose"
+        },
+        "grid_4_0": {
+          "type": "glace",
+          "name": "Glace"
+        },
+        "grid_4_1": {
+          "type": "skin orange",
+          "name": "Skin orange"
+        },
+        "grid_4_2": {
+          "type": "skin bleu",
+          "name": "Skin bleu"
+        },
+        "objet0": {
+          "type": "flamme",
+          "name": "Flamme"
+        },
+        "objet1": {
+          "type": "pièce mythique",
+          "name": "Pièce mythique"
+        },
+        "objet2": {
+          "type": "infra rouge",
+          "name": "Infrarouge"
+        },
+        "grid_4_3": {
+          "type": "coffre fort",
+          "name": "Coffre-fort"
+        },
+        "grid_5_0": {
+          "type": "coffre au trésor",
+          "name": "Coffre au trésor"
+        },
+        "grid_5_1": {
+          "type": "double gadget",
+          "name": "Double gadget"
+        },
+        "grid_5_2": {
+          "type": "bric",
+          "name": "Brique"
+        },
+        "grid_5_3": {
+          "type": "givre",
+          "name": "Givre"
+        },
+        "grid_6_0": {
+          "type": "armure de fer",
+          "name": "Armure de fer"
+        },
+        "grid_6_1": {
+          "type": "grosse armure",
+          "name": "Grosse armure"
+        }
+      },
+      "jeton_poche": 5160,
+      "crown_poche": 944431,
+      "bon_marche_ameliore": true,
+      "last_daily_reward_date": "2026-11-28",
+      "login_streak": 1,
+      "last_login_date": "2026-11-28",
+      "streak_claimed_milestones": [
+        1
+      ],
+      "game_character": "char_pacman",
+      "owned_skins": [],
+      "owned_accessories": [],
+      "equipped_accessories": {
+        "lunette": null,
+        "casquette": null,
+        "pistolet": null,
+        "saisonnier": null
+      },
+      "battle_pass_month": "2026-11",
+      "battle_pass_xp": 0,
       "battle_pass_claimed_rewards": [],
       "battle_pass_plus_claimed_rewards": [],
-      "gemme_poche": 0,
+      "gemme_poche": 1000130,
       "used_stars": [],
       "used_stars_plus": [],
-      "pass_plus_purchased": false
-    }
+      "pass_plus_purchased": false,
+      "battle_pass_pacoin_bank": 0,
+      "ranked": {
+        "lp": 1563863,
+        "wins": 1,
+        "losses": 11,
+        "win_streak": 0,
+        "best_streak": 1
+      },
+      "character_theme": "rank:Pro"
+    },
+    "last_used": 1795870258.160155,
+    "ghosts_killed": 10,
+    "sold_pouvoirs": 12,
+    "secret_had_currency": true,
+    "recent_game_times": [
+      "2026-11-28T12:44:30",
+      "2026-11-28T12:44:51",
+      "2026-11-28T12:45:32",
+      "2026-11-28T12:52:33",
+      "2026-11-28T12:55:37"
+    ],
+    "secret_games_played": 48,
+    "secret_globe": {
+      "date": "2026-11-28",
+      "modes": [
+        "ranked"
+      ]
+    },
+    "secret_miroir_streak": 2,
+    "hard_win_streak": 0,
+    "secret_miroir": true,
+    "secret_millionnaire": true,
+    "sold_item": true,
+    "secret_had_win": true
+  },
+  {
+    "player_name": "RIOOSF",
+    "selected_avatar": "avatar et font\\avatar\\avatar_45_orbe_sunset.png",
+    "selected_font": "avatar et font\\font\\font_21_ocean.png",
+    "trophies": [
+      "premier_niveau",
+      "equip_premier_achat"
+    ],
+    "owned_fonts": [],
+    "owned_avatars": [],
+    "game_data": {
+      "pouvoir_items": [
+        "longue vue"
+      ],
+      "gadget_items": [],
+      "objet_items": [
+        "grosse armure"
+      ],
+      "capacite_items": [],
+      "inventaire_items": {
+        "objet0": {
+          "type": "grosse armure",
+          "name": "Grosse armure"
+        },
+        "pouvoir": {
+          "type": "longue vue",
+          "name": "Longue-vue"
+        }
+      },
+      "jeton_poche": 1125,
+      "crown_poche": 100,
+      "bon_marche_ameliore": false,
+      "last_daily_reward_date": "2026-10-23",
+      "login_streak": 0,
+      "last_login_date": "2026-11-28",
+      "streak_claimed_milestones": [],
+      "game_character": "char_pacman",
+      "owned_skins": [],
+      "owned_accessories": [],
+      "equipped_accessories": {
+        "lunette": null,
+        "casquette": null,
+        "pistolet": null,
+        "saisonnier": null
+      },
+      "battle_pass_month": "2026-11",
+      "battle_pass_xp": 0,
+      "battle_pass_claimed_rewards": [],
+      "battle_pass_plus_claimed_rewards": [],
+      "gemme_poche": 20,
+      "used_stars": [],
+      "used_stars_plus": [],
+      "pass_plus_purchased": false,
+      "battle_pass_pacoin_bank": 0,
+      "ranked": {
+        "lp": 135,
+        "wins": 1,
+        "losses": 3,
+        "win_streak": 0,
+        "best_streak": 1
+      }
+    },
+    "last_used": 1795866799.333328,
+    "ghosts_killed": 0,
+    "sold_pouvoirs": 0,
+    "secret_had_currency": true,
+    "recent_game_times": [
+      "2026-10-23T09:27:30",
+      "2026-10-23T09:28:02",
+      "2026-10-23T09:28:16",
+      "2026-10-23T09:29:46",
+      "2026-10-23T09:30:53"
+    ],
+    "secret_games_played": 5,
+    "secret_globe": {
+      "date": "2026-10-23",
+      "modes": [
+        "classic",
+        "ranked"
+      ]
+    },
+    "secret_had_win": true
   }
 ]

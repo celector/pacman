@@ -1,0 +1,109 @@
+{
+  "active_event": "canicule_2026",
+  "active_season": "ete",
+  "seasons": {
+    "ete": "Été",
+    "automne": "Automne",
+    "hiver": "Hiver",
+    "printemps": "Printemps"
+  },
+  "events": {
+    "canicule_2026": {
+      "year": 2026,
+      "season": "ete",
+      "label": "Canicule 2026",
+      "theme": "Vague de chaleur — soleil & ventilo"
+    },
+    "jo_hiver_2026": {
+      "year": 2026,
+      "season": "hiver",
+      "label": "JO d'hiver 2026",
+      "theme": "Jeux Olympiques — médaille & torche"
+    },
+    "revolution_echecs_2026": {
+      "year": 2026,
+      "season": "automne",
+      "label": "Révolution des échecs 2026",
+      "theme": "Bouleversement du jeu — cavalier & roi"
+    },
+    "renouveau_2026": {
+      "year": 2026,
+      "season": "printemps",
+      "label": "Renouveau 2026",
+      "theme": "Printemps — fleur & couronne"
+    },
+    "orage_solaire_2027": {
+      "year": 2027,
+      "season": "ete",
+      "label": "Orage solaire 2027",
+      "theme": "Tempête magnétique — éclair & antenne"
+    },
+    "front_silencieux_2027": {
+      "year": 2027,
+      "season": "automne",
+      "label": "Front silencieux 2027",
+      "theme": "Conflit fiction — bouclier & casque"
+    },
+    "aurore_2027": {
+      "year": 2027,
+      "season": "hiver",
+      "label": "Aurores 2027",
+      "theme": "Ciel boréal — aurore & lunettes polaires"
+    },
+    "jo_ete_2028": {
+      "year": 2028,
+      "season": "ete",
+      "label": "JO d'été 2028",
+      "theme": "Jeux Olympiques — anneaux & sifflet"
+    },
+    "maree_noire_2028": {
+      "year": 2028,
+      "season": "automne",
+      "label": "Marée noire 2028",
+      "theme": "Crise océan — vague & filet"
+    },
+    "grand_froid_2028": {
+      "year": 2028,
+      "season": "hiver",
+      "label": "Grand froid 2028",
+      "theme": "Hiver extrême — flocon & bonnet"
+    },
+    "eclipse_2029": {
+      "year": 2029,
+      "season": "ete",
+      "label": "Éclipse 2029",
+      "theme": "Soleil occulté — lune & lunettes éclipse"
+    },
+    "revolution_pixel_2029": {
+      "year": 2029,
+      "season": "printemps",
+      "label": "Révolution pixel 2029",
+      "theme": "Tech — pixel & casque VR"
+    },
+    "tempete_sable_2029": {
+      "year": 2029,
+      "season": "automne",
+      "label": "Tempête de sable 2029",
+      "theme": "Désert — dune & foulard"
+    },
+    "exposition_2030": {
+      "year": 2030,
+      "season": "ete",
+      "label": "Exposition 2030",
+      "theme": "Monde en vitrine — globe & badge"
+    },
+    "paix_2030": {
+      "year": 2030,
+      "season": "printemps",
+      "label": "Paix 2030",
+      "theme": "Espoir — colombe & olive"
+    },
+    "neige_noire_2030": {
+      "year": 2030,
+      "season": "hiver",
+      "label": "Neige noire 2030",
+      "theme": "Hiver étrange — flocon sombre & masque"
+    }
+  },
+  "_comment": "Change active_event pour activer une offre 2026-2030. Chaque été/hiver peut être un event différent (JO, canicule, éclipse…)."
+}
