@@ -16184,10 +16184,21 @@ def get_claimable_streak_milestones(login_streak, streak_claimed_milestones):
         milestone_rects.append((row_rect, day_req, reward_type, amount))
     return milestone_rects
 
+def accounts_save_path():
+    """Fichier des comptes, propre à cet ordinateur (hors du dossier du jeu)."""
+    if os.name == 'nt':
+        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    else:
+        base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    folder = os.path.join(base, 'OrbeRush')
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, 'pacman_accounts.json')
+
+
 def save_accounts_data(accounts):
-    """Sauvegarde tous les comptes dans un fichier JSON"""
+    """Sauvegarde tous les comptes dans un fichier JSON local à cet ordinateur."""
     try:
-        with open('pacman_accounts.json', 'w', encoding='utf-8') as f:
+        with open(accounts_save_path(), 'w', encoding='utf-8') as f:
             json.dump(accounts, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"Erreur lors de la sauvegarde des comptes: {e}")
@@ -16316,8 +16327,8 @@ def draw_achievement_toasts(screen, queue):
 
 
 def load_accounts_data():
-    """Charge tous les comptes depuis un fichier JSON"""
-    save_file = 'pacman_accounts.json'
+    """Charge les comptes de cet ordinateur. Le dossier du jeu n'en contient pas."""
+    save_file = accounts_save_path()
     if os.path.exists(save_file):
         try:
             with open(save_file, 'r', encoding='utf-8') as f:
