@@ -11,12 +11,6 @@ import pygame
 
 
 DIFF_LIVES = {"facile": 5, "moyen": 2, "difficile": 1, "hardcore": 1}
-DIFF_NAME = {
-    "facile": "Facile",
-    "moyen": "Moyen",
-    "difficile": "Difficile",
-    "hardcore": "Hardcore",
-}
 FLEE_RADIUS = {"facile": 4, "moyen": 6, "difficile": 7, "hardcore": 8}
 AI_LADDER = ["feu", "tp", "piège", "tir", "bombe téléguidée", "explosion", "mort"]
 AI_START = {"facile": 0, "moyen": 1, "difficile": 3, "hardcore": 5}
@@ -232,11 +226,6 @@ class GhostHunt:
         if owner == "player":
             return self.inventaire, self.capacite
         return self.ai_inv, self.ai_cap
-
-    def ai_names(self):
-        names = [self.ai_gadget, self.ai_power]
-        names.extend(self.ai_objets)
-        return [name for name in names if name]
 
     def _sync_ai(self):
         diff = self.difficulty
@@ -1200,18 +1189,6 @@ def draw_ghost_hunt(screen, hunt):
         if fx["timer"] <= 0:
             hunt.orbe_fx.remove(fx)
 
-    font = pygame.font.Font(None, 24)
-    name = DIFF_NAME.get(hunt.difficulty, "Moyen")
-    crowns = f"   {hunt.crowns} cour." if hunt.crowns else ""
-    info = font.render(
-        f"{name}   Prises {hunt.catches}   Vies {hunt.lives}   Niv. {hunt.level}   {hunt.score} pts{crowns}",
-        True,
-        p.WHITE,
-    )
-    screen.blit(info, info.get_rect(midtop=(p.WINDOW_WIDTH // 2, 6)))
-    kit = "IA : " + ", ".join(hunt.ai_names())
-    sub = pygame.font.Font(None, 22).render(kit, True, (220, 220, 230))
-    screen.blit(sub, sub.get_rect(midtop=(p.WINDOW_WIDTH // 2, 28)))
     _draw_loadout(screen, hunt, p)
     banner = None
     if hunt.player_flee > 0 and not hunt.over:
@@ -1222,11 +1199,10 @@ def draw_ghost_hunt(screen, hunt):
         banner = ("DIRIGE LA BOMBE", (255, 170, 40))
     elif hunt.notice_t > 0 and not hunt.over:
         banner = (hunt.notice, p.YELLOW)
-    elif hunt.hint > 0 and not hunt.over:
-        banner = ("Attrape-le. Clic = gadget. L'IA a le sien.", p.YELLOW)
     if banner:
+        font = pygame.font.Font(None, 24)
         text = font.render(banner[0], True, banner[1])
-        screen.blit(text, text.get_rect(midtop=(p.WINDOW_WIDTH // 2, 48)))
+        screen.blit(text, text.get_rect(midtop=(p.WINDOW_WIDTH // 2, 8)))
 
     hunt.retour = p.draw_retour_button(screen)
     hunt.rejouer = None
