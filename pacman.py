@@ -6261,32 +6261,65 @@ def draw_first_account_guide(screen, plus_button):
     ring = plus_button.inflate(16 + pulse, 16 + pulse)
     pygame.draw.rect(screen, (255, 230, 80), ring, 3, border_radius=14)
 
-    bob = int(math.sin(pygame.time.get_ticks() / 180.0) * 7)
-    tip_x = plus_button.centerx + 8
-    tip_y = plus_button.bottom + 6 + bob
-    skin = (255, 214, 170)
-    line = (90, 55, 35)
-    finger = pygame.Rect(tip_x - 9, tip_y, 18, 42)
-    pygame.draw.rect(screen, skin, finger, border_radius=8)
-    pygame.draw.rect(screen, line, finger, 2, border_radius=8)
-    nail = pygame.Rect(tip_x - 5, tip_y + 4, 10, 8)
-    pygame.draw.rect(screen, (255, 236, 210), nail, border_radius=3)
-    palm = pygame.Rect(tip_x - 26, tip_y + 32, 54, 40)
-    pygame.draw.ellipse(screen, skin, palm)
-    pygame.draw.ellipse(screen, line, palm, 2)
-    thumb = pygame.Rect(tip_x - 38, tip_y + 38, 16, 26)
-    pygame.draw.ellipse(screen, skin, thumb)
-    pygame.draw.ellipse(screen, line, thumb, 2)
+
+def _paint_tutorial_glove(surf, ox, oy, fill, grow=0):
+    """Gant de tutoriel : index tendu, les autres doigts repliés."""
+    g = grow // 2
+    pygame.draw.rect(surf, fill, pygame.Rect(78 + ox, 28 + oy, 36, 112).inflate(grow, grow), border_radius=18 + g)
+    pygame.draw.ellipse(surf, fill, pygame.Rect(46 + ox, 104 + oy, 108, 90).inflate(grow, grow))
+    pygame.draw.circle(surf, fill, (128 + ox, 116 + oy), 20 + g)
+    pygame.draw.circle(surf, fill, (140 + ox, 140 + oy), 18 + g)
+    pygame.draw.circle(surf, fill, (132 + ox, 164 + oy), 16 + g)
+    pygame.draw.ellipse(surf, fill, pygame.Rect(18 + ox, 126 + oy, 46, 64).inflate(grow, grow))
+    pygame.draw.rect(surf, fill, pygame.Rect(58 + ox, 172 + oy, 86, 32).inflate(grow, grow), border_radius=10 + g)
 
 
-def draw_start_tuto_button(screen):
-    """Bouton Tuto, tout en haut à gauche de l'écran des comptes."""
-    label = pygame.font.Font(None, 32).render("Tuto", True, BLACK)
-    rect = pygame.Rect(12, 12, label.get_width() + 28, label.get_height() + 14)
-    pygame.draw.rect(screen, YELLOW, rect, border_radius=8)
-    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
-    screen.blit(label, label.get_rect(center=rect.center))
-    return rect
+_TUTORIAL_GLOVE = None
+
+
+def tutorial_glove_sprite():
+    """Gant blanc au contour noir, comme le doigt des tutoriels de jeu."""
+    global _TUTORIAL_GLOVE
+    if _TUTORIAL_GLOVE is not None:
+        return _TUTORIAL_GLOVE
+    surf = pygame.Surface((210, 250), pygame.SRCALPHA)
+    ink = (28, 22, 20)
+    glove = (255, 250, 242)
+    _paint_tutorial_glove(surf, 6, 8, (0, 0, 0, 75))
+    _paint_tutorial_glove(surf, 0, 0, ink, grow=10)
+    _paint_tutorial_glove(surf, 0, 0, glove)
+    pygame.draw.rect(surf, (255, 255, 255), pygame.Rect(84, 48, 8, 62), border_radius=4)
+    pygame.draw.ellipse(surf, (255, 255, 255), (86, 34, 20, 26))
+    pygame.draw.arc(surf, (214, 186, 150), (84, 78, 26, 18), 0.3, 2.9, 2)
+    pygame.draw.rect(surf, (232, 206, 168), pygame.Rect(64, 186, 74, 12), border_radius=4)
+    _TUTORIAL_GLOVE = surf
+    return surf
+
+
+def draw_tutorial_finger(screen):
+    """Doigt de tutoriel, dans le coin en bas à gauche."""
+    sprite = tutorial_glove_sprite()
+    frame = pygame.Surface(sprite.get_size(), pygame.SRCALPHA)
+    ticks = pygame.time.get_ticks()
+    pulse = (math.sin(ticks / 200.0) + 1) / 2
+    radius = int(18 + 14 * pulse)
+    ring = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
+    pygame.draw.circle(
+        ring,
+        (255, 214, 40, int(180 * (1 - pulse * 0.65))),
+        ring.get_rect().center,
+        radius,
+        4,
+    )
+    frame.blit(ring, (96 - ring.get_width() // 2, 30 - ring.get_height() // 2))
+    frame.blit(sprite, (0, 0))
+    shown = pygame.transform.rotate(frame, -32)
+    body = shown.get_bounding_rect()
+    bob = int(math.sin(ticks / 260.0) * 6)
+    x = 10 - body.x
+    y = WINDOW_HEIGHT - 10 - (body.y + body.height) - bob
+    screen.blit(shown, (x, y))
+    return pygame.Rect(x + body.x, y + body.y, body.width, body.height)
 
 
 def draw_skill_tree_menu(screen):
@@ -24127,8 +24160,8 @@ def main():
             if needs_first_account_guide(accounts) or start_tuto_open:
                 draw_first_account_guide(screen, start_plus_button)
             start_tuto_button = None
-            if not needs_first_account_guide(accounts) and start_plus_button is not None:
-                start_tuto_button = draw_start_tuto_button(screen)
+            if start_plus_button is not None:
+                start_tuto_button = draw_tutorial_finger(screen)
 
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
