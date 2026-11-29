@@ -10422,28 +10422,31 @@ def draw_character_theme(screen, cx, cy, radius, theme_id):
         shine = (0.5 + 0.5 * math.sin(t * 3)) * (bar_w - u * 3)
         pygame.draw.rect(screen, WHITE, (cx - bar_w / 2 + shine, bar_y, max(3, u * 2), bar_h), border_radius=2)
     elif name == "Mythique":
-        # Cercle de runes et œil qui suit
-        dist = r + u * 4
-        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(cy)), dist + 1, max(4, u + 1))
-        pygame.draw.circle(screen, color, (int(cx), int(cy)), dist, max(2, u // 2 + 1))
-        pygame.draw.circle(screen, light, (int(cx), int(cy)), dist + u * 2, 1)
+        # Cornes courbes et cristal au milieu
+        for side in (-1, 1):
+            pts = []
+            for i in range(8):
+                k = i / 7
+                px = cx + side * (r * 0.5 + math.sin(k * 1.35) * (r * 0.95))
+                py = cy + r * 0.2 - k * (r + u * 3)
+                pts.append((px, py))
+            pygame.draw.lines(screen, _theme_dark(color), False, pts, max(7, u + 4))
+            pygame.draw.lines(screen, light, False, pts, max(3, u + 1))
+            tip = pts[-1]
+            pygame.draw.circle(screen, (255, 220, 255), (int(tip[0]), int(tip[1])), max(2, u // 2 + 1))
+        pulse = 0.85 + 0.15 * math.sin(t * 3)
+        ch = max(6, u * 2.4) * pulse
+        cw = ch * 0.42
+        gy = cy - r - u * 2 + bob
+        crystal = [(cx, gy - ch), (cx + cw, gy), (cx, gy + ch * 0.72), (cx - cw, gy)]
+        pygame.draw.polygon(screen, (90, 20, 140), crystal)
+        pygame.draw.polygon(screen, light, crystal, max(2, u // 2))
+        pygame.draw.line(screen, (255, 230, 255), (cx, gy - ch * 0.7), (cx, gy + ch * 0.35), 1)
         for i in range(4):
-            ang = -t * 0.85 + i * (math.tau / 4)
-            px = cx + math.cos(ang) * dist
-            py = cy + math.sin(ang) * dist
-            s = max(5, u + 2)
-            tri = [(px + math.cos(ang) * s, py + math.sin(ang) * s),
-                   (px + math.cos(ang + 2.4) * s * 0.75, py + math.sin(ang + 2.4) * s * 0.75),
-                   (px + math.cos(ang - 2.4) * s * 0.75, py + math.sin(ang - 2.4) * s * 0.75)]
-            pygame.draw.polygon(screen, light, tri)
-            pygame.draw.polygon(screen, (48, 0, 72), tri, 1)
-        eye_y = cy - r - u * 6 + bob
-        ew, eh = max(11, u * 5), max(7, u * 3)
-        pygame.draw.ellipse(screen, (36, 0, 64), (cx - ew, eye_y - eh, ew * 2, eh * 2))
-        pygame.draw.ellipse(screen, light, (cx - ew, eye_y - eh, ew * 2, eh * 2), max(2, u // 2))
-        look = math.sin(t * 1.7) * ew * 0.35
-        pygame.draw.circle(screen, color, (int(cx + look), int(eye_y)), max(3, u))
-        pygame.draw.circle(screen, (255, 230, 255), (int(cx + look - u * 0.2), int(eye_y - u * 0.2)), max(1, u // 2))
+            ang = t * 1.4 + i * (math.tau / 4)
+            sx = cx + math.cos(ang) * (r + u * 5)
+            sy = cy + math.sin(ang) * (r * 0.65)
+            pygame.draw.circle(screen, light, (int(sx), int(sy)), max(2, u // 2))
     elif name == "Legendaire":
         # Ailes à plumes et flamme
         for side in (-1, 1):
@@ -10465,29 +10468,31 @@ def draw_character_theme(screen, cx, cy, radius, theme_id):
             pygame.draw.polygon(screen, (255, 236, 140) if i == 2 else (255, 150, 40), flame)
             fy -= h * 0.35
     elif name == "Champion":
-        # Lauriers de chaque côté et médaille
+        # Cape qui ondule et coupe au-dessus
+        sway = math.sin(t * 2.4) * u
         for side in (-1, 1):
-            for i in range(5):
-                k = i / 4
-                px = cx + side * (r + u * 3)
-                py = cy - r * 0.85 + k * r * 1.8
-                s = max(4, u + 1)
-                leaf = [
-                    (px, py - s),
-                    (px + side * s * 1.3, py),
-                    (px, py + s * 0.7),
-                    (px - side * s * 0.35, py),
-                ]
-                pygame.draw.polygon(screen, light if i % 2 == 0 else color, leaf)
-                pygame.draw.polygon(screen, _theme_dark(color), leaf, 1)
-        medal_y = cy - r - u * 6 + bob
-        medal = max(7, u * 2 + 1)
-        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(medal_y)), medal + 1)
-        pygame.draw.circle(screen, color, (int(cx), int(medal_y)), medal)
-        pygame.draw.circle(screen, light, (int(cx), int(medal_y)), medal, max(2, u // 2))
-        _draw_theme_star(screen, cx, medal_y, medal * 0.62, WHITE)
-        pygame.draw.line(screen, color, (cx - u, medal_y + medal), (cx - u * 2, medal_y + medal + u * 3), max(2, u // 2 + 1))
-        pygame.draw.line(screen, light, (cx + u, medal_y + medal), (cx + u * 2, medal_y + medal + u * 3), max(2, u // 2 + 1))
+            shoulder = (cx + side * (r + u), cy - r * 0.25)
+            hem_out = (cx + side * (r + u * 5), cy + r * 0.9 + sway * side)
+            hem_in = (cx + side * (r + u * 0.4), cy + r * 0.7 - sway * side)
+            cape = [shoulder, hem_out, hem_in]
+            pygame.draw.polygon(screen, color if side < 0 else _theme_dark(color), cape)
+            pygame.draw.polygon(screen, light, cape, max(1, u // 2))
+            pygame.draw.line(screen, (255, 220, 120), shoulder, hem_out, max(2, u // 2))
+        cup_y = cy - r - u * 5 + bob
+        bw = max(8, u * 3)
+        bowl = [(cx - bw, cup_y), (cx - bw * 0.55, cup_y + u * 2.2), (cx + bw * 0.55, cup_y + u * 2.2), (cx + bw, cup_y)]
+        pygame.draw.polygon(screen, (255, 214, 90), bowl)
+        pygame.draw.polygon(screen, (255, 245, 190), bowl, 1)
+        pygame.draw.line(screen, (255, 214, 90), (cx, cup_y + u * 2.2), (cx, cup_y + u * 4), max(2, u // 2 + 1))
+        pygame.draw.line(screen, (255, 245, 190), (cx - bw * 0.7, cup_y + u * 4), (cx + bw * 0.7, cup_y + u * 4), max(3, u))
+        for side in (-1, 1):
+            pygame.draw.arc(
+                screen, (255, 214, 90),
+                (cx + side * bw * 0.55, cup_y - u, bw * 0.7, u * 3),
+                math.pi * (0.2 if side > 0 else 0.8),
+                math.pi * (1.2 if side > 0 else 1.8),
+                max(2, u // 2),
+            )
     elif name == "Maître":
         # Lotus qui respire et sceau au-dessus
         pulse = 0.86 + 0.14 * math.sin(t * 2.1)
