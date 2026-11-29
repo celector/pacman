@@ -6211,12 +6211,16 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         profile_rects.append(("profile", profile_rect, i))
 
     plus_button = None
-    if show_plus:
+    if show_plus and not display:
+        button_size = 88
+        plus_button = pygame.Rect(16, 16, button_size, button_size)
+    elif show_plus:
         slot_index = len(display)
         plus_cx = row_x + slot_index * slot_w + slot_w // 2
         plus_cy = start_y + circle_radius - scroll_offset
         plus_button = pygame.Rect(0, 0, button_size, button_size)
         plus_button.center = (plus_cx, plus_cy)
+    if plus_button is not None:
         pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
         pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
         plus_font_size = max(48, min(120, button_size))
@@ -6273,6 +6277,16 @@ def draw_first_account_guide(screen, plus_button):
     thumb = pygame.Rect(tip_x - 38, tip_y + 38, 16, 26)
     pygame.draw.ellipse(screen, skin, thumb)
     pygame.draw.ellipse(screen, line, thumb, 2)
+
+
+def draw_start_tuto_button(screen):
+    """Bouton Tuto, tout en haut à gauche de l'écran des comptes."""
+    label = pygame.font.Font(None, 32).render("Tuto", True, BLACK)
+    rect = pygame.Rect(12, 12, label.get_width() + 28, label.get_height() + 14)
+    pygame.draw.rect(screen, YELLOW, rect, border_radius=8)
+    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
+    screen.blit(label, label.get_rect(center=rect.center))
+    return rect
 
 
 def draw_skill_tree_menu(screen):
@@ -16872,6 +16886,8 @@ def main():
     # Variable pour le défilement dans le menu de démarrage
     start_menu_scroll_offset = 0
     start_plus_button = None
+    start_tuto_button = None
+    start_tuto_open = False
     start_profile_rects = []
     start_menu_total_height = 0
     font_valider_button = None
@@ -18044,7 +18060,16 @@ def main():
                     mouse_pos = event.pos
                     if (
                         current_state == START_MENU
-                        and needs_first_account_guide(accounts)
+                        and delete_confirmation_step == 0
+                        and not needs_first_account_guide(accounts)
+                        and start_tuto_button
+                        and start_tuto_button.collidepoint(mouse_pos)
+                    ):
+                        start_tuto_open = not start_tuto_open
+                        continue
+                    if (
+                        current_state == START_MENU
+                        and (needs_first_account_guide(accounts) or start_tuto_open)
                         and not (start_plus_button and start_plus_button.collidepoint(mouse_pos))
                     ):
                         continue
@@ -18073,6 +18098,7 @@ def main():
                             and start_plus_button.collidepoint(mouse_pos)
                             and len(accounts) < MAX_ACCOUNTS
                         ):
+                            start_tuto_open = False
                             # Créer un nouveau compte (ne pas modifier le compte déjà sélectionné)
                             creating_new_account = True
                             editing_profile = False
@@ -21727,7 +21753,7 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
-                    if current_state == START_MENU and needs_first_account_guide(accounts):
+                    if current_state == START_MENU and (needs_first_account_guide(accounts) or start_tuto_open):
                         continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
@@ -24098,8 +24124,11 @@ def main():
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            if needs_first_account_guide(accounts):
+            if needs_first_account_guide(accounts) or start_tuto_open:
                 draw_first_account_guide(screen, start_plus_button)
+            start_tuto_button = None
+            if not needs_first_account_guide(accounts) and start_plus_button is not None:
+                start_tuto_button = draw_start_tuto_button(screen)
 
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
