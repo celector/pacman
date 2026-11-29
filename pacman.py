@@ -6211,10 +6211,7 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         profile_rects.append(("profile", profile_rect, i))
 
     plus_button = None
-    if show_plus and not display:
-        button_size = 88
-        plus_button = pygame.Rect(16, 16, button_size, button_size)
-    elif show_plus:
+    if show_plus:
         slot_index = len(display)
         plus_cx = row_x + slot_index * slot_w + slot_w // 2
         plus_cy = start_y + circle_radius - scroll_offset
@@ -6296,30 +6293,49 @@ def tutorial_glove_sprite():
     return surf
 
 
-def draw_tutorial_finger(screen):
-    """Doigt de tutoriel, dans le coin en bas à gauche."""
+_TUTORIAL_FINGER = None
+
+
+def tutorial_finger_shown():
+    """Gant réduit, doigt vers le haut à droite. Le bout du doigt est mémorisé."""
+    global _TUTORIAL_FINGER
+    if _TUTORIAL_FINGER is not None:
+        return _TUTORIAL_FINGER
     sprite = tutorial_glove_sprite()
-    frame = pygame.Surface(sprite.get_size(), pygame.SRCALPHA)
-    ticks = pygame.time.get_ticks()
-    pulse = (math.sin(ticks / 200.0) + 1) / 2
-    radius = int(18 + 14 * pulse)
-    ring = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
-    pygame.draw.circle(
-        ring,
-        (255, 214, 40, int(180 * (1 - pulse * 0.65))),
-        ring.get_rect().center,
-        radius,
-        4,
+    scale = 0.5
+    scaled = pygame.transform.smoothscale(
+        sprite,
+        (max(1, int(sprite.get_width() * scale)), max(1, int(sprite.get_height() * scale))),
     )
-    frame.blit(ring, (96 - ring.get_width() // 2, 30 - ring.get_height() // 2))
-    frame.blit(sprite, (0, 0))
-    shown = pygame.transform.rotate(frame, -32)
-    body = shown.get_bounding_rect()
-    bob = int(math.sin(ticks / 260.0) * 6)
-    x = 10 - body.x
-    y = WINDOW_HEIGHT - 10 - (body.y + body.height) - bob
+    shown = pygame.transform.rotate(scaled, -34)
+    tip = None
+    width, height = shown.get_size()
+    for y in range(height):
+        row = [x for x in range(width) if shown.get_at((x, y)).a > 50]
+        if row:
+            tip = (sum(row) // len(row), y)
+            break
+    if tip is None:
+        tip = (width // 2, 0)
+    _TUTORIAL_FINGER = (shown, tip)
+    return _TUTORIAL_FINGER
+
+
+def draw_tutorial_finger(screen, plus_button):
+    """Pose le doigt sur le coin en bas à gauche du bouton +."""
+    if plus_button is None:
+        return
+    shown, tip = tutorial_finger_shown()
+    ticks = pygame.time.get_ticks()
+    bob = int(math.sin(ticks / 240.0) * 5)
+    target_x = plus_button.left + 10
+    target_y = plus_button.bottom - 8
+    x = target_x - tip[0] - bob
+    y = target_y - tip[1] + bob
+    pulse = (math.sin(ticks / 200.0) + 1) / 2
+    radius = int(10 + 8 * pulse)
+    pygame.draw.circle(screen, (255, 214, 40), (target_x, target_y), radius, 3)
     screen.blit(shown, (x, y))
-    return pygame.Rect(x + body.x, y + body.y, body.width, body.height)
 
 
 def draw_skill_tree_menu(screen):
@@ -16919,8 +16935,6 @@ def main():
     # Variable pour le défilement dans le menu de démarrage
     start_menu_scroll_offset = 0
     start_plus_button = None
-    start_tuto_button = None
-    start_tuto_open = False
     start_profile_rects = []
     start_menu_total_height = 0
     font_valider_button = None
@@ -18093,16 +18107,7 @@ def main():
                     mouse_pos = event.pos
                     if (
                         current_state == START_MENU
-                        and delete_confirmation_step == 0
-                        and not needs_first_account_guide(accounts)
-                        and start_tuto_button
-                        and start_tuto_button.collidepoint(mouse_pos)
-                    ):
-                        start_tuto_open = not start_tuto_open
-                        continue
-                    if (
-                        current_state == START_MENU
-                        and (needs_first_account_guide(accounts) or start_tuto_open)
+                        and needs_first_account_guide(accounts)
                         and not (start_plus_button and start_plus_button.collidepoint(mouse_pos))
                     ):
                         continue
@@ -18131,7 +18136,6 @@ def main():
                             and start_plus_button.collidepoint(mouse_pos)
                             and len(accounts) < MAX_ACCOUNTS
                         ):
-                            start_tuto_open = False
                             # Créer un nouveau compte (ne pas modifier le compte déjà sélectionné)
                             creating_new_account = True
                             editing_profile = False
@@ -21786,7 +21790,7 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
-                    if current_state == START_MENU and (needs_first_account_guide(accounts) or start_tuto_open):
+                    if current_state == START_MENU and needs_first_account_guide(accounts):
                         continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
@@ -24157,11 +24161,9 @@ def main():
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            if needs_first_account_guide(accounts) or start_tuto_open:
+            if needs_first_account_guide(accounts):
                 draw_first_account_guide(screen, start_plus_button)
-            start_tuto_button = None
-            if start_plus_button is not None:
-                start_tuto_button = draw_tutorial_finger(screen)
+            draw_tutorial_finger(screen, start_plus_button)
 
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
