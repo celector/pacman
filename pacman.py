@@ -6233,6 +6233,48 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
     return plus_button, profile_rects, total_height
 
 
+def needs_first_account_guide(accounts):
+    """Vrai tant qu'aucun compte n'est prêt : on ne peut créer que le premier."""
+    for account in accounts or []:
+        if account.get("player_name") and account.get("selected_avatar") and account.get("selected_font"):
+            return False
+    return True
+
+
+def draw_first_account_guide(screen, plus_button):
+    """Assombrit l'écran et montre le bouton + avec une main."""
+    if plus_button is None:
+        return
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((0, 0, 0, 175))
+    screen.blit(shade, (0, 0))
+    pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
+    pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
+    plus_font_size = max(48, min(120, plus_button.width))
+    plus_text = pygame.font.Font(None, plus_font_size).render("+", True, BLACK)
+    screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
+    pulse = 3 + int(2 * math.sin(pygame.time.get_ticks() / 220.0))
+    ring = plus_button.inflate(16 + pulse, 16 + pulse)
+    pygame.draw.rect(screen, (255, 230, 80), ring, 3, border_radius=14)
+
+    bob = int(math.sin(pygame.time.get_ticks() / 180.0) * 7)
+    tip_x = plus_button.centerx + 8
+    tip_y = plus_button.bottom + 6 + bob
+    skin = (255, 214, 170)
+    line = (90, 55, 35)
+    finger = pygame.Rect(tip_x - 9, tip_y, 18, 42)
+    pygame.draw.rect(screen, skin, finger, border_radius=8)
+    pygame.draw.rect(screen, line, finger, 2, border_radius=8)
+    nail = pygame.Rect(tip_x - 5, tip_y + 4, 10, 8)
+    pygame.draw.rect(screen, (255, 236, 210), nail, border_radius=3)
+    palm = pygame.Rect(tip_x - 26, tip_y + 32, 54, 40)
+    pygame.draw.ellipse(screen, skin, palm)
+    pygame.draw.ellipse(screen, line, palm, 2)
+    thumb = pygame.Rect(tip_x - 38, tip_y + 38, 16, 26)
+    pygame.draw.ellipse(screen, skin, thumb)
+    pygame.draw.ellipse(screen, line, thumb, 2)
+
+
 def draw_skill_tree_menu(screen):
     """Dessine le menu de l'arbre des trophées"""
     _draw_page_background(screen, "trophy")
@@ -11553,7 +11595,6 @@ OVERFLOW_ITEMS = (
     ("musique", "Musique"),
     ("perso", "Perso"),
     ("skin", "Skin"),
-    ("tutoriel", "Tutoriel"),
     ("trophees", "Arbre des trophées"),
     ("compte", "Changer de compte"),
 )
@@ -11670,218 +11711,6 @@ def draw_menu(screen, difficulty=None, last_daily_reward_date='', login_streak=0
             screen.blit(text, text.get_rect(center=item.center))
     
     return jeu_button, magasin_button, poche_button, inventaire_button, passe_combat_button, rewards_button, more_button, overflow_rects
-
-def draw_tutorial_menu(screen, page=0):
-    """Dessine le menu de tutoriel avec plusieurs pages"""
-    _draw_page_background(screen, "tutorial")
-    
-    # Navigation en haut
-    font_nav = pygame.font.Font(None, 32)
-    prev_button = None
-    next_button = None
-    
-    # Bouton Précédent en haut à gauche
-    if page > 0:
-        prev_button = pygame.Rect(10, 10, 120, 40)
-        pygame.draw.rect(screen, BLUE, prev_button)
-        pygame.draw.rect(screen, WHITE, prev_button, 2)
-        prev_text = font_nav.render("PRÉCÉDENT", True, WHITE)
-        prev_text_rect = prev_text.get_rect(center=prev_button.center)
-        screen.blit(prev_text, prev_text_rect)
-    
-    # Bouton Suivant / Terminer en haut à droite
-    total_pages = 6
-    next_button = pygame.Rect(WINDOW_WIDTH - 150, 10, 140, 40)
-    if page < total_pages - 1:
-        pygame.draw.rect(screen, (0, 200, 0), next_button)
-        pygame.draw.rect(screen, WHITE, next_button, 2)
-        next_text = font_nav.render("SUIVANT", True, WHITE)
-    else:
-        pygame.draw.rect(screen, (0, 180, 80), next_button)
-        pygame.draw.rect(screen, WHITE, next_button, 2)
-        next_text = font_nav.render("TERMINER", True, WHITE)
-    screen.blit(next_text, next_text.get_rect(center=next_button.center))
-    
-    # Titre
-    font_title = pygame.font.Font(None, 72)
-    title_text = font_title.render("TUTORIEL", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 50))
-    screen.blit(title_text, title_rect)
-    
-    # Contenu de la page
-    font_content = pygame.font.Font(None, 28)
-    font_subtitle = pygame.font.Font(None, 40)
-    content_y = 120
-    line_height = 35
-    max_width = WINDOW_WIDTH - 100
-    
-    if page == 0:
-        # Page 1: Bienvenue et objectif
-        subtitle = font_subtitle.render("BIENVENUE DANS ORBERUSH !", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "OrbeRush : mangez les pastilles, puis le portail.",
-            "",
-            "OBJECTIF PRINCIPAL :",
-            "• Collectez toutes les pastilles jaunes",
-            "• Le portail cyan apparaît ensuite",
-            "• Entrez dans le portail pour gagner le niveau",
-            "",
-            "CONTRÔLES :",
-            "• Flèches directionnelles (↑ ↓ ← →) : Déplacer l'hexagone",
-            "• R : Redémarrer après une partie terminée",
-            "",
-            "POINTS ET SCORE :",
-            "• Pastilles jaunes : 10 points",
-            "• Orbes : explosion + éclair sur les fantômes proches",
-            "• Fantôme touché : 200 points (revient après 5 s)"
-        ]
-        
-    elif page == 1:
-        # Page 2: Mécaniques de jeu
-        subtitle = font_subtitle.render("MÉCANIQUES DE JEU", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "ORBES :",
-            "• Explosion autour de vous (ne casse pas les murs)",
-            "• Les fantômes proches prennent un éclair et disparaissent",
-            "• Ils réapparaissent ailleurs après 5 secondes",
-            "• Orbe+ (boutique) agrandit la zone",
-            "",
-            "PORTAIL :",
-            "• Apparaît seulement après toutes les pastilles",
-            "• Entrez dedans pour passer le niveau",
-            "",
-            "FANTÔMES :",
-            "• Forme dôme (différente de l'hexagone jaune)",
-            "• Ils vous poursuivent dans le labyrinthe",
-            "",
-            "VIES :",
-            "• Vous commencez avec 2 vies",
-            "• Si un fantôme vous touche, vous perdez une vie",
-            "• Vous réapparaissez à la position de départ",
-            "• Le jeu se termine quand vous n'avez plus de vies"
-        ]
-        
-    elif page == 2:
-        # Page 3: Système de niveaux
-        subtitle = font_subtitle.render("SYSTÈME DE NIVEAUX", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "PROGRESSION :",
-            "• Le jeu continue indéfiniment avec des niveaux",
-            "• 4 labyrinthes différents alternent entre les niveaux",
-            "• La difficulté augmente avec chaque niveau",
-            "",
-            "FANTÔMES PAR NIVEAU :",
-            "• Niveau 1 : 2 fantômes",
-            "• Niveaux 2-3 : 3 fantômes",
-            "• Niveau 4+ : 4 fantômes (maximum)",
-            "",
-            "TÉLÉPORTATION :",
-            "• Vous pouvez traverser les bords du labyrinthe",
-            "• Sortir d'un côté vous fait apparaître de l'autre"
-        ]
-        
-    elif page == 3:
-        # Page 4: Menu et comptes
-        subtitle = font_subtitle.render("MENU ET COMPTES", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "CRÉATION DE COMPTE :",
-            "• Au démarrage, créez votre compte",
-            "• Choisissez un nom (max 20 caractères)",
-            "• Sélectionnez un avatar parmi les options",
-            "• Choisissez une police pour votre profil",
-            "",
-            "MENU PRINCIPAL :",
-            "• JEU : Lancer une partie",
-            "• DIFFICULTÉ : Choisir la difficulté (Facile, Moyen, Difficile, Hardcore)",
-            "• MAGASIN : Acheter des objets et améliorations",
-            "• INVENTAIRE : Voir vos objets possédés",
-            "• POCHE : Consulter vos ressources (jetons, couronnes, gemmes)"
-        ]
-        
-    elif page == 4:
-        # Page 5: Fonctionnalités avancées
-        subtitle = font_subtitle.render("FONCTIONNALITÉS AVANCÉES", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "PASSE DE COMBAT :",
-            "• Gagnez de l'XP en jouant",
-            "• Débloquez des récompenses à chaque niveau",
-            "• Utilisez les étoiles pour des bonus spéciaux",
-            "",
-            "ARBRE DES TROPHÉES :",
-            "• Débloquez des trophées en accomplissant des défis",
-            "• Deux catégories : Survie et Équipement",
-            "• Les trophées débloquent de nouvelles capacités",
-            "",
-            "BOUTIQUE :",
-            "• Achetez des objets avec vos ressources",
-            "• VENTE : Vendez vos objets pour obtenir des ressources"
-        ]
-        
-    elif page == 5:
-        # Page 6: Conseils et stratégies
-        subtitle = font_subtitle.render("CONSEILS ET STRATÉGIES", True, YELLOW)
-        subtitle_rect = subtitle.get_rect(center=(WINDOW_WIDTH//2, content_y))
-        screen.blit(subtitle, subtitle_rect)
-        content_y += 60
-        
-        lines = [
-            "STRATÉGIES :",
-            "• Planifiez votre route pour collecter les points efficacement",
-            "• Utilisez les orbes pour nettoyer les fantômes autour",
-            "• Les coins sont souvent plus sûrs que le centre",
-            "",
-            "GESTION DES FANTÔMES :",
-            "• Observez les patterns de déplacement des fantômes",
-            "• Utilisez les murs pour bloquer les fantômes",
-            "• Attirez les fantômes dans des zones mortes",
-            "",
-            "SURVIE :",
-            "• Ne prenez pas de risques inutiles",
-            "• Gardez toujours une voie de fuite",
-            "• Utilisez la téléportation pour échapper aux fantômes",
-            "",
-            "BONNE CHANCE ET AMUSEZ-VOUS BIEN !"
-        ]
-    
-    # Afficher les lignes de contenu
-    for line in lines:
-        if line:
-            text_surface = font_content.render(line, True, WHITE)
-            # Centrer le texte si c'est un titre ou une ligne courte
-            if line.startswith("•") or ":" in line:
-                text_rect = text_surface.get_rect(x=100, y=content_y)
-            else:
-                text_rect = text_surface.get_rect(center=(WINDOW_WIDTH//2, content_y))
-            screen.blit(text_surface, text_rect)
-        content_y += line_height
-    
-    # Numéro de page
-    total_pages = 6
-    page_text = font_content.render(f"Page {page + 1}/{total_pages}", True, (150, 150, 150))
-    page_rect = page_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT - 30))
-    screen.blit(page_text, page_rect)
-    
-    return prev_button, next_button
 
 
 PASS_REWARD_COLOR_LOCKED = (100, 100, 100)
@@ -16702,7 +16531,6 @@ def main():
     AVATAR_MENU = "avatar_menu"
     NAME_MENU = "name_menu"
     MENU = "menu"
-    TUTORIAL_MENU = "tutorial_menu"
     SKILL_TREE_MENU = "skill_tree_menu"
     SURVIE_SKILL_TREE_MENU = "survie_skill_tree_menu"
     EQUIPEMENT_SKILL_TREE_MENU = "equipement_skill_tree_menu"
@@ -17124,7 +16952,6 @@ def main():
     owned_skins = []  # Skins géométriques achetés
     owned_accessories = []
     equipped_accessories = {"lunette": None, "casquette": None, "pistolet": None, "saisonnier": None}
-    tutorial_page = 0  # Page actuelle du tutoriel
     creative_maze, creative_ghosts, creative_spawn, creative_teleports, creative_gravity, creative_player_teleports, creative_player_gravity, creative_player_immortality = load_creative_level(None)
     creative_editor_tool = CREATIVE_TILE_WALL
     creative_teleport_cooldown = 0
@@ -18215,6 +18042,12 @@ def main():
                     apply_ui_scroll(mouse_wheel_scroll_delta(event))
                 elif event.button == 1:  # Clic gauche
                     mouse_pos = event.pos
+                    if (
+                        current_state == START_MENU
+                        and needs_first_account_guide(accounts)
+                        and not (start_plus_button and start_plus_button.collidepoint(mouse_pos))
+                    ):
+                        continue
                     mouse_button_down = True
                     ui_press_pos = mouse_pos
                     ui_press_state = current_state
@@ -19283,10 +19116,6 @@ def main():
                                     overflow_menu_open = False
                                     current_state = SKIN_MENU
                                     skin_hub_tab = "skin"
-                                elif over["tutoriel"].collidepoint(mouse_pos):
-                                    overflow_menu_open = False
-                                    current_state = TUTORIAL_MENU
-                                    tutorial_page = 0
                                 elif over["trophees"].collidepoint(mouse_pos):
                                     overflow_menu_open = False
                                     current_state = SKILL_TREE_MENU
@@ -19979,21 +19808,6 @@ def main():
                                         if current_account_index is not None:
                                             auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
                                         break
-                    elif current_state == TUTORIAL_MENU:
-                        tutorial_prev_button = None
-                        if tutorial_page > 0:
-                            tutorial_prev_button = pygame.Rect(10, 10, 120, 40)
-                        tutorial_next_button = pygame.Rect(WINDOW_WIDTH - 150, 10, 140, 40)
-
-                        if tutorial_prev_button is not None and tutorial_prev_button.collidepoint(mouse_pos):
-                            if tutorial_page > 0:
-                                tutorial_page -= 1
-                        elif tutorial_next_button.collidepoint(mouse_pos):
-                            if tutorial_page < 5:
-                                tutorial_page += 1
-                            else:
-                                tutorial_page = 0
-                                current_state = MENU
                     elif current_state == PASSE_MENU:
                         passe_retour_button = pygame.Rect(10, 10, 100, 40)
                         if passe_retour_button.collidepoint(mouse_pos):
@@ -21913,6 +21727,8 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
+                    if current_state == START_MENU and needs_first_account_guide(accounts):
+                        continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
                         mouse_pos = event.pos
@@ -24282,7 +24098,9 @@ def main():
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            
+            if needs_first_account_guide(accounts):
+                draw_first_account_guide(screen, start_plus_button)
+
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
                 account_long_press_timer += 1
@@ -24514,8 +24332,6 @@ def main():
                 owned_avatars=_owned_avatars,
                 account_index=current_account_index,
             )
-        elif current_state == TUTORIAL_MENU:
-            tutorial_prev_button, tutorial_next_button = draw_tutorial_menu(screen, tutorial_page)
         elif current_state == PASSE_MENU:
             (
                 battle_pass_xp, battle_pass_claimed_rewards, used_stars,
