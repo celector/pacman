@@ -1,4 +1,5 @@
 """Mode Fantôme : le joueur est le fantôme et chasse le Muncher."""
+import math
 import random
 from collections import deque
 
@@ -128,6 +129,7 @@ class GhostHunt:
         self.fire = set()
         self.ice = set()
         self.ai_tp = 0
+        self.orbe_fx = []
         self._load_maze()
 
     def _has(self, kind):
@@ -171,6 +173,7 @@ class GhostHunt:
         self.grace = self.GRACE_FRAMES
         self.next_dir = (0, 0)
         p.invalidate_maze_layer_cache()
+        self.orbe_fx = []
 
     def queue(self, move):
         if not self.over and move:
@@ -228,10 +231,8 @@ class GhostHunt:
         if cell in (2, 3):
             self.maze[y][x] = 0
             _pm().update_maze_cell_display(self.maze, x, y, False)
-        if cell == 3 and self.shield <= 0:
-            extra = 40 if self.level >= 4 else 0
-            self.power = self.POWER_FRAMES + extra
-            self.player.vulnerable = True
+        if cell == 3:
+            self._blast(x, y)
         if self.level >= 2 and self.muncher.direction != (0, 0):
             fx = self.muncher.x + self.muncher.direction[0]
             fy = self.muncher.y + self.muncher.direction[1]
@@ -244,9 +245,25 @@ class GhostHunt:
                 front = self.maze[fy][fx]
                 self.maze[fy][fx] = 0
                 p.update_maze_cell_display(self.maze, fx, fy, False)
-                if front == 3 and self.shield <= 0:
-                    self.power = self.POWER_FRAMES + (40 if self.level >= 4 else 0)
-                    self.player.vulnerable = True
+                if front == 3:
+                    self._blast(fx, fy)
+
+    def _blast(self, cx, cy):
+        """Même explosion d'orbe que dans le jeu classique."""
+        p = _pm()
+        radius = p.ORBE_BLAST_BASE_RADIUS + (1 if self.level >= 4 else 0)
+        max_r = p.orbe_blast_pixel_radius(radius)
+        cx_px = cx * p.CELL_SIZE + p.CELL_SIZE // 2
+        cy_px = cy * p.CELL_SIZE + p.CELL_SIZE // 2
+        gx = self.player.x * p.CELL_SIZE + p.CELL_SIZE // 2
+        gy = self.player.y * p.CELL_SIZE + p.CELL_SIZE // 2
+        hit = []
+        if self.shield <= 0 and self.grace <= 0:
+            if math.hypot(gx - cx_px, gy - cy_px) <= max_r:
+                hit.append((self.player.x, self.player.y))
+        p.push_orbe_fx(self.orbe_fx, cx, cy, radius, hit)
+        if hit and not self.over:
+            self._lose_life("L'ORBE T'A TOUCHÉ")
 
     def _respawn_muncher(self):
         mx, my = _open_near(self.maze, 10, 15)
@@ -451,6 +468,14 @@ def draw_ghost_hunt(screen, hunt):
         character_theme=hunt.theme,
     )
     hunt.player.draw(screen)
+    for fx in hunt.orbe_fx[:]:
+        if fx.get("kind") == "zap":
+            p.draw_lightning_bolt(screen, fx)
+        else:
+            p.draw_orbe_explosion(screen, fx)
+        fx["timer"] = fx.get("timer", 0) - 1
+        if fx["timer"] <= 0:
+            hunt.orbe_fx.remove(fx)
 
     font = pygame.font.Font(None, 26)
     info = font.render(f"Prises {hunt.catches}    Vies {hunt.lives}    Niv. {hunt.level}", True, p.WHITE)
@@ -465,7 +490,7 @@ def draw_ghost_hunt(screen, hunt):
         warn = pygame.font.Font(None, 36).render("FUIS !", True, (80, 160, 255))
         screen.blit(warn, warn.get_rect(midtop=(p.WINDOW_WIDTH // 2, 52)))
     elif hunt.hint > 0 and not hunt.over:
-        hint = font.render("Attrape-le. Clic = gadget. Pacgomme : fuis.", True, p.YELLOW)
+        hint = font.render("Attrape-le. Clic = gadget. Pacgomme : explosion.", True, p.YELLOW)
         screen.blit(hint, hint.get_rect(midtop=(p.WINDOW_WIDTH // 2, 52)))
 
     hunt.retour = p.draw_retour_button(screen)
