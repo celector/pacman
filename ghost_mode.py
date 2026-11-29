@@ -350,8 +350,6 @@ class GhostHunt:
         if self.bombe and self.bombe["owner"] == "player":
             self._nudge_bomb(move)
             return
-        if self.player_lock > 0:
-            return
         self.next_dir = move
 
     def _nudge_bomb(self, move):
@@ -438,23 +436,12 @@ class GhostHunt:
         return True
 
     def _move_player(self):
+        """La touche choisie gagne toujours. Le feu ralentit, il ne vole pas la direction."""
         if self.player_lock > 0 or self._slowed("player"):
             return
-        pos = (self.player.x, self.player.y)
+        if self.player_flee > 0 and self.tick_i % 3 != 0:
+            return
         direction = self.next_dir
-        if self.player_flee > 0:
-            forced = _dir_between(pos, self._away_step(self.player, (self.muncher.x, self.muncher.y)))
-            if forced:
-                direction = forced
-        elif (
-            self._ai_has("puenteur")
-            and self._manhattan(pos, (self.muncher.x, self.muncher.y)) <= 5
-            and random.random() < 0.45
-        ):
-            options = _neighbors(self.maze, pos[0], pos[1])
-            forced = _dir_between(pos, random.choice(options)) if options else None
-            if forced:
-                direction = forced
         if not _can_step(self.player, self.maze, direction):
             direction = self.player.direction
         _step(self.player, self.maze, direction)
@@ -1066,12 +1053,14 @@ class GhostHunt:
             self._tick_bombe()
         else:
             self._move_player()
+            self._resolve_hit(old_player, old_muncher)
         if self._halt or self.over:
             return
         if self.bombe and self.bombe["owner"] == "ai":
             self._tick_bombe()
         else:
             self._move_muncher()
+            self._resolve_hit(old_player, old_muncher)
         if self._halt or self.over:
             return
         self._drop_trail("player", old_player)
@@ -1080,6 +1069,9 @@ class GhostHunt:
         self._drop_ice("ai", old_muncher)
         self._warp(self.player, old_player)
         self._warp(self.muncher, old_muncher)
+        self._resolve_hit(old_player, old_muncher)
+        if self._halt or self.over:
+            return
         self._check_fire("player")
         self._check_fire("muncher")
         self._traps()
@@ -1098,7 +1090,6 @@ class GhostHunt:
             options = _neighbors(self.maze, self.decoy.x, self.decoy.y)
             if options:
                 self.decoy.x, self.decoy.y = random.choice(options)
-        self._resolve_hit(old_player, old_muncher)
         if self._halt or self.over:
             return
         if _pm().count_points(self.maze) == 0:
@@ -1224,7 +1215,7 @@ def draw_ghost_hunt(screen, hunt):
     _draw_loadout(screen, hunt, p)
     banner = None
     if hunt.player_flee > 0 and not hunt.over:
-        banner = ("FUIS !", (80, 160, 255))
+        banner = ("FEU", (255, 120, 40))
     elif hunt.player_lock > 0 and not hunt.over:
         banner = ("IMMOBILISÉ", (200, 80, 220))
     elif hunt.bombe and hunt.bombe.get("owner") == "player" and not hunt.over:
