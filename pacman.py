@@ -4242,16 +4242,27 @@ def draw_animated_screen_font_background(screen, t):
         )
     screen.blit(vignette, (0, 0))
 
+def _is_avatar_asset(path):
+    """Vrai avatar, pas un fichier du dossier « avatar et font/font »."""
+    norm = str(path or "").replace("\\", "/").lower()
+    if "/avatar/" in f"/{norm}":
+        return True
+    return norm.rsplit("/", 1)[-1].startswith("avatar")
+
+
 def _get_font_grid_surface(font_file, size=FONT_GRID_IMAGE_SIZE):
     cache_key = (font_file, size)
     if cache_key not in _font_grid_surface_cache:
         image = _load_image_cached(font_file)
         if image is not None:
-            # Avatars : retirer le cercle noir / fond sombre
-            path_l = str(font_file).replace("\\", "/").lower()
-            if "/avatar/" in path_l or path_l.startswith("avatar"):
+            if image.get_width() != size or image.get_height() != size:
+                image = pygame.transform.smoothscale(image, (size, size))
+            # Le détourage pixel par pixel ne doit pas tourner sur les fonds 1024²
+            if _is_avatar_asset(font_file):
                 image = _make_edge_black_transparent(image)
-            _font_grid_surface_cache[cache_key] = pygame.transform.scale(image, (size, size))
+            _font_grid_surface_cache[cache_key] = image
+            if image.get_width() == size:
+                _image_cache.pop(font_file, None)
         else:
             _font_grid_surface_cache[cache_key] = None
     return _font_grid_surface_cache[cache_key]
@@ -5443,6 +5454,90 @@ def find_ghost_respawn_cell(maze, avoid_positions=None):
 def ghost_is_out(ghost):
     """Fantôme mort temporairement (disparu ou yeux) — ignoré pour collisions et cibles."""
     return bool(getattr(ghost, "eyes", False) or getattr(ghost, "orbe_despawn_timer", 0) > 0)
+
+
+def _open_neighbors(maze, x, y):
+    """Cases praticables autour, avec le passage horizontal aux bords."""
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nx = x + dx
+        ny = y + dy
+        if nx < 0:
+            nx = GRID_WIDTH - 1
+        elif nx >= GRID_WIDTH:
+            nx = 0
+        if 0 <= ny < GRID_HEIGHT and maze[ny][nx] != 1:
+            yield nx, ny
+
+
+def _reachable_cells(maze, x, y):
+    """Cases reliées à (x, y) par un chemin sans mur."""
+    if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
+        return set()
+    if y >= len(maze) or x >= len(maze[y]) or maze[y][x] == 1:
+        return set()
+    seen = {(x, y)}
+    queue = [(x, y)]
+    head = 0
+    while head < len(queue):
+        cx, cy = queue[head]
+        head += 1
+        for nx, ny in _open_neighbors(maze, cx, cy):
+            if (nx, ny) not in seen:
+                seen.add((nx, ny))
+                queue.append((nx, ny))
+    return seen
+
+
+def best_tp_destination(maze, pacman, ghosts, fire_tiles=None):
+    """Case de TP la plus sûre, sur le chemin accessible, jamais sur une pacgomme."""
+    reachable = _reachable_cells(maze, pacman.x, pacman.y)
+    blocked = fire_tiles or {}
+    threats = []
+    for ghost in ghosts or []:
+        if getattr(ghost, "harmless", False) or ghost_is_out(ghost):
+            continue
+        if getattr(ghost, "vulnerable", False):
+            continue
+        gx, gy = ghost.x, ghost.y
+        if 0 <= gx < GRID_WIDTH and 0 <= gy < GRID_HEIGHT:
+            threats.append((gx, gy))
+
+    danger = {}
+    if threats:
+        queue = list(dict.fromkeys(threats))
+        for pos in queue:
+            danger[pos] = 0
+        head = 0
+        while head < len(queue):
+            x, y = queue[head]
+            head += 1
+            base = danger[(x, y)]
+            for nx, ny in _open_neighbors(maze, x, y):
+                if (nx, ny) not in danger:
+                    danger[(nx, ny)] = base + 1
+                    queue.append((nx, ny))
+
+    best = None
+    best_dist = -1
+    fallback = None
+    fallback_dist = -1
+    for y in range(GRID_HEIGHT):
+        row = maze[y]
+        for x in range(GRID_WIDTH):
+            if row[x] == 1 or row[x] == 3 or (x, y) in blocked or (x, y) not in reachable:
+                continue
+            if (x, y) == (pacman.x, pacman.y):
+                continue
+            dist = danger.get((x, y), 99)
+            if dist <= 0:
+                continue
+            if dist >= 2 and dist > best_dist:
+                best_dist = dist
+                best = (x, y)
+            if dist > fallback_dist:
+                fallback_dist = dist
+                fallback = (x, y)
+    return best or fallback
 
 
 def despawn_ghost_at_death(ghost):
@@ -9766,7 +9861,7 @@ def get_avatar_menu_rects():
     img_y = 120
     spacing = 90
     items_per_row = 5
-    avatar_files = [p for p in _scan_avatar_image_files() if _load_image_cached(p) is not None]
+    avatar_files = [p for p in _scan_avatar_image_files() if _get_font_grid_surface(p) is not None]
     free_files = [p for p in avatar_files if not is_unlockable_avatar(p)]
     locked_files = [p for p in avatar_files if is_unlockable_avatar(p)]
     locked_files.sort(key=lambda p: UNLOCKABLE_AVATAR_ORDER.get(_avatar_file_basename(p), 999))
@@ -10196,6 +10291,10 @@ def _theme_lighten(color, amount=80):
     return tuple(min(255, int(c) + amount) for c in color[:3])
 
 
+def _theme_dark(color):
+    return tuple(max(0, int(c * 0.35)) for c in color[:3])
+
+
 def _theme_orbit(screen, cx, cy, dist, count, t, speed, color, size, phase=0.0):
     for i in range(count):
         ang = t * speed + phase + i * (math.tau / max(1, count))
@@ -10244,25 +10343,38 @@ def draw_character_theme(screen, cx, cy, radius, theme_id):
     bob = int(math.sin(t * 2.2) * u)
 
     if name == "Bronze":
-        # Plaques de métal qui tournent autour
-        dist = r + u * 3
-        plate = max(3, u + 1)
-        for i in range(8):
-            ang = t * 0.7 + i * (math.tau / 8)
+        # Anneau forgé : plaques rivetées et braises
+        dist = r + u * 4
+        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(cy)), dist, max(4, u + 1))
+        pygame.draw.circle(screen, color, (int(cx), int(cy)), dist, max(2, u // 2 + 1))
+        for i in range(6):
+            ang = t * 0.55 + i * (math.tau / 6)
             px = cx + math.cos(ang) * dist
             py = cy + math.sin(ang) * dist
-            rect = pygame.Rect(int(px - plate), int(py - plate), plate * 2, plate * 2)
-            pygame.draw.rect(screen, color, rect)
-            pygame.draw.rect(screen, light, rect, 1)
+            tx, ty = -math.sin(ang), math.cos(ang)
+            half = u * 2.4
+            pygame.draw.line(screen, (92, 48, 18), (px - tx * half, py - ty * half), (px + tx * half, py + ty * half), max(5, u + 2))
+            pygame.draw.line(screen, light, (px - tx * half, py - ty * half), (px + tx * half, py + ty * half), max(2, u))
+            pygame.draw.circle(screen, (255, 214, 150), (int(px), int(py)), max(2, u // 2))
+        for i in range(3):
+            ang = -t * 1.5 + i * 2.1
+            spark = r + u * 6
+            pygame.draw.circle(screen, (255, 170, 60), (int(cx + math.cos(ang) * spark), int(cy + math.sin(ang) * spark)), max(1, u // 3 + 1))
     elif name == "Argent":
-        # Croissant, au-dessus à gauche
-        moon_r = r + u * 2
-        mx, my = cx - r - u, cy - r + bob
-        pygame.draw.arc(
-            screen, light,
-            (mx - moon_r, my - moon_r, moon_r * 2, moon_r * 2),
-            0.5, math.pi + 0.6, max(3, u + 1),
-        )
+        # Anneau poli, reflet qui tourne, lune au-dessus
+        ring = r + u * 3
+        pygame.draw.circle(screen, (70, 72, 82), (int(cx), int(cy)), ring + u // 2, max(4, u + 1))
+        pygame.draw.circle(screen, light, (int(cx), int(cy)), ring, max(2, u // 2 + 1))
+        sweep = t * 2.2
+        pygame.draw.arc(screen, WHITE, (cx - ring, cy - ring, ring * 2, ring * 2), sweep, sweep + 1.15, max(3, u + 1))
+        hx = cx + math.cos(sweep + 0.55) * ring
+        hy = cy - math.sin(sweep + 0.55) * ring
+        pygame.draw.circle(screen, WHITE, (int(hx), int(hy)), max(2, u // 2 + 1))
+        moon = max(7, u * 3)
+        mcy = cy - r - moon - u + bob
+        pygame.draw.circle(screen, (230, 232, 240), (int(cx), int(mcy)), moon)
+        pygame.draw.circle(screen, (18, 14, 28), (int(cx + moon * 0.45), int(mcy - moon * 0.08)), max(2, moon - u // 2))
+        pygame.draw.circle(screen, WHITE, (int(cx - moon * 0.25), int(mcy - moon * 0.28)), max(1, u // 3 + 1))
     elif name == "Or":
         # Soleil : triangles fixes qui pulsent
         reach = r + u * 5 + bob
@@ -10273,75 +10385,152 @@ def draw_character_theme(screen, cx, cy, radius, theme_id):
             right = (cx + math.cos(ang + 0.16) * (r + u), cy + math.sin(ang + 0.16) * (r + u))
             pygame.draw.polygon(screen, light if i % 2 == 0 else color, (tip, left, right))
     elif name == "Diamant":
-        # Losange double, lent
-        spin = t * 0.4
-        for scale, col, w in ((1.0, light, 2), (0.62, color, 2)):
-            dist = (r + u * 4) * scale
-            pts = []
-            for i in range(4):
-                ang = spin + i * (math.tau / 4)
-                pts.append((cx + math.cos(ang) * dist, cy + math.sin(ang) * dist))
-            pygame.draw.polygon(screen, col, pts, w)
-    elif name == "Platine":
-        # Quatre coins de cadre, comme un écran
-        arm = u * 4
-        gap = r + u * 2
-        for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            x = cx + sx * gap
-            y = cy + sy * gap
-            pygame.draw.line(screen, light, (x, y), (x - sx * arm, y), 3)
-            pygame.draw.line(screen, color, (x, y), (x, y - sy * arm), 3)
-    elif name == "Mythique":
-        # Anneau rune + œil au-dessus
-        pygame.draw.circle(screen, color, (int(cx), int(cy)), r + u * 3, max(2, u // 2 + 1))
-        pygame.draw.circle(screen, light, (int(cx), int(cy)), r + u * 5, 1)
-        eye_x, eye_y = int(cx), int(cy - r - u * 4 + bob)
-        ew, eh = max(8, u * 4), max(5, u * 2)
-        pygame.draw.ellipse(screen, light, (eye_x - ew, eye_y - eh, ew * 2, eh * 2), 2)
-        pygame.draw.circle(screen, color, (eye_x, eye_y), max(2, u))
-        pygame.draw.circle(screen, (20, 0, 30), (eye_x, eye_y), max(1, u // 2))
-    elif name == "Legendaire":
-        # Deux ailes
+        # Gemme au-dessus, éclats sur les côtés, contour taillé
+        def _gem(gx, gy, gw, gh, fill):
+            pts = [(gx, gy - gh), (gx + gw, gy), (gx, gy + gh), (gx - gw, gy)]
+            pygame.draw.polygon(screen, fill, pts)
+            pygame.draw.polygon(screen, WHITE, pts, max(1, u // 2))
+            pygame.draw.line(screen, WHITE, (gx, gy - gh * 0.35), (gx, gy + gh * 0.55), 1)
+            pygame.draw.line(screen, (255, 255, 255), (gx - gw * 0.45, gy), (gx + gw * 0.45, gy), 1)
+
+        dist = r + u * 3
+        outline = [(cx, cy - dist), (cx + dist * 0.78, cy), (cx, cy + dist), (cx - dist * 0.78, cy)]
+        pygame.draw.polygon(screen, _theme_dark(color), outline, max(4, u + 1))
+        pygame.draw.polygon(screen, light, outline, max(2, u // 2 + 1))
+        _gem(cx, cy - r - u * 5 + bob, max(6, u * 3), max(9, u * 4), light)
         for side in (-1, 1):
-            for i in range(4):
-                y0 = cy - r + i * u * 2
-                length = (r + u * 5) - i * u
-                pygame.draw.line(screen, light if i % 2 == 0 else color, (cx + side * (r // 3), y0), (cx + side * length, y0 - u), 3)
-    elif name == "Champion":
-        # Chevrons de grade au-dessus
-        for i in range(3):
-            y = cy - r - u * 2 - i * (u * 2) + bob
-            span = u * (5 - i)
-            pygame.draw.lines(
-                screen, light if i == 2 else color, False,
-                [(cx - span, y - u * 2), (cx, y), (cx + span, y - u * 2)],
-                3,
+            _gem(
+                cx + side * (r + u * 4),
+                cy + math.sin(t * 2.2 + side) * u,
+                max(3, u + 1), max(5, u + 2), color,
             )
+    elif name == "Platine":
+        # Cadre à huit pans et barre lumineuse
+        dist = r + u * 4
+        pts = []
+        for i in range(8):
+            ang = math.pi / 8 + i * (math.tau / 8)
+            pts.append((cx + math.cos(ang) * dist, cy + math.sin(ang) * dist))
+        pygame.draw.polygon(screen, _theme_dark(color), pts, max(4, u + 1))
+        pygame.draw.polygon(screen, light, pts, max(2, u // 2 + 1))
+        scan = int(t * 3) % 8
+        pygame.draw.line(screen, WHITE, pts[scan], pts[(scan + 1) % 8], max(3, u))
+        bar_w = dist * 1.15
+        bar_h = max(4, u + 1)
+        bar_y = cy - dist - u * 2 + bob
+        pygame.draw.rect(screen, color, (cx - bar_w / 2, bar_y, bar_w, bar_h), border_radius=3)
+        shine = (0.5 + 0.5 * math.sin(t * 3)) * (bar_w - u * 3)
+        pygame.draw.rect(screen, WHITE, (cx - bar_w / 2 + shine, bar_y, max(3, u * 2), bar_h), border_radius=2)
+    elif name == "Mythique":
+        # Cercle de runes et œil qui suit
+        dist = r + u * 4
+        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(cy)), dist + 1, max(4, u + 1))
+        pygame.draw.circle(screen, color, (int(cx), int(cy)), dist, max(2, u // 2 + 1))
+        pygame.draw.circle(screen, light, (int(cx), int(cy)), dist + u * 2, 1)
+        for i in range(4):
+            ang = -t * 0.85 + i * (math.tau / 4)
+            px = cx + math.cos(ang) * dist
+            py = cy + math.sin(ang) * dist
+            s = max(5, u + 2)
+            tri = [(px + math.cos(ang) * s, py + math.sin(ang) * s),
+                   (px + math.cos(ang + 2.4) * s * 0.75, py + math.sin(ang + 2.4) * s * 0.75),
+                   (px + math.cos(ang - 2.4) * s * 0.75, py + math.sin(ang - 2.4) * s * 0.75)]
+            pygame.draw.polygon(screen, light, tri)
+            pygame.draw.polygon(screen, (48, 0, 72), tri, 1)
+        eye_y = cy - r - u * 6 + bob
+        ew, eh = max(11, u * 5), max(7, u * 3)
+        pygame.draw.ellipse(screen, (36, 0, 64), (cx - ew, eye_y - eh, ew * 2, eh * 2))
+        pygame.draw.ellipse(screen, light, (cx - ew, eye_y - eh, ew * 2, eh * 2), max(2, u // 2))
+        look = math.sin(t * 1.7) * ew * 0.35
+        pygame.draw.circle(screen, color, (int(cx + look), int(eye_y)), max(3, u))
+        pygame.draw.circle(screen, (255, 230, 255), (int(cx + look - u * 0.2), int(eye_y - u * 0.2)), max(1, u // 2))
+    elif name == "Legendaire":
+        # Ailes à plumes et flamme
+        for side in (-1, 1):
+            flap = math.sin(t * 4) * u
+            for i, reach in enumerate((1.0, 0.75, 0.5)):
+                root_x = cx + side * r * 0.45
+                y0 = cy - r * 0.05 + i * u * 2.1
+                tip_x = cx + side * (r + u * 6) * reach
+                tip_y = y0 - u * (4 - i) - flap * (0.4 + i * 0.35)
+                thick = max(4, (u + 2) * (3 - i) // 2)
+                feather = [(root_x, y0 - thick * 0.3), (tip_x, tip_y), (root_x, y0 + thick)]
+                pygame.draw.polygon(screen, light if i == 0 else color, feather)
+                pygame.draw.polygon(screen, _theme_dark(color), feather, 1)
+        fy = cy - r - u * 3 + bob
+        for i, hmul in enumerate((4.2, 3.0, 1.8)):
+            w = max(3, u * (2.4 - i * 0.45))
+            h = u * hmul
+            flame = [(cx, fy - h), (cx - w, fy + u), (cx + w, fy + u)]
+            pygame.draw.polygon(screen, (255, 236, 140) if i == 2 else (255, 150, 40), flame)
+            fy -= h * 0.35
+    elif name == "Champion":
+        # Lauriers de chaque côté et médaille
+        for side in (-1, 1):
+            for i in range(5):
+                k = i / 4
+                px = cx + side * (r + u * 3)
+                py = cy - r * 0.85 + k * r * 1.8
+                s = max(4, u + 1)
+                leaf = [
+                    (px, py - s),
+                    (px + side * s * 1.3, py),
+                    (px, py + s * 0.7),
+                    (px - side * s * 0.35, py),
+                ]
+                pygame.draw.polygon(screen, light if i % 2 == 0 else color, leaf)
+                pygame.draw.polygon(screen, _theme_dark(color), leaf, 1)
+        medal_y = cy - r - u * 6 + bob
+        medal = max(7, u * 2 + 1)
+        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(medal_y)), medal + 1)
+        pygame.draw.circle(screen, color, (int(cx), int(medal_y)), medal)
+        pygame.draw.circle(screen, light, (int(cx), int(medal_y)), medal, max(2, u // 2))
+        _draw_theme_star(screen, cx, medal_y, medal * 0.62, WHITE)
+        pygame.draw.line(screen, color, (cx - u, medal_y + medal), (cx - u * 2, medal_y + medal + u * 3), max(2, u // 2 + 1))
+        pygame.draw.line(screen, light, (cx + u, medal_y + medal), (cx + u * 2, medal_y + medal + u * 3), max(2, u // 2 + 1))
     elif name == "Maître":
-        # Deux pétales opposés qui tournent
-        for i in range(6):
-            ang = t * 0.7 + i * (math.tau / 6)
-            tip = (cx + math.cos(ang) * (r + u * 5), cy + math.sin(ang) * (r + u * 5))
-            mid_a = ang + 0.5
-            mid_b = ang - 0.5
-            base = r * 0.3
-            left = (cx + math.cos(mid_a) * base, cy + math.sin(mid_a) * base)
-            right = (cx + math.cos(mid_b) * base, cy + math.sin(mid_b) * base)
-            pygame.draw.polygon(screen, light if i % 2 == 0 else color, (tip, left, right))
+        # Lotus qui respire et sceau au-dessus
+        pulse = 0.86 + 0.14 * math.sin(t * 2.1)
+        pygame.draw.circle(screen, _theme_dark(color), (int(cx), int(cy)), int((r + u * 3) * pulse) + 1, max(4, u + 1))
+        pygame.draw.circle(screen, color, (int(cx), int(cy)), int((r + u * 3) * pulse), max(2, u // 2 + 1))
+        for i in range(8):
+            ang = -math.pi / 2 + i * (math.tau / 8)
+            dist = (r + u * 5) * pulse
+            px = cx + math.cos(ang) * dist
+            py = cy + math.sin(ang) * dist
+            s = max(5, u + 2)
+            petal = [
+                (px + math.cos(ang) * s, py + math.sin(ang) * s),
+                (px + math.cos(ang + 1.15) * s * 0.72, py + math.sin(ang + 1.15) * s * 0.72),
+                (px + math.cos(ang - 1.15) * s * 0.72, py + math.sin(ang - 1.15) * s * 0.72),
+            ]
+            pygame.draw.polygon(screen, light if i % 2 == 0 else color, petal)
+        seal = max(6, u * 2)
+        sy = cy - r - u * 5 + bob
+        pygame.draw.circle(screen, light, (int(cx), int(sy)), seal, max(2, u // 2))
+        pygame.draw.circle(screen, color, (int(cx), int(sy)), max(2, seal // 3))
     else:
-        # Pro : halo et couronne au-dessus de la tête
-        halo_w = (r + u * 3) * 2
-        halo_h = max(8, u * 3)
-        halo = pygame.Rect(int(cx - halo_w / 2), int(cy - r - u * 5 + bob), halo_w, halo_h)
-        pygame.draw.ellipse(screen, light, halo, max(2, u // 2 + 1))
-        pygame.draw.ellipse(screen, color, halo.inflate(u * 2, u), 1)
-        base_y = halo.y
-        span = halo_w * 0.42
-        for i in range(5):
-            x = cx - span + i * (span * 2 / 4)
-            h = u * (4 if i % 2 else 3)
-            pygame.draw.polygon(screen, light, [(x, base_y), (x - u, base_y - h), (x + u, base_y - h)])
-            pygame.draw.polygon(screen, color, [(x, base_y), (x - u, base_y - h), (x + u, base_y - h)], 1)
+        # Pro : couronne à trois pointes, barres de grade, anneau
+        band_w = max(18, int(r * 1.55))
+        band_h = max(4, u + 2)
+        band_y = int(cy - r - u * 2 + bob)
+        band = pygame.Rect(int(cx - band_w / 2), band_y, band_w, band_h)
+        pygame.draw.rect(screen, _theme_dark(color), band.inflate(2, 2), border_radius=2)
+        pygame.draw.rect(screen, color, band, border_radius=2)
+        pygame.draw.rect(screen, light, band, 1, border_radius=2)
+        for i, tall in enumerate((False, True, False)):
+            x = band.x + band_w * (i + 1) / 4
+            h = u * (6 if tall else 4)
+            peak = [(x - u * 1.4, band.y), (x, band.y - h), (x + u * 1.4, band.y)]
+            pygame.draw.polygon(screen, light, peak)
+            pygame.draw.polygon(screen, color, peak, 1)
+        pygame.draw.circle(screen, (255, 70, 70), (int(cx), int(band.y - u * 2.4)), max(2, u // 2 + 1))
+        for side in (-1, 1):
+            x = cx + side * (r + u * 3)
+            for j in range(3):
+                y = cy - u + j * (u + 3)
+                pygame.draw.line(screen, light if j == 0 else color, (x, y), (x + side * u * 3, y), max(2, u // 2 + 1))
+        pygame.draw.ellipse(screen, light, (cx - r - u * 2, cy + r * 0.2, (r + u * 2) * 2, max(6, u * 2)), max(2, u // 2))
 
 
 def _draw_theme_card(screen, rect, theme_id, label, color, unlocked, selected):
@@ -10395,7 +10584,6 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
 
     if show_themes:
         title = pygame.font.Font(None, 48).render("THÈME", True, YELLOW)
-        screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 36)))
         circle_radius = 46
         circle_y = 102
         blit_profile_badge(
@@ -10403,6 +10591,7 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
             selected_font, selected_avatar, WHITE, 3,
         )
         draw_character_theme(screen, circle_x, circle_y, circle_radius + 6, shown_theme)
+        screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 36)))
         name_surf = render_fitted_name(name, WHITE, max_width=WINDOW_WIDTH - 80, max_size=32, min_size=16)
         screen.blit(name_surf, name_surf.get_rect(center=(circle_x, circle_y + circle_radius + 18)))
 
@@ -14219,7 +14408,7 @@ def get_item_description(item_type, capacite_items=None):
         'mort': "Mort: Clic gauche pour activer. Tue définitivement le fantôme le plus proche. Recharge: 1 minute.",
         'bombe téléguidée': "Bombe Téléguidée: Clic gauche pour activer. Contrôlez la bombe 10s, puis explosion (murs + fantômes). Recharge: 1 minute.",
         'piège': "Piège: Clic gauche pour poser un piège. Immobilise un fantôme 10s (pas orange/rose). Recharge: 25 secondes.",
-        'tp': "TP: Utilisez le clic gauche de la souris pour activer. Téléporte le Muncher à la position de la souris, sauf si c'est un mur. Temps de recharge de 25 secondes entre chaque utilisation.",
+        'tp': "TP: Clic gauche pour activer. Téléporte le Muncher sur un chemin accessible, le plus loin possible des fantômes et du feu. Jamais sur une pacgomme. Recharge : 25 secondes.",
         'portail': "Portail: Utilisez le clic gauche de la souris pour activer. 1ère utilisation : pose un portail à votre position. 2ème utilisation : pose un deuxième portail. Si vous entrez dans un portail, vous ressortez par l'autre. 3ème utilisation : enlève les portails. Temps de recharge de 25 secondes entre chaque utilisation.",
         'mur': "Mur: Utilisez le clic gauche de la souris pour activer. 1ère utilisation : crée un mur à votre position (si ce n'est pas déjà un mur). 2ème utilisation : enlève le mur créé. Temps de recharge de 25 secondes entre chaque utilisation.",
         'pièce mythique': "Pièce mythique: Une pièce légendaire aux pouvoirs mystiques. Double les pièces gagnées quand équipée.",
@@ -16839,6 +17028,11 @@ def main():
     
     # Variable pour le défilement dans le menu de démarrage
     start_menu_scroll_offset = 0
+    start_plus_button = None
+    start_profile_rects = []
+    start_menu_total_height = 0
+    font_valider_button = None
+    avatar_valider_button = None
     sprite_scroll_offset = 0
     sprite_content_height = 0
     sprite_content_clip_h = 300
@@ -21541,28 +21735,20 @@ def main():
                                                     gadget_cooldown = std_gadget_cd
                                                     gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                                     elif gadget_type == 'tp':
-                                        # Activer TP : téléporter Pacman à la position de la souris (sauf si c'est un mur)
-                                        # Convertir la position de la souris en coordonnées de grille
-                                        grid_x = mouse_pos[0] // CELL_SIZE
-                                        grid_y = mouse_pos[1] // CELL_SIZE
-                                        
-                                        # Vérifier que la position est valide et que ce n'est pas un mur
-                                        if 0 <= grid_y < GRID_HEIGHT and 0 <= grid_x < GRID_WIDTH:
-                                            if maze[grid_y][grid_x] != 1:  # Pas un mur
-                                                # Téléporter Pacman à cette position
-                                                pacman.x = grid_x
-                                                pacman.y = grid_y
-                                                # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
-                                                if has_double_gadget:
-                                                    gadget_use_count += 1
-                                                    if gadget_use_count % 2 == 1:  # Utilisation impaire (1, 3, 5...) : recharge instantanée
-                                                        gadget_cooldown = 0
-                                                    else:  # Utilisation paire (2, 4, 6...) : recharge normale
-                                                        gadget_cooldown = std_gadget_cd
-                                                        gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
+                                        # Téléporte à la case la plus sûre (loin des fantômes, pacgomme si elle l'est aussi)
+                                        dest = best_tp_destination(maze, pacman, ghosts, fire_tiles)
+                                        if dest is not None:
+                                            pacman.x, pacman.y = dest
+                                            if has_double_gadget:
+                                                gadget_use_count += 1
+                                                if gadget_use_count % 2 == 1:
+                                                    gadget_cooldown = 0
                                                 else:
                                                     gadget_cooldown = std_gadget_cd
                                                     gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
+                                            else:
+                                                gadget_cooldown = std_gadget_cd
+                                                gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                                     elif gadget_type == 'portail':
                                         # Activer Portail : cycle de 3 utilisations
                                         # Vérifier que la position de Pacman n'est pas un mur
