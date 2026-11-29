@@ -702,29 +702,18 @@ def _draw_pac(screen, x, y, dx, dy, color):
 
 
 def _draw_ghost(screen, x, y, color):
-    """Fantôme (tête + torse + bras)."""
+    """Même fantôme que dans les autres modes."""
+    import sys
+    mod = sys.modules.get("__main__")
+    if mod is not None and hasattr(mod, "draw_hunter_body"):
+        draw_hunter_body = mod.draw_hunter_body
+    else:
+        from pacman import draw_hunter_body
     cx = x * CELL + CELL // 2
     cy = y * CELL + CELL // 2
     r = CELL // 2 - 2
-    head_r = max(3, int(r * 0.55))
-    head_y = cy - int(r * 0.35)
-    body_top = head_y + head_r - 1
-    body_bot = cy + int(r * 0.95)
-    half_top = max(3, int(r * 0.45))
-    half_bot = max(4, int(r * 0.55))
-    pygame.draw.polygon(
-        screen, color,
-        [(cx - half_top, body_top), (cx + half_top, body_top),
-         (cx + half_bot, body_bot), (cx - half_bot, body_bot)],
-    )
-    arm_y = body_top + max(2, (body_bot - body_top) // 3)
-    pygame.draw.line(screen, color, (cx - half_top, arm_y), (cx - r, arm_y + 2), max(2, r // 4))
-    pygame.draw.line(screen, color, (cx + half_top, arm_y), (cx + r, arm_y - 1), max(2, r // 4))
-    pygame.draw.circle(screen, color, (cx, head_y), head_r)
-    pygame.draw.circle(screen, (220, 240, 180), (cx - max(2, head_r // 3), head_y - 1), max(2, head_r // 4))
-    pygame.draw.circle(screen, (180, 220, 140), (cx + max(2, head_r // 3) + 1, head_y), max(2, head_r // 5))
-    pygame.draw.circle(screen, BLACK, (cx - max(2, head_r // 3), head_y - 1), max(1, head_r // 7))
-    pygame.draw.circle(screen, BLACK, (cx + max(2, head_r // 3) + 1, head_y), max(1, head_r // 8))
+    walk = pygame.time.get_ticks() / 1000.0 * 8.0 + x * 0.7 + y * 0.3
+    draw_hunter_body(screen, cx, cy, r, color, walk_phase=walk)
 
 
 def _draw_respawn_timer(screen, player, remaining):

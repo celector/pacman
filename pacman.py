@@ -19322,8 +19322,8 @@ def main():
                             pending_play_mode = "classic"
                             prepare_pregame_inventory()
                         elif ui.get("fantome") and ui["fantome"].collidepoint(mouse_pos):
-                            ghost_hunt = GhostHunt()
-                            current_state = GHOST_MODE
+                            pending_play_mode = "ghost"
+                            prepare_pregame_inventory()
                         elif ui.get("classe") and ui["classe"].collidepoint(mouse_pos):
                             pending_play_mode = "ranked"
                             ranked_result_info = None
@@ -19346,7 +19346,18 @@ def main():
                         if ghost_hunt.retour and ghost_hunt.retour.collidepoint(mouse_pos):
                             current_state = PLAY_MODE_MENU
                         elif ghost_hunt.over and ghost_hunt.rejouer and ghost_hunt.rejouer.collidepoint(mouse_pos):
-                            ghost_hunt = GhostHunt()
+                            _trophy_n = 0
+                            if current_account_index is not None and 0 <= current_account_index < len(accounts):
+                                _trophy_n = len(accounts[current_account_index].get("trophies") or [])
+                            ghost_hunt = GhostHunt(
+                                game_character=game_character,
+                                accessories=equipped_accessories,
+                                theme=resolve_character_theme(character_theme, ranked_stats, _trophy_n),
+                                inventaire=inventaire_items,
+                                capacite=capacite_items,
+                            )
+                        else:
+                            ghost_hunt.use_gadget()
                     elif current_state == LOCAL_CONCOURS_SEARCH:
                         ui = local_concours_ui_cache or {}
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
@@ -21377,6 +21388,20 @@ def main():
                                 item_description = None
                                 ranked_show_ranks = False
                                 start_ranked_arena()
+                            elif pending_play_mode == "ghost":
+                                _trophy_n = 0
+                                if current_account_index is not None and 0 <= current_account_index < len(accounts):
+                                    _trophy_n = len(accounts[current_account_index].get("trophies") or [])
+                                ghost_hunt = GhostHunt(
+                                    game_character=game_character,
+                                    accessories=equipped_accessories,
+                                    theme=resolve_character_theme(character_theme, ranked_stats, _trophy_n),
+                                    inventaire=inventaire_items,
+                                    capacite=capacite_items,
+                                )
+                                inventaire_before_game = False
+                                item_description = None
+                                current_state = GHOST_MODE
                             else:
                                 # Démarrer la partie classique avec la difficulté choisie (normal par défaut)
                                 if difficulty is None:
@@ -24718,7 +24743,7 @@ def main():
             inventaire_retour_button, inventaire_slots, inventaire_start_button, inventaire_difficulty_button = draw_inventaire(
                 screen, crown_poche, jeton_poche, pouvoir_items, inventaire_items, item_description, mouse_pos,
                 show_start_button=inventaire_before_game, difficulty=difficulty, capacite_items=capacite_items,
-                game_character=game_character, show_difficulty=(pending_play_mode != "ranked"),
+                game_character=game_character, show_difficulty=(pending_play_mode not in ("ranked", "ghost")),
             )
             # Afficher l'item sélectionné qui suit la souris
             if selected_item is not None:

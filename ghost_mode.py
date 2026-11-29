@@ -97,7 +97,7 @@ class GhostHunt:
     POWER_FRAMES = 80
     GRACE_FRAMES = 12
 
-    def __init__(self):
+    def __init__(self, game_character=None, accessories=None, theme=None, inventaire=None, capacite=None):
         self.level = 1
         self.score = 0
         self.catches = 0
@@ -108,10 +108,51 @@ class GhostHunt:
         self.grace = 0
         self.tick_i = 0
         self.next_dir = (0, 0)
-        self.hint = 40
+        self.hint = 50
         self.retour = None
         self.rejouer = None
+        self.game_character = game_character
+        self.accessories = accessories or {}
+        self.theme = theme
+        self.inventaire = inventaire or {}
+        self.capacite = list(capacite or [])
+        gadget = _pm().get_equipped_gadget(self.inventaire)
+        if isinstance(gadget, dict):
+            self.gadget = gadget.get("type")
+        else:
+            self.gadget = gadget
+        self.gadget_cd = 0
+        self.gadget_uses = 0
+        self.stun = 0
+        self.shield = 0
+        self.fire = set()
+        self.ice = set()
+        self.ai_tp = 0
         self._load_maze()
+
+    def _has(self, kind):
+        if kind in self.capacite:
+            return True
+        p = _pm()
+        if p.has_objet_equipped(self.inventaire, kind):
+            return True
+        pouvoir = self.inventaire.get("pouvoir") or {}
+        return isinstance(pouvoir, dict) and pouvoir.get("type") == kind
+
+    def ai_names(self):
+        """Ce que l'IA débloque quand le niveau monte."""
+        names = []
+        if self.level >= 2:
+            names.append("longue vue")
+        if self.level >= 3:
+            names.append("tp")
+        if self.level >= 4:
+            names.append("pacgomme")
+        if self.level >= 5:
+            names.append("glace")
+        if self.level >= 6:
+            names.append("feu")
+        return names
 
     def _load_maze(self):
         p = _pm()
@@ -184,19 +225,50 @@ class GhostHunt:
     def _eat(self):
         x, y = self.muncher.x, self.muncher.y
         cell = self.maze[y][x]
-        if cell not in (2, 3):
-            return
-        self.maze[y][x] = 0
-        _pm().update_maze_cell_display(self.maze, x, y, False)
-        if cell == 3:
-            self.power = self.POWER_FRAMES
+        if cell in (2, 3):
+            self.maze[y][x] = 0
+            _pm().update_maze_cell_display(self.maze, x, y, False)
+        if cell == 3 and self.shield <= 0:
+            extra = 40 if self.level >= 4 else 0
+            self.power = self.POWER_FRAMES + extra
             self.player.vulnerable = True
+        if self.level >= 2 and self.muncher.direction != (0, 0):
+            fx = self.muncher.x + self.muncher.direction[0]
+            fy = self.muncher.y + self.muncher.direction[1]
+            p = _pm()
+            if fx < 0:
+                fx = p.GRID_WIDTH - 1
+            elif fx >= p.GRID_WIDTH:
+                fx = 0
+            if 0 <= fy < p.GRID_HEIGHT and self.maze[fy][fx] in (2, 3):
+                front = self.maze[fy][fx]
+                self.maze[fy][fx] = 0
+                p.update_maze_cell_display(self.maze, fx, fy, False)
+                if front == 3 and self.shield <= 0:
+                    self.power = self.POWER_FRAMES + (40 if self.level >= 4 else 0)
+                    self.player.vulnerable = True
 
     def _respawn_muncher(self):
         mx, my = _open_near(self.maze, 10, 15)
         if (mx, my) == (self.player.x, self.player.y):
             mx, my = _open_near(self.maze, 1, 1)
         self.muncher.x, self.muncher.y = mx, my
+        self.grace = self.GRACE_FRAMES
+
+    def _respawn_positions(self):
+        """Même labyrinthe, mêmes pastilles : seuls les deux personnages reviennent au départ."""
+        gx, gy = _open_near(self.maze, 10, 9)
+        mx, my = _open_near(self.maze, 10, 15)
+        if (gx, gy) == (mx, my):
+            mx, my = _open_near(self.maze, 1, 1)
+        self.player.x, self.player.y = gx, gy
+        self.player.direction = (0, 0)
+        self.player.vulnerable = False
+        self.next_dir = (0, 0)
+        self.muncher.x, self.muncher.y = mx, my
+        self.muncher.direction = (0, -1)
+        self.power = 0
+        self.shield = 0
         self.grace = self.GRACE_FRAMES
 
     def _lose_life(self, text):
@@ -207,7 +279,68 @@ class GhostHunt:
             self.over = True
             self.over_text = text
             return
-        self._load_maze()
+        self._respawn_positions()
+
+    def _safe_cell_away(self, origin):
+        dist = _distances(self.maze, origin)
+        best = None
+        best_d = -1
+        for cell, d in dist.items():
+            if cell in self.fire:
+                continue
+            if d > best_d:
+                best_d = d
+                best = cell
+        return best
+
+    def use_gadget(self):
+        """Clic : le gadget équipé, comme dans les autres modes."""
+        if self.over or not self.gadget or self.gadget_cd > 0:
+            return
+        kind = self.gadget
+        if kind == "tp":
+            if self.power > 0 and self.shield <= 0:
+                dest = self._safe_cell_away((self.muncher.x, self.muncher.y))
+            else:
+                dest = _first_step(self.maze, (self.player.x, self.player.y), (self.muncher.x, self.muncher.y))
+                if dest is None:
+                    dest = self._safe_cell_away((self.player.x, self.player.y))
+            if dest is not None:
+                self.player.x, self.player.y = dest
+        elif kind in ("explosion", "mort", "bombe téléguidée", "tir"):
+            if self.power <= 0 or self.shield > 0:
+                dist = abs(self.player.x - self.muncher.x) + abs(self.player.y - self.muncher.y)
+                if dist <= 8:
+                    self.score += 100 * self.level
+                    self.catches += 1
+                    self._after_catch()
+                else:
+                    self.stun = 25
+            else:
+                self.shield = 40
+        elif kind in ("feu", "lave"):
+            self.fire.add((self.player.x, self.player.y))
+        elif kind == "invincibilité":
+            self.shield = 80
+            self.power = 0
+            self.player.vulnerable = False
+        elif kind in ("piège", "givre"):
+            self.stun = 40 if kind == "piège" else 25
+        elif kind == "pacgum":
+            self.power = 0
+            self.player.vulnerable = False
+        else:
+            self.stun = 20
+        self.gadget_uses += 1
+        instant = self._has("double gadget") and self.gadget_uses % 2 == 1
+        self.gadget_cd = 0 if instant else 80
+
+    def _after_catch(self):
+        if self.catches % 3 == 0:
+            self.level += 1
+            self._load_maze()
+            return
+        self._respawn_muncher()
 
     def _resolve_hit(self, old_player, old_muncher):
         if self.grace > 0:
@@ -217,18 +350,19 @@ class GhostHunt:
             (self.player.x, self.player.y) == old_muncher
             and (self.muncher.x, self.muncher.y) == old_player
         )
-        if not same and not swapped:
+        close = (
+            self._has("longue vue")
+            and self.power <= 0
+            and abs(self.player.x - self.muncher.x) + abs(self.player.y - self.muncher.y) <= 1
+        )
+        if not same and not swapped and not close:
             return
-        if self.power > 0:
+        if self.power > 0 and self.shield <= 0 and (same or swapped):
             self._lose_life("LE MUNCHER T'A MANGÉ")
             return
         self.score += 100 * self.level
         self.catches += 1
-        if self.catches % 3 == 0:
-            self.level += 1
-            self._load_maze()
-            return
-        self._respawn_muncher()
+        self._after_catch()
 
     def tick(self):
         if self.over:
@@ -238,31 +372,55 @@ class GhostHunt:
             self.hint -= 1
         if self.grace > 0:
             self.grace -= 1
-        if self.power > 0:
+        if self.gadget_cd > 0:
+            self.gadget_cd -= 1
+        if self.stun > 0:
+            self.stun -= 1
+        if self.shield > 0:
+            self.shield -= 1
+        if self.ai_tp > 0:
+            self.ai_tp -= 1
+        if self.power > 0 and self.shield <= 0:
             self.power -= 1
             self.player.vulnerable = True
         else:
+            if self.shield > 0:
+                self.power = 0
             self.player.vulnerable = False
 
         old_player = (self.player.x, self.player.y)
         old_muncher = (self.muncher.x, self.muncher.y)
+        slowed = (self.player.x, self.player.y) in self.ice and not (self._has("glace") or self._has("givre"))
+        if not (slowed and self.tick_i % 2 == 0):
+            if _can_step(self.player, self.maze, self.next_dir):
+                _step(self.player, self.maze, self.next_dir)
+            else:
+                _step(self.player, self.maze, self.player.direction)
 
-        if _can_step(self.player, self.maze, self.next_dir):
-            _step(self.player, self.maze, self.next_dir)
-        else:
-            _step(self.player, self.maze, self.player.direction)
-
-        if self._muncher_should_move():
-            step = self._choose_muncher_step((self.player.x, self.player.y))
-            if step is not None:
-                dx, dy = step[0] - self.muncher.x, step[1] - self.muncher.y
-                if abs(dx) > 1:
-                    dx = -1 if dx > 0 else 1
-                if abs(dy) > 1:
-                    dy = 0
-                direction = (dx, dy) if (dx, dy) != (0, 0) else self.muncher.direction
-                if _step(self.muncher, self.maze, direction):
-                    self._eat()
+        if self.stun <= 0 and self._muncher_should_move():
+            hunted = abs(self.player.x - self.muncher.x) + abs(self.player.y - self.muncher.y) <= 2
+            if self.level >= 3 and self.ai_tp <= 0 and self.power <= 0 and hunted:
+                dest = self._safe_cell_away((self.player.x, self.player.y))
+                if dest is not None:
+                    if self.level >= 5:
+                        self.ice.add((self.muncher.x, self.muncher.y))
+                    self.muncher.x, self.muncher.y = dest
+                    self.ai_tp = 60
+            else:
+                step = self._choose_muncher_step((self.player.x, self.player.y))
+                if step is not None and step not in self.fire:
+                    dx, dy = step[0] - self.muncher.x, step[1] - self.muncher.y
+                    if abs(dx) > 1:
+                        dx = -1 if dx > 0 else 1
+                    if abs(dy) > 1:
+                        dy = 0
+                    direction = (dx, dy) if (dx, dy) != (0, 0) else self.muncher.direction
+                    if self.level >= 5:
+                        self.ice.add((self.muncher.x, self.muncher.y))
+                    if _step(self.muncher, self.maze, direction):
+                        self._eat()
+                        if self.level >= 6 and self.tick_i % 25 == 0:
+                            self.fire.add((self.muncher.x, self.muncher.y))
 
         self.muncher.mouth_open = not self.muncher.mouth_open
         if self.over:
@@ -271,7 +429,8 @@ class GhostHunt:
         if self.over:
             return
         if _pm().count_points(self.maze) == 0:
-            self._lose_life("IL A TOUT MANGÉ")
+            self.level += 1
+            self._load_maze()
 
 
 def draw_ghost_hunt(screen, hunt):
@@ -279,18 +438,35 @@ def draw_ghost_hunt(screen, hunt):
     p = _pm()
     screen.fill(p.BLACK)
     p.draw_maze(screen, hunt.maze)
-    hunt.muncher.draw(screen)
+    for x, y in hunt.ice:
+        rect = pygame.Rect(x * p.CELL_SIZE, y * p.CELL_SIZE, p.CELL_SIZE, p.CELL_SIZE)
+        pygame.draw.rect(screen, (170, 220, 255), rect)
+    for x, y in hunt.fire:
+        rect = pygame.Rect(x * p.CELL_SIZE, y * p.CELL_SIZE, p.CELL_SIZE, p.CELL_SIZE)
+        pygame.draw.rect(screen, (255, 90, 20), rect)
+    hunt.muncher.draw(
+        screen,
+        game_character_id=hunt.game_character,
+        accessories=hunt.accessories,
+        character_theme=hunt.theme,
+    )
     hunt.player.draw(screen)
 
-    font = pygame.font.Font(None, 28)
+    font = pygame.font.Font(None, 26)
     info = font.render(f"Prises {hunt.catches}    Vies {hunt.lives}    Niv. {hunt.level}", True, p.WHITE)
     screen.blit(info, info.get_rect(midtop=(p.WINDOW_WIDTH // 2, 8)))
+    kit = "IA : " + (", ".join(hunt.ai_names()) if hunt.ai_names() else "course")
+    if hunt.gadget:
+        ready = "prêt" if hunt.gadget_cd <= 0 else f"{max(1, hunt.gadget_cd // 10)}s"
+        kit = f"{hunt.gadget} ({ready})   " + kit
+    sub = pygame.font.Font(None, 22).render(kit, True, (220, 220, 230))
+    screen.blit(sub, sub.get_rect(midtop=(p.WINDOW_WIDTH // 2, 30)))
     if hunt.power > 0 and not hunt.over:
         warn = pygame.font.Font(None, 36).render("FUIS !", True, (80, 160, 255))
-        screen.blit(warn, warn.get_rect(midtop=(p.WINDOW_WIDTH // 2, 36)))
+        screen.blit(warn, warn.get_rect(midtop=(p.WINDOW_WIDTH // 2, 52)))
     elif hunt.hint > 0 and not hunt.over:
-        hint = font.render("Attrape le Muncher. Pacgomme : fuis.", True, p.YELLOW)
-        screen.blit(hint, hint.get_rect(midtop=(p.WINDOW_WIDTH // 2, 36)))
+        hint = font.render("Attrape-le. Clic = gadget. Pacgomme : fuis.", True, p.YELLOW)
+        screen.blit(hint, hint.get_rect(midtop=(p.WINDOW_WIDTH // 2, 52)))
 
     hunt.retour = p.draw_retour_button(screen)
     hunt.rejouer = None
