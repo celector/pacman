@@ -123,6 +123,7 @@ class GhostHunt:
         else:
             self.gadget = gadget
         self.gadget_cd = 0
+        self.gadget_cd_max = 1
         self.gadget_uses = 0
         self.stun = 0
         self.shield = 0
@@ -349,8 +350,23 @@ class GhostHunt:
         else:
             self.stun = 20
         self.gadget_uses += 1
-        instant = self._has("double gadget") and self.gadget_uses % 2 == 1
-        self.gadget_cd = 0 if instant else 80
+        self._start_cooldown()
+
+    def _start_cooldown(self):
+        """Même recharge que le jeu classique, réduite par la capacité Gadget."""
+        p = _pm()
+        if self._has("double gadget") and self.gadget_uses % 2 == 1:
+            self.gadget_cd = 0
+            self.gadget_cd_max = 1
+            return
+        kind = self.gadget
+        if kind == "vision x":
+            cd = p.calculate_vision_x_cooldown(250, self.capacite, self.inventaire)
+        else:
+            base = 600 if kind in ("mort", "bombe téléguidée") else 250
+            cd = p.calculate_gadget_cooldown_duration(base, self.capacite)
+        self.gadget_cd = cd
+        self.gadget_cd_max = max(1, cd)
 
     def _after_catch(self):
         if self.catches % 3 == 0:
@@ -450,6 +466,58 @@ class GhostHunt:
             self._load_maze()
 
 
+def _loadout_types(hunt):
+    found = []
+    if hunt.gadget:
+        found.append(hunt.gadget)
+    pouvoir = (hunt.inventaire or {}).get("pouvoir") or {}
+    if isinstance(pouvoir, dict) and pouvoir.get("type"):
+        found.append(pouvoir["type"])
+    for key in ("objet0", "objet1", "objet2"):
+        obj = (hunt.inventaire or {}).get(key) or {}
+        if isinstance(obj, dict) and obj.get("type"):
+            found.append(obj["type"])
+    return found
+
+
+def _draw_cooldown_circle(screen, cx, cy, radius, current, maximum):
+    if maximum <= 0 or current <= 0:
+        pygame.draw.circle(screen, (0, 255, 0), (cx, cy), radius)
+        pygame.draw.circle(screen, (0, 200, 0), (cx, cy), radius, 2)
+        return
+    pygame.draw.circle(screen, (80, 80, 80), (cx, cy), radius)
+    done = 1.0 - (current / maximum)
+    if done > 0:
+        span = 360 * done
+        steps = max(30, int(span))
+        points = [(cx, cy)]
+        for i in range(steps + 1):
+            ang = math.radians(-90 + i * span / steps)
+            points.append((cx + radius * math.cos(ang), cy + radius * math.sin(ang)))
+        if len(points) > 2:
+            pygame.draw.polygon(screen, (0, 180, 0), points)
+    pygame.draw.circle(screen, (60, 60, 60), (cx, cy), radius, 2)
+
+
+def _draw_loadout(screen, hunt, p):
+    """Cercle de recharge du gadget, plus les icônes équipées."""
+    types = _loadout_types(hunt)
+    if not types:
+        return
+    cx = p.WINDOW_WIDTH // 2
+    cy = p.WINDOW_HEIGHT - 30
+    _draw_cooldown_circle(screen, cx, cy, 20, hunt.gadget_cd, hunt.gadget_cd_max)
+    if hunt.gadget:
+        p.draw_item_icon(screen, hunt.gadget, pygame.Rect(cx - 14, cy - 14, 28, 28))
+    others = [kind for kind in types if kind != hunt.gadget]
+    gap = 36
+    start = cx - (len(others) - 1) * gap // 2 if others else cx
+    for i, kind in enumerate(others):
+        rect = pygame.Rect(start + i * gap - 12, cy - 52, 24, 24)
+        pygame.draw.rect(screen, (20, 20, 30), rect, border_radius=4)
+        p.draw_item_icon(screen, kind, rect)
+
+
 def draw_ghost_hunt(screen, hunt):
     """Dessine la partie et mémorise les boutons."""
     p = _pm()
@@ -461,13 +529,17 @@ def draw_ghost_hunt(screen, hunt):
     for x, y in hunt.fire:
         rect = pygame.Rect(x * p.CELL_SIZE, y * p.CELL_SIZE, p.CELL_SIZE, p.CELL_SIZE)
         pygame.draw.rect(screen, (255, 90, 20), rect)
-    hunt.muncher.draw(
-        screen,
-        game_character_id=hunt.game_character,
-        accessories=hunt.accessories,
-        character_theme=hunt.theme,
-    )
+    hunt.muncher.draw(screen)
     hunt.player.draw(screen)
+    pcx = hunt.player.x * p.CELL_SIZE + p.CELL_SIZE // 2
+    pcy = hunt.player.y * p.CELL_SIZE + p.CELL_SIZE // 2
+    pr = p.CELL_SIZE // 2 - 2
+    if hunt.accessories:
+        for slot in p.ACCESSORY_TYPES:
+            acc_id = hunt.accessories.get(slot)
+            if acc_id:
+                p.draw_accessory_at(screen, acc_id, pcx, pcy, pr)
+    p.draw_character_theme(screen, pcx, pcy, pr, hunt.theme)
     for fx in hunt.orbe_fx[:]:
         if fx.get("kind") == "zap":
             p.draw_lightning_bolt(screen, fx)
@@ -481,11 +553,9 @@ def draw_ghost_hunt(screen, hunt):
     info = font.render(f"Prises {hunt.catches}    Vies {hunt.lives}    Niv. {hunt.level}", True, p.WHITE)
     screen.blit(info, info.get_rect(midtop=(p.WINDOW_WIDTH // 2, 8)))
     kit = "IA : " + (", ".join(hunt.ai_names()) if hunt.ai_names() else "course")
-    if hunt.gadget:
-        ready = "prêt" if hunt.gadget_cd <= 0 else f"{max(1, hunt.gadget_cd // 10)}s"
-        kit = f"{hunt.gadget} ({ready})   " + kit
     sub = pygame.font.Font(None, 22).render(kit, True, (220, 220, 230))
     screen.blit(sub, sub.get_rect(midtop=(p.WINDOW_WIDTH // 2, 30)))
+    _draw_loadout(screen, hunt, p)
     if hunt.power > 0 and not hunt.over:
         warn = pygame.font.Font(None, 36).render("FUIS !", True, (80, 160, 255))
         screen.blit(warn, warn.get_rect(midtop=(p.WINDOW_WIDTH // 2, 52)))

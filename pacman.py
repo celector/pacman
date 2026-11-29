@@ -15497,7 +15497,7 @@ def draw_item_icon(screen, item_type, slot_rect):
             pygame.draw.polygon(screen, (255, 255, 0), bolt)
 
 
-def draw_inventaire(screen, crown_poche=0, jeton_poche=0, pouvoir_items=None, inventaire_items=None, item_description=None, mouse_pos=None, show_start_button=False, difficulty=None, capacite_items=None, game_character=None, show_difficulty=True):
+def draw_inventaire(screen, crown_poche=0, jeton_poche=0, pouvoir_items=None, inventaire_items=None, item_description=None, mouse_pos=None, show_start_button=False, difficulty=None, capacite_items=None, game_character=None, show_difficulty=True, preview_ghost=False, character_theme=None, equipped_accessories=None):
     """Dessine l'écran de l'inventaire (style Minecraft)"""
     if pouvoir_items is None:
         pouvoir_items = []
@@ -15577,7 +15577,16 @@ def draw_inventaire(screen, crown_poche=0, jeton_poche=0, pouvoir_items=None, in
     elif pouvoir_type == "skin rouge":
         preview_color = RED
     base_skin_id, skin_animated = resolve_shape_skin(game_character)
-    if base_skin_id:
+    if preview_ghost:
+        walk = pygame.time.get_ticks() / 1000.0 * 8.0
+        draw_hunter_body(screen, pacman_center_x, pacman_center_y, pacman_radius, RED, walk_phase=walk)
+        if equipped_accessories:
+            for slot in ACCESSORY_TYPES:
+                acc_id = equipped_accessories.get(slot)
+                if acc_id:
+                    draw_accessory_at(screen, acc_id, pacman_center_x, pacman_center_y, pacman_radius)
+        draw_character_theme(screen, pacman_center_x, pacman_center_y, pacman_radius, character_theme)
+    elif base_skin_id:
         draw_shape_skin(
             screen, base_skin_id, pacman_center_x, pacman_center_y, pacman_radius,
             preview_color if preview_color != MUNCHER_TEAL else (
@@ -24744,6 +24753,13 @@ def main():
                 screen, crown_poche, jeton_poche, pouvoir_items, inventaire_items, item_description, mouse_pos,
                 show_start_button=inventaire_before_game, difficulty=difficulty, capacite_items=capacite_items,
                 game_character=game_character, show_difficulty=(pending_play_mode not in ("ranked", "ghost")),
+                preview_ghost=(pending_play_mode == "ghost"),
+                character_theme=resolve_character_theme(
+                    character_theme, ranked_stats,
+                    len((accounts[current_account_index].get("trophies") or []))
+                    if current_account_index is not None and 0 <= current_account_index < len(accounts) else 0,
+                ),
+                equipped_accessories=equipped_accessories,
             )
             # Afficher l'item sélectionné qui suit la souris
             if selected_item is not None:
