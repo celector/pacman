@@ -28,6 +28,7 @@ from local_concours import (
     LocalConcoursSearcher, draw_local_concours_search, draw_local_match,
     MODE_EQUIPE, MODE_CONCOURS,
 )
+from ghost_mode import GhostHunt, draw_ghost_hunt
 
 # Initialisation de Pygame
 pygame.mixer.pre_init(44100, -16, 2, 2048)
@@ -11523,30 +11524,28 @@ def draw_play_mode_menu(screen):
     screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 90)))
 
     font_btn = pygame.font.Font(None, 36)
-    bw, bh = 280, 58
+    bw, bh = 280, 54
+    gap = 12
+    labels = (
+        ("classique", "JOUER", BLUE),
+        ("fantome", "FANTÔME", (190, 30, 50)),
+        ("classe", "CLASSÉ", (180, 50, 220)),
+        ("creatif", "CRÉATIF", (0, 180, 140)),
+        ("concours", "CONCOURS LOCAL", (200, 120, 20)),
+    )
     cx = WINDOW_WIDTH // 2 - bw // 2
-    classique_button = pygame.Rect(cx, 170, bw, bh)
-    classe_button = pygame.Rect(cx, 245, bw, bh)
-    creatif_button = pygame.Rect(cx, 320, bw, bh)
-    concours_button = pygame.Rect(cx, 395, bw, bh)
-    for rect, label, color in (
-        (classique_button, "JOUER", BLUE),
-        (classe_button, "CLASSÉ", (180, 50, 220)),
-        (creatif_button, "CRÉATIF", (0, 180, 140)),
-        (concours_button, "CONCOURS LOCAL", (200, 120, 20)),
-    ):
+    y = 148
+    buttons = {}
+    for key, label, color in labels:
+        rect = pygame.Rect(cx, y, bw, bh)
         pygame.draw.rect(screen, color, rect)
         pygame.draw.rect(screen, WHITE, rect, 3)
         text = font_btn.render(label, True, WHITE)
         screen.blit(text, text.get_rect(center=rect.center))
+        buttons[key] = rect
+        y += bh + gap
 
-    return {
-        "retour": retour_button,
-        "classique": classique_button,
-        "classe": classe_button,
-        "creatif": creatif_button,
-        "concours": concours_button,
-    }
+    return {"retour": retour_button, **buttons}
 
 
 OVERFLOW_ITEMS = (
@@ -16737,6 +16736,7 @@ def main():
     RANKED_MENU = "ranked_menu"
     RANKED_RESULT_MENU = "ranked_result_menu"
     RANKED_ARENA = "ranked_arena"
+    GHOST_MODE = "ghost_mode"
     
     current_state = START_MENU  # Commencer par le menu de démarrage
     game_settings = load_settings()
@@ -16757,6 +16757,7 @@ def main():
     market_scroll_left = 0
     market_scroll_right = 0
     play_mode_ui_cache = None
+    ghost_hunt = None
     creative_menu_ui_cache = None
     creative_download_ui_cache = None
     creative_play_map_ui_cache = None
@@ -19320,6 +19321,9 @@ def main():
                         elif ui.get("classique") and ui["classique"].collidepoint(mouse_pos):
                             pending_play_mode = "classic"
                             prepare_pregame_inventory()
+                        elif ui.get("fantome") and ui["fantome"].collidepoint(mouse_pos):
+                            ghost_hunt = GhostHunt()
+                            current_state = GHOST_MODE
                         elif ui.get("classe") and ui["classe"].collidepoint(mouse_pos):
                             pending_play_mode = "ranked"
                             ranked_result_info = None
@@ -19338,6 +19342,11 @@ def main():
                             local_concours_searcher.start(search_name)
                             local_concours_started_at = pygame.time.get_ticks()
                             current_state = LOCAL_CONCOURS_SEARCH
+                    elif current_state == GHOST_MODE and ghost_hunt is not None:
+                        if ghost_hunt.retour and ghost_hunt.retour.collidepoint(mouse_pos):
+                            current_state = PLAY_MODE_MENU
+                        elif ghost_hunt.over and ghost_hunt.rejouer and ghost_hunt.rejouer.collidepoint(mouse_pos):
+                            ghost_hunt = GhostHunt()
                     elif current_state == LOCAL_CONCOURS_SEARCH:
                         ui = local_concours_ui_cache or {}
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
@@ -22409,6 +22418,10 @@ def main():
                     elif event.unicode and len(player_name) < PLAYER_NAME_MAX:
                         # Ajouter le caractère saisi
                         player_name += event.unicode
+                elif current_state == GHOST_MODE and ghost_hunt is not None:
+                    move = movement_from_key(event.key, game_settings["controls"])
+                    if move is not None:
+                        ghost_hunt.queue(move)
                 elif current_state == GAME:
                     if bombe_active:
                         # Contrôler la bombe au lieu de Pacman
@@ -22444,6 +22457,9 @@ def main():
                             pacman.set_direction(move)
         
         sync_equipment_trophies()
+
+        if current_state == GHOST_MODE and ghost_hunt is not None:
+            ghost_hunt.tick()
 
         if current_state == RANKED_ARENA and arena_match is not None:
             if arena_match.tick():
@@ -24571,6 +24587,8 @@ def main():
         elif current_state == MENU:
             jeu_button, magasin_button, poche_button, inventaire_button, passe_combat_button, jour_button, more_button, overflow_rects = draw_menu(screen, difficulty=difficulty, last_daily_reward_date=last_daily_reward_date, login_streak=login_streak, streak_claimed_milestones=streak_claimed_milestones, overflow_open=overflow_menu_open)
             draw_reward_animation(screen, reward_animations)
+        elif current_state == GHOST_MODE and ghost_hunt is not None:
+            draw_ghost_hunt(screen, ghost_hunt)
         elif current_state == PLAY_MODE_MENU:
             if not ranked_ui_warmed:
                 warmup_ranked_ui()
@@ -25055,7 +25073,7 @@ def main():
         draw_achievement_toasts(screen, achievement_toasts)
         pygame.display.flip()
         # Augmenter la vitesse avec les niveaux (plus lentement pour plus de facilité)
-        if current_state == GAME or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME:
+        if current_state == GAME or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
             current_fps = BASE_FPS + (level - 1)  # +1 FPS par niveau au lieu de +2
             clock.tick(min(current_fps, 15))  # Max 15 FPS au lieu de 20
         else:
