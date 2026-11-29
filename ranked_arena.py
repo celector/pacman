@@ -934,31 +934,24 @@ class ArenaMatch:
 
 def compute_arena_lp_delta(old_lp, placement_index, survival_frames):
     """
-    LP selon : temps de survie, place (1–4), LP déjà possédés.
-    Plus tu survives longtemps, plus tu gagnes (ou moins tu perds).
-    Plus tu as de LP, plus les gains sont réduits.
+    LP selon la place et le temps de survie.
+    1er et 2e gagnent des LP. 3e et 4e en perdent : la survie réduit la perte, elle ne l'annule pas.
     """
-    # Gains plus généreux, pertes plus douces (1er / 2e / 3e / 4e)
-    place_bases = [70, 35, -8, -16]
+    place_bases = [70, 35, -24, -40]
     idx = max(0, min(placement_index, len(place_bases) - 1))
     place_base = place_bases[idx]
     survival_sec = max(0.0, survival_frames / float(ARENA_FPS))
     max_sec = MATCH_DURATION_FRAMES / float(ARENA_FPS)
-    time_ratio = min(1.0, survival_sec / max_sec)  # 0 → 1
+    time_ratio = min(1.0, survival_sec / max_sec) if max_sec else 0.0
 
     if place_base >= 0:
-        # Peu de temps → petit gain ; longtemps → gros gain
         time_scale = 0.35 + 0.75 * time_ratio
         lp_scale = max(0.45, 1.0 - old_lp / 3200.0)
-        delta = place_base * time_scale * lp_scale
+        delta = place_base * time_scale * lp_scale + survival_sec
     else:
-        # Mort rapide → perte ; survie longue → perte encore plus faible
-        time_scale = 1.15 - 0.75 * time_ratio
-        lp_scale = min(1.15, 1.0 + old_lp / 4000.0)
-        delta = place_base * time_scale * lp_scale
-
-    # +1 LP gagné par seconde de survie
-    delta += int(survival_sec)
+        time_scale = 1.0 - 0.5 * time_ratio
+        lp_scale = min(1.35, 1.0 + max(0, old_lp) / 4000.0)
+        delta = min(-1, place_base * time_scale * lp_scale)
     return int(round(delta))
 
 
@@ -993,8 +986,8 @@ def apply_arena_placement(stats, placement_index, survival_frames=0, total=4):
         "old_tier": old_label,
         "new_tier": new_label,
         "tier_color": get_tier_info(stats["lp"])["color"],
-        "promoted": placement_index == 0 and new_label != old_label,
-        "demoted": False,  # impossible de perdre un niveau
+        "promoted": stats["lp"] > old_lp and new_label != old_label,
+        "demoted": stats["lp"] < old_lp and new_label != old_label,
         "pacoins_reward": PLACEMENT_PACOINS[idx],
         "crowns_reward": PLACEMENT_CROWNS[idx],
         "is_arena": True,
@@ -1225,6 +1218,12 @@ def draw_arena_result(screen, result, window_width, window_height, colors):
     screen.blit(lp_line, lp_line.get_rect(center=(window_width // 2, 230)))
     tier_line = font_sm.render(str(result.get("new_tier", "")), True, result.get("tier_color", colors["WHITE"]))
     screen.blit(tier_line, tier_line.get_rect(center=(window_width // 2, 265)))
+    if result.get("demoted"):
+        dem = font_sm.render("Rétrogradation", True, (255, 140, 0))
+        screen.blit(dem, dem.get_rect(center=(window_width // 2, 300)))
+    elif result.get("promoted"):
+        promo = font_sm.render("Promotion", True, colors["YELLOW"])
+        screen.blit(promo, promo.get_rect(center=(window_width // 2, 300)))
 
     btn = pygame.Rect(window_width // 2 - 100, window_height - 70, 200, 48)
     pygame.draw.rect(screen, (70, 70, 140), btn)

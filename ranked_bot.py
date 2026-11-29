@@ -197,14 +197,14 @@ def _level_index_for_lp(lp):
 
 
 def level_floor_lp(lp):
-    """Plancher LP du niveau actuel : on ne peut pas perdre un niveau (ex. Or 2 pile)."""
+    """LP du début du niveau actuel."""
     return LEVEL_LP_STARTS[_level_index_for_lp(lp)]
 
 
 def clamp_lp_loss(old_lp, new_lp):
-    """Applique une perte de LP sans descendre sous le niveau actuel."""
-    floor = level_floor_lp(old_lp)
-    return max(floor, max(0, int(new_lp)))
+    """Applique une perte de LP. On peut descendre de niveau, jamais sous 0."""
+    del old_lp
+    return max(0, int(new_lp))
 
 
 def wall_break_divisor(lp):
@@ -299,7 +299,7 @@ def apply_match_result(stats, won):
         "new_tier": new_label,
         "tier_color": new_tier["color"],
         "promoted": won and new_label != old_label,
-        "demoted": False,  # impossible de perdre un niveau
+        "demoted": (not won) and new_label != old_label,
         "pacoins_reward": pacoins,
         "crowns_reward": crowns,
         "bot_name": get_bot_name(old_lp),
