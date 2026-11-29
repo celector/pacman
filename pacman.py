@@ -19364,6 +19364,7 @@ def main():
                                 theme=resolve_character_theme(character_theme, ranked_stats, _trophy_n),
                                 inventaire=inventaire_items,
                                 capacite=capacite_items,
+                                difficulty=difficulty or "moyen",
                             )
                         else:
                             ghost_hunt.use_gadget()
@@ -21407,6 +21408,7 @@ def main():
                                     theme=resolve_character_theme(character_theme, ranked_stats, _trophy_n),
                                     inventaire=inventaire_items,
                                     capacite=capacite_items,
+                                    difficulty=difficulty or "moyen",
                                 )
                                 inventaire_before_game = False
                                 item_description = None
@@ -24752,7 +24754,7 @@ def main():
             inventaire_retour_button, inventaire_slots, inventaire_start_button, inventaire_difficulty_button = draw_inventaire(
                 screen, crown_poche, jeton_poche, pouvoir_items, inventaire_items, item_description, mouse_pos,
                 show_start_button=inventaire_before_game, difficulty=difficulty, capacite_items=capacite_items,
-                game_character=game_character, show_difficulty=(pending_play_mode not in ("ranked", "ghost")),
+                game_character=game_character, show_difficulty=(pending_play_mode != "ranked"),
                 preview_ghost=(pending_play_mode == "ghost"),
                 character_theme=resolve_character_theme(
                     character_theme, ranked_stats,
