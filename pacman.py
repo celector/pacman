@@ -6321,21 +6321,24 @@ def tutorial_finger_shown():
     return _TUTORIAL_FINGER
 
 
-def draw_tutorial_finger(screen, plus_button):
-    """Pose le doigt sur le coin en bas à gauche du bouton +."""
-    if plus_button is None:
-        return
-    shown, tip = tutorial_finger_shown()
-    ticks = pygame.time.get_ticks()
-    bob = int(math.sin(ticks / 240.0) * 5)
-    target_x = plus_button.left + 10
-    target_y = plus_button.bottom - 8
-    x = target_x - tip[0] - bob
-    y = target_y - tip[1] + bob
-    pulse = (math.sin(ticks / 200.0) + 1) / 2
-    radius = int(10 + 8 * pulse)
-    pygame.draw.circle(screen, (255, 214, 40), (target_x, target_y), radius, 3)
-    screen.blit(shown, (x, y))
+_HAND_CURSOR = None
+
+
+def tutorial_hand_cursor():
+    """Le doigt du tutoriel sert de curseur. Le clic est au bout du doigt."""
+    global _HAND_CURSOR
+    if _HAND_CURSOR is None:
+        shown, tip = tutorial_finger_shown()
+        body = shown.get_bounding_rect()
+        image = pygame.Surface((body.width, body.height), pygame.SRCALPHA)
+        image.blit(shown, (0, 0), body)
+        hot = (max(0, tip[0] - body.x), max(0, tip[1] - body.y))
+        _HAND_CURSOR = pygame.cursors.Cursor(hot, image)
+    return _HAND_CURSOR
+
+
+def use_tutorial_hand_cursor():
+    pygame.mouse.set_cursor(tutorial_hand_cursor())
 
 
 def draw_skill_tree_menu(screen):
@@ -16935,6 +16938,8 @@ def main():
     # Variable pour le défilement dans le menu de démarrage
     start_menu_scroll_offset = 0
     start_plus_button = None
+    start_hand_cursor_on = False
+    start_hand_placed = False
     start_profile_rects = []
     start_menu_total_height = 0
     font_valider_button = None
@@ -24160,10 +24165,20 @@ def main():
 
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
+            if not start_hand_cursor_on:
+                use_tutorial_hand_cursor()
+                start_hand_cursor_on = True
+        elif start_hand_cursor_on:
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
+            start_hand_cursor_on = False
+
+        if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
             if needs_first_account_guide(accounts):
                 draw_first_account_guide(screen, start_plus_button)
-            draw_tutorial_finger(screen, start_plus_button)
+            if not start_hand_placed and start_plus_button is not None:
+                pygame.mouse.set_pos(start_plus_button.left + 10, start_plus_button.bottom - 8)
+                start_hand_placed = True
 
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
