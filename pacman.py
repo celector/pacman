@@ -6247,7 +6247,7 @@ def draw_first_account_guide(screen, plus_button):
     if plus_button is None:
         return
     shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    shade.fill((0, 0, 0, 175))
+    shade.fill((80, 80, 92, 165))
     screen.blit(shade, (0, 0))
     pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
     pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
@@ -6367,27 +6367,54 @@ def _system_hand_cursor():
 _TUTORIAL_FINGER = None
 
 
+def _rotated_hotspot(hot, size, angle, rotated_size):
+    """Repère le bout du doigt après pygame.transform.rotate."""
+    width, height = size
+    cx, cy = (width - 1) / 2, (height - 1) / 2
+    rad = math.radians(angle)
+    cosine, sine = math.cos(rad), math.sin(rad)
+    dx, dy = hot[0] - cx, hot[1] - cy
+    rx = dx * cosine + dy * sine
+    ry = -dx * sine + dy * cosine
+    new_w, new_h = rotated_size
+    return (int(round(rx + (new_w - 1) / 2)), int(round(ry + (new_h - 1) / 2)))
+
+
 def tutorial_finger_shown():
-    """Curseur main du système, agrandi sans lisser, bout du doigt connu."""
+    """Curseur main tourné de 45 degrés, bout du doigt dans l'angle du bouton."""
     global _TUTORIAL_FINGER
     if _TUTORIAL_FINGER is not None:
         return _TUTORIAL_FINGER
     sprite, hot = _system_hand_cursor()
     scale = 3
-    shown = pygame.transform.scale(sprite, (sprite.get_width() * scale, sprite.get_height() * scale))
-    _TUTORIAL_FINGER = (shown, (hot[0] * scale, hot[1] * scale))
+    scaled = pygame.transform.scale(sprite, (sprite.get_width() * scale, sprite.get_height() * scale))
+    hot = (hot[0] * scale, hot[1] * scale)
+    angle = -45
+    shown = pygame.transform.rotate(scaled, angle)
+    _TUTORIAL_FINGER = (shown, _rotated_hotspot(hot, scaled.get_size(), angle, shown.get_size()))
     return _TUTORIAL_FINGER
 
 
 def draw_tutorial_finger(screen, plus_button):
-    """Pose le curseur main sur le coin en bas à gauche du bouton +. La souris ne change pas."""
+    """Pose le curseur main dans le coin en bas à gauche du bouton +."""
     if plus_button is None:
         return
     shown, tip = tutorial_finger_shown()
     bob = int(math.sin(pygame.time.get_ticks() / 240.0) * 4)
-    target_x = plus_button.left + 8
-    target_y = plus_button.bottom - 4
-    screen.blit(shown, (target_x - tip[0], target_y - tip[1] + bob))
+    target_x = plus_button.left + 10
+    target_y = plus_button.bottom - 8
+    screen.blit(shown, (target_x - tip[0] - bob, target_y - tip[1] + bob))
+
+
+def draw_start_account_hint(screen):
+    """Texte en bas de l'écran des comptes."""
+    font = pygame.font.Font(None, 36)
+    label = "Pour commencer, créer un compte"
+    shadow = font.render(label, True, (24, 20, 32))
+    text = font.render(label, True, WHITE)
+    pos = text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 32))
+    screen.blit(shadow, pos.move(2, 2))
+    screen.blit(text, pos)
 
 
 def draw_skill_tree_menu(screen):
@@ -24213,9 +24240,11 @@ def main():
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            if needs_first_account_guide(accounts):
+            if start_plus_button is not None:
                 draw_first_account_guide(screen, start_plus_button)
             draw_tutorial_finger(screen, start_plus_button)
+            if start_plus_button is not None:
+                draw_start_account_hint(screen)
 
             # Gérer l'appui long pour la suppression
             if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
