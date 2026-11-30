@@ -6259,83 +6259,135 @@ def draw_first_account_guide(screen, plus_button):
     pygame.draw.rect(screen, (255, 230, 80), ring, 3, border_radius=14)
 
 
-def _paint_tutorial_glove(surf, ox, oy, fill, grow=0):
-    """Gant de tutoriel : index tendu, les autres doigts repliés."""
-    g = grow // 2
-    pygame.draw.rect(surf, fill, pygame.Rect(78 + ox, 28 + oy, 36, 112).inflate(grow, grow), border_radius=18 + g)
-    pygame.draw.ellipse(surf, fill, pygame.Rect(46 + ox, 104 + oy, 108, 90).inflate(grow, grow))
-    pygame.draw.circle(surf, fill, (128 + ox, 116 + oy), 20 + g)
-    pygame.draw.circle(surf, fill, (140 + ox, 140 + oy), 18 + g)
-    pygame.draw.circle(surf, fill, (132 + ox, 164 + oy), 16 + g)
-    pygame.draw.ellipse(surf, fill, pygame.Rect(18 + ox, 126 + oy, 46, 64).inflate(grow, grow))
-    pygame.draw.rect(surf, fill, pygame.Rect(58 + ox, 172 + oy, 86, 32).inflate(grow, grow), border_radius=10 + g)
+def _system_hand_cursor():
+    """Image du curseur main de Windows. Le point chaud est le bout du doigt."""
+    import ctypes
+    from ctypes import wintypes
 
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
 
-_TUTORIAL_GLOVE = None
+    class ICONINFO(ctypes.Structure):
+        _fields_ = [
+            ("fIcon", wintypes.BOOL),
+            ("xHotspot", wintypes.DWORD),
+            ("yHotspot", wintypes.DWORD),
+            ("hbmMask", wintypes.HBITMAP),
+            ("hbmColor", wintypes.HBITMAP),
+        ]
 
+    class BITMAP(ctypes.Structure):
+        _fields_ = [
+            ("bmType", ctypes.c_long),
+            ("bmWidth", ctypes.c_long),
+            ("bmHeight", ctypes.c_long),
+            ("bmWidthBytes", ctypes.c_long),
+            ("bmPlanes", ctypes.c_ushort),
+            ("bmBitsPixel", ctypes.c_ushort),
+            ("bmBits", ctypes.c_void_p),
+        ]
 
-def tutorial_glove_sprite():
-    """Gant blanc au contour noir, comme le doigt des tutoriels de jeu."""
-    global _TUTORIAL_GLOVE
-    if _TUTORIAL_GLOVE is not None:
-        return _TUTORIAL_GLOVE
-    surf = pygame.Surface((210, 250), pygame.SRCALPHA)
-    ink = (28, 22, 20)
-    glove = (255, 250, 242)
-    _paint_tutorial_glove(surf, 6, 8, (0, 0, 0, 75))
-    _paint_tutorial_glove(surf, 0, 0, ink, grow=10)
-    _paint_tutorial_glove(surf, 0, 0, glove)
-    pygame.draw.rect(surf, (255, 255, 255), pygame.Rect(84, 48, 8, 62), border_radius=4)
-    pygame.draw.ellipse(surf, (255, 255, 255), (86, 34, 20, 26))
-    pygame.draw.arc(surf, (214, 186, 150), (84, 78, 26, 18), 0.3, 2.9, 2)
-    pygame.draw.rect(surf, (232, 206, 168), pygame.Rect(64, 186, 74, 12), border_radius=4)
-    _TUTORIAL_GLOVE = surf
-    return surf
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wintypes.DWORD),
+            ("biWidth", ctypes.c_long),
+            ("biHeight", ctypes.c_long),
+            ("biPlanes", wintypes.WORD),
+            ("biBitCount", wintypes.WORD),
+            ("biCompression", wintypes.DWORD),
+            ("biSizeImage", wintypes.DWORD),
+            ("biXPelsPerMeter", ctypes.c_long),
+            ("biYPelsPerMeter", ctypes.c_long),
+            ("biClrUsed", wintypes.DWORD),
+            ("biClrImportant", wintypes.DWORD),
+        ]
+
+    class BITMAPINFO(ctypes.Structure):
+        _fields_ = [("bmiHeader", BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 3)]
+
+    user32.LoadCursorW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+    user32.LoadCursorW.restype = wintypes.HANDLE
+    user32.GetIconInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(ICONINFO)]
+    user32.GetIconInfo.restype = wintypes.BOOL
+    user32.DrawIconEx.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HANDLE, ctypes.c_int, ctypes.c_int, ctypes.c_uint, wintypes.HANDLE, ctypes.c_uint]
+    user32.DrawIconEx.restype = wintypes.BOOL
+    user32.GetDC.argtypes = [wintypes.HWND]
+    user32.GetDC.restype = wintypes.HDC
+    user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    gdi32.GetObjectW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p]
+    gdi32.GetObjectW.restype = ctypes.c_int
+    gdi32.CreateDIBSection.argtypes = [wintypes.HDC, ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
+    gdi32.CreateDIBSection.restype = wintypes.HANDLE
+    gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HANDLE]
+    gdi32.SelectObject.restype = wintypes.HANDLE
+    gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HANDLE, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+    gdi32.GetDIBits.restype = ctypes.c_int
+    gdi32.DeleteObject.argtypes = [wintypes.HANDLE]
+    gdi32.DeleteDC.argtypes = [wintypes.HDC]
+
+    hcursor = user32.LoadCursorW(None, 32649)
+    info = ICONINFO()
+    if not hcursor or not user32.GetIconInfo(hcursor, ctypes.byref(info)):
+        raise OSError("curseur main introuvable")
+    bitmap = BITMAP()
+    source = info.hbmColor or info.hbmMask
+    if not gdi32.GetObjectW(source, ctypes.sizeof(bitmap), ctypes.byref(bitmap)):
+        raise OSError("curseur main illisible")
+    width, height = bitmap.bmWidth, abs(bitmap.bmHeight)
+    if not info.hbmColor:
+        height //= 2
+    header = BITMAPINFO()
+    header.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    header.bmiHeader.biWidth = width
+    header.bmiHeader.biHeight = -height
+    header.bmiHeader.biPlanes = 1
+    header.bmiHeader.biBitCount = 32
+    screen_dc = user32.GetDC(None)
+    pixels = ctypes.c_void_p()
+    dib = gdi32.CreateDIBSection(screen_dc, ctypes.byref(header), 0, ctypes.byref(pixels), None, 0)
+    memory_dc = gdi32.CreateCompatibleDC(screen_dc)
+    previous = gdi32.SelectObject(memory_dc, dib)
+    user32.DrawIconEx(memory_dc, 0, 0, hcursor, width, height, 0, None, 3)
+    gdi32.SelectObject(memory_dc, previous)
+    raw = (ctypes.c_ubyte * (width * height * 4))()
+    gdi32.GetDIBits(screen_dc, dib, 0, height, raw, ctypes.byref(header), 0)
+    image = pygame.image.frombuffer(bytes(raw), (width, height), "BGRA").convert_alpha()
+    gdi32.DeleteObject(dib)
+    gdi32.DeleteDC(memory_dc)
+    user32.ReleaseDC(None, screen_dc)
+    if info.hbmColor:
+        gdi32.DeleteObject(info.hbmColor)
+    if info.hbmMask:
+        gdi32.DeleteObject(info.hbmMask)
+    return image, (int(info.xHotspot), int(info.yHotspot))
 
 
 _TUTORIAL_FINGER = None
 
 
 def tutorial_finger_shown():
-    """Gant réduit, doigt vers le haut à droite. Le bout du doigt est mémorisé."""
+    """Curseur main du système, agrandi sans lisser, bout du doigt connu."""
     global _TUTORIAL_FINGER
     if _TUTORIAL_FINGER is not None:
         return _TUTORIAL_FINGER
-    sprite = tutorial_glove_sprite()
-    scale = 0.5
-    scaled = pygame.transform.smoothscale(
-        sprite,
-        (max(1, int(sprite.get_width() * scale)), max(1, int(sprite.get_height() * scale))),
-    )
-    shown = pygame.transform.rotate(scaled, -34)
-    tip = None
-    width, height = shown.get_size()
-    for y in range(height):
-        row = [x for x in range(width) if shown.get_at((x, y)).a > 50]
-        if row:
-            tip = (sum(row) // len(row), y)
-            break
-    if tip is None:
-        tip = (width // 2, 0)
-    _TUTORIAL_FINGER = (shown, tip)
+    sprite, hot = _system_hand_cursor()
+    scale = 3
+    shown = pygame.transform.scale(sprite, (sprite.get_width() * scale, sprite.get_height() * scale))
+    _TUTORIAL_FINGER = (shown, (hot[0] * scale, hot[1] * scale))
     return _TUTORIAL_FINGER
 
 
 def draw_tutorial_finger(screen, plus_button):
-    """Pose le doigt sur le coin en bas à gauche du bouton +. La souris reste la flèche."""
+    """Pose le curseur main sur le coin en bas à gauche du bouton +. La souris ne change pas."""
     if plus_button is None:
         return
     shown, tip = tutorial_finger_shown()
-    ticks = pygame.time.get_ticks()
-    bob = int(math.sin(ticks / 240.0) * 5)
-    target_x = plus_button.left + 10
-    target_y = plus_button.bottom - 8
-    x = target_x - tip[0] - bob
-    y = target_y - tip[1] + bob
-    pulse = (math.sin(ticks / 200.0) + 1) / 2
-    radius = int(10 + 8 * pulse)
-    pygame.draw.circle(screen, (255, 214, 40), (target_x, target_y), radius, 3)
-    screen.blit(shown, (x, y))
+    bob = int(math.sin(pygame.time.get_ticks() / 240.0) * 4)
+    target_x = plus_button.left + 8
+    target_y = plus_button.bottom - 4
+    screen.blit(shown, (target_x - tip[0], target_y - tip[1] + bob))
 
 
 def draw_skill_tree_menu(screen):
