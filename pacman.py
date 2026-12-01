@@ -18217,8 +18217,9 @@ def main():
                     mouse_pos = event.pos
                     if (
                         current_state == START_MENU
-                        and needs_first_account_guide(accounts)
-                        and not (start_plus_button and start_plus_button.collidepoint(mouse_pos))
+                        and delete_confirmation_step == 0
+                        and start_plus_button is not None
+                        and not start_plus_button.collidepoint(mouse_pos)
                     ):
                         continue
                     mouse_button_down = True
@@ -19087,10 +19088,7 @@ def main():
                             avatar_circle_rect = pygame.Rect(circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2)
                         
                         if creating_new_account and not selected_font:
-                            if not (
-                                font_button_rect.collidepoint(mouse_pos)
-                                or retour_button.collidepoint(mouse_pos)
-                            ):
+                            if not font_button_rect.collidepoint(mouse_pos):
                                 continue
                         if retour_button.collidepoint(mouse_pos):
                             if editing_profile:
@@ -19198,7 +19196,15 @@ def main():
                         owned_fonts = []
                         if current_account_index is not None and 0 <= current_account_index < len(accounts):
                             owned_fonts = accounts[current_account_index].get('owned_fonts') or []
-                        
+                        if creating_new_account and not selected_font and not pending_font:
+                            guide_rect = None
+                            for rect, font_file in font_rects:
+                                if not is_unlockable_font(font_file):
+                                    guide_rect = rect
+                                    break
+                            if not (guide_rect and guide_rect.collidepoint(mouse_pos)):
+                                continue
+
                         if font_retour_button.collidepoint(mouse_pos):
                             current_state = CUSTOMIZATION_MENU
                             pending_font = None  # Réinitialiser la sélection temporaire
@@ -21906,7 +21912,7 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
-                    if current_state == START_MENU and needs_first_account_guide(accounts):
+                    if current_state == START_MENU and start_plus_button is not None and delete_confirmation_step == 0:
                         continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
