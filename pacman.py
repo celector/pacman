@@ -6406,15 +6406,46 @@ def draw_tutorial_finger(screen, plus_button):
     screen.blit(shown, (target_x - tip[0] - bob, target_y - tip[1] + bob))
 
 
-def draw_start_account_hint(screen):
-    """Texte en bas de l'écran des comptes."""
+def draw_start_account_hint(screen, label="Pour commencer, créer un compte"):
+    """Texte en bas de l'écran, par-dessus le gris."""
     font = pygame.font.Font(None, 36)
-    label = "Pour commencer, créer un compte"
     shadow = font.render(label, True, (24, 20, 32))
     text = font.render(label, True, WHITE)
     pos = text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 32))
     screen.blit(shadow, pos.move(2, 2))
     screen.blit(text, pos)
+
+
+def _draw_guide_shade(screen):
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((80, 80, 92, 165))
+    screen.blit(shade, (0, 0))
+
+
+def draw_new_account_font_guide(screen, font_button):
+    """Même guide que le bouton +, sur le bouton Font."""
+    if font_button is None:
+        return
+    _draw_guide_shade(screen)
+    pygame.draw.rect(screen, BLUE, font_button)
+    pygame.draw.rect(screen, WHITE, font_button, 3)
+    label = pygame.font.Font(None, 48).render("Font", True, WHITE)
+    screen.blit(label, label.get_rect(center=font_button.center))
+    draw_tutorial_finger(screen, font_button)
+    draw_start_account_hint(screen, "Pour commencer, choisir un fond")
+
+
+def draw_font_tile_guide(screen, tile_rect, font_file):
+    """Même guide, sur une image de fond à choisir."""
+    if tile_rect is None:
+        return
+    _draw_guide_shade(screen)
+    image = _get_font_grid_surface(font_file)
+    if image is not None:
+        screen.blit(image, tile_rect.topleft)
+    pygame.draw.rect(screen, YELLOW, tile_rect, 4)
+    draw_tutorial_finger(screen, tile_rect)
+    draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
 def draw_skill_tree_menu(screen):
@@ -19055,6 +19086,12 @@ def main():
                             circle_y = profile_y + circle_radius
                             avatar_circle_rect = pygame.Rect(circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2)
                         
+                        if creating_new_account and not selected_font:
+                            if not (
+                                font_button_rect.collidepoint(mouse_pos)
+                                or retour_button.collidepoint(mouse_pos)
+                            ):
+                                continue
                         if retour_button.collidepoint(mouse_pos):
                             if editing_profile:
                                 editing_profile = False
@@ -24442,6 +24479,8 @@ def main():
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
                 current_trophy_count = len(accounts[current_account_index].get('trophies', []))
             customization_retour_button, customization_font_button, customization_avatar_button, customization_nom_button, customization_creer_compte_button, customization_avatar_circle = draw_customization_menu(screen, player_name, selected_avatar, selected_font, trophy_count=current_trophy_count, editing_profile=editing_profile)
+            if creating_new_account and not selected_font:
+                draw_new_account_font_guide(screen, customization_font_button)
         elif current_state == NAME_MENU:
             name_retour_button, name_input_rect = draw_name_menu(screen, player_name, name_input_active)
         elif current_state == FONT_MENU:
@@ -24460,6 +24499,11 @@ def main():
                 owned_fonts=_owned_fonts,
                 account_index=current_account_index,
             )
+            if creating_new_account and not selected_font and not pending_font:
+                for rect, font_file in font_rects:
+                    if not is_unlockable_font(font_file):
+                        draw_font_tile_guide(screen, rect, font_file)
+                        break
         elif current_state == AVATAR_MENU:
             _owned_avatars = []
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
