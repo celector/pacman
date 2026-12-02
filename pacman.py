@@ -6435,26 +6435,42 @@ def draw_new_account_font_guide(screen, font_button):
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
-def draw_font_tile_guide(screen, font_rects, focus_file):
-    """Tout est gris, sauf le fond choisi."""
-    focus = normalize_font_selection(focus_file)
-    target = None
-    target_file = None
-    for rect, font_file in font_rects or []:
-        if normalize_font_selection(font_file) == focus:
-            target = rect
-            target_file = font_file
-            break
-    if target is None:
+def draw_font_tile_guide(screen, font_rects, focus_file=None, owned_fonts=None, account_index=None, valider_button=None):
+    """Dès l'ouverture : le tour est gris, tous les fonds restent visibles."""
+    if not font_rects:
         return
     shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
     shade.fill((28, 28, 34, 200))
     screen.blit(shade, (0, 0))
-    image = _get_font_grid_surface(target_file)
-    if image is not None:
-        screen.blit(image, target.topleft)
-    pygame.draw.rect(screen, YELLOW, target, 4)
-    draw_tutorial_finger(screen, target)
+    owned_fonts = owned_fonts or []
+    focus = normalize_font_selection(focus_file) if focus_file else None
+    hand_target = None
+    for rect, font_file in font_rects:
+        image = _get_font_grid_surface(font_file)
+        if image is not None:
+            screen.blit(image, rect.topleft)
+        unlocked = is_font_unlocked(font_file, owned_fonts, account_index)
+        if not unlocked:
+            dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, 150))
+            screen.blit(dim, rect.topleft)
+            _draw_font_padlock(screen, rect)
+        chosen = focus is not None and normalize_font_selection(font_file) == focus
+        if chosen or (hand_target is None and focus is None and not is_unlockable_font(font_file)):
+            hand_target = rect
+        pygame.draw.rect(
+            screen,
+            YELLOW if chosen else (WHITE if unlocked else (120, 120, 130)),
+            rect,
+            4 if chosen else 2,
+        )
+    if valider_button is not None:
+        pygame.draw.rect(screen, (0, 200, 0), valider_button)
+        pygame.draw.rect(screen, WHITE, valider_button, 2)
+        valider_text = pygame.font.Font(None, 32).render("VALIDER", True, WHITE)
+        screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
+    if hand_target is not None:
+        draw_tutorial_finger(screen, hand_target)
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
@@ -24510,8 +24526,10 @@ def main():
                 owned_fonts=_owned_fonts,
                 account_index=current_account_index,
             )
-            if creating_new_account and not selected_font and pending_font and font_rects:
-                draw_font_tile_guide(screen, font_rects, pending_font)
+            if creating_new_account and not selected_font and font_rects:
+                draw_font_tile_guide(
+                    screen, font_rects, pending_font, _owned_fonts, current_account_index, font_valider_button,
+                )
         elif current_state == AVATAR_MENU:
             _owned_avatars = []
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
