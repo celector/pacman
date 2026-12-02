@@ -6435,16 +6435,29 @@ def draw_new_account_font_guide(screen, font_button):
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
-def draw_font_tile_guide(screen, tile_rect, font_file):
-    """Même guide, sur une image de fond à choisir."""
-    if tile_rect is None:
+def draw_font_tile_guide(screen, font_rects, owned_fonts=None, account_index=None):
+    """Grise autour de la grille et laisse tous les fonds visibles."""
+    if not font_rects:
         return
     _draw_guide_shade(screen)
-    image = _get_font_grid_surface(font_file)
-    if image is not None:
-        screen.blit(image, tile_rect.topleft)
-    pygame.draw.rect(screen, YELLOW, tile_rect, 4)
-    draw_tutorial_finger(screen, tile_rect)
+    owned_fonts = owned_fonts or []
+    hand_target = None
+    for rect, font_file in font_rects:
+        image = _get_font_grid_surface(font_file)
+        if image is not None:
+            screen.blit(image, rect.topleft)
+        unlocked = is_font_unlocked(font_file, owned_fonts, account_index)
+        if not unlocked:
+            dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, 150))
+            screen.blit(dim, rect.topleft)
+            _draw_font_padlock(screen, rect)
+        pointed = hand_target is None and not is_unlockable_font(font_file)
+        if pointed:
+            hand_target = rect
+        pygame.draw.rect(screen, YELLOW if pointed else (WHITE if unlocked else (120, 120, 130)), rect, 4 if pointed else 2)
+    if hand_target is not None:
+        draw_tutorial_finger(screen, hand_target)
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
@@ -24500,11 +24513,8 @@ def main():
                 owned_fonts=_owned_fonts,
                 account_index=current_account_index,
             )
-            if creating_new_account and not selected_font and not pending_font:
-                for rect, font_file in font_rects:
-                    if not is_unlockable_font(font_file):
-                        draw_font_tile_guide(screen, rect, font_file)
-                        break
+            if creating_new_account and not selected_font and not pending_font and font_rects:
+                draw_font_tile_guide(screen, font_rects, _owned_fonts, current_account_index)
         elif current_state == AVATAR_MENU:
             _owned_avatars = []
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
