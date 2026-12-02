@@ -6422,17 +6422,22 @@ def _draw_guide_shade(screen):
     screen.blit(shade, (0, 0))
 
 
-def draw_new_account_font_guide(screen, font_button):
-    """Même guide que le bouton +, sur le bouton Font."""
-    if font_button is None:
+def draw_choice_button_guide(screen, button, title, caption):
+    """Grise l'écran et laisse un bouton de personnalisation éclairé."""
+    if button is None:
         return
     _draw_guide_shade(screen)
-    pygame.draw.rect(screen, BLUE, font_button)
-    pygame.draw.rect(screen, WHITE, font_button, 3)
-    label = pygame.font.Font(None, 48).render("Font", True, WHITE)
-    screen.blit(label, label.get_rect(center=font_button.center))
-    draw_tutorial_finger(screen, font_button)
-    draw_start_account_hint(screen, "Pour commencer, choisir un fond")
+    pygame.draw.rect(screen, BLUE, button)
+    pygame.draw.rect(screen, WHITE, button, 3)
+    label = pygame.font.Font(None, 48).render(title, True, WHITE)
+    screen.blit(label, label.get_rect(center=button.center))
+    draw_tutorial_finger(screen, button)
+    draw_start_account_hint(screen, caption)
+
+
+def draw_new_account_font_guide(screen, font_button):
+    """Même guide que le bouton +, sur le bouton Font."""
+    draw_choice_button_guide(screen, font_button, "Font", "Pour commencer, choisir un fond")
 
 
 def draw_font_tile_guide(screen, font_rects, focus_file=None, owned_fonts=None, account_index=None, valider_button=None):
@@ -6472,6 +6477,70 @@ def draw_font_tile_guide(screen, font_rects, focus_file=None, owned_fonts=None, 
     if hand_target is not None:
         draw_tutorial_finger(screen, hand_target)
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
+
+
+def draw_avatar_tile_guide(screen, avatar_rects, focus_path=None, owned_avatars=None, account_index=None, valider_button=None):
+    """Dès l'ouverture : le tour est gris, tous les avatars restent visibles."""
+    if not avatar_rects:
+        return
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((28, 28, 34, 200))
+    screen.blit(shade, (0, 0))
+    owned_avatars = owned_avatars or []
+    hand_target = None
+    for path, rect in avatar_rects.items():
+        image = _get_font_grid_surface(path, 80)
+        if image is not None:
+            screen.blit(image, rect.topleft)
+        unlocked = is_avatar_unlocked(path, owned_avatars, account_index)
+        if not unlocked:
+            dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, 150))
+            screen.blit(dim, rect.topleft)
+            _draw_font_padlock(screen, rect)
+        chosen = bool(focus_path) and (
+            path == focus_path
+            or _avatar_id_matches(focus_path, path)
+            or os.path.basename(path) == os.path.basename(focus_path)
+        )
+        if chosen or (hand_target is None and not focus_path and not is_unlockable_avatar(path)):
+            hand_target = rect
+        pygame.draw.rect(
+            screen,
+            YELLOW if chosen else (WHITE if unlocked else (120, 120, 130)),
+            rect,
+            4 if chosen else 2,
+        )
+    if valider_button is not None:
+        pygame.draw.rect(screen, (0, 200, 0), valider_button)
+        pygame.draw.rect(screen, WHITE, valider_button, 2)
+        valider_text = pygame.font.Font(None, 32).render("VALIDER", True, WHITE)
+        screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
+    if hand_target is not None:
+        draw_tutorial_finger(screen, hand_target)
+    draw_start_account_hint(screen, "Pour commencer, choisir un avatar")
+
+
+def get_name_input_rect():
+    """Même rectangle que le champ du menu nom."""
+    input_width = min(560, WINDOW_WIDTH - 40)
+    input_height = 50
+    return pygame.Rect((WINDOW_WIDTH - input_width) // 2, WINDOW_HEIGHT // 2 - 50, input_width, input_height)
+
+
+def draw_name_field_guide(screen, player_name="", input_active=True):
+    """Dès l'ouverture : le tour est gris, le champ du nom reste visible."""
+    field = get_name_input_rect()
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((28, 28, 34, 200))
+    screen.blit(shade, (0, 0))
+    pygame.draw.rect(screen, WHITE if input_active else (100, 100, 100), field)
+    pygame.draw.rect(screen, YELLOW if input_active else WHITE, field, 3 if input_active else 2)
+    if player_name:
+        text = pygame.font.Font(None, 36).render(player_name, True, BLACK if input_active else WHITE)
+        screen.blit(text, (field.x + 10, field.y + 10))
+    draw_tutorial_finger(screen, field)
+    draw_start_account_hint(screen, "Pour commencer, choisir un nom")
 
 
 def draw_skill_tree_menu(screen):
@@ -19116,6 +19185,12 @@ def main():
                         if creating_new_account and not selected_font:
                             if not font_button_rect.collidepoint(mouse_pos):
                                 continue
+                        elif creating_new_account and not selected_avatar:
+                            if not avatar_button_rect.collidepoint(mouse_pos):
+                                continue
+                        elif creating_new_account and not player_name:
+                            if not nom_button_rect.collidepoint(mouse_pos):
+                                continue
                         if retour_button.collidepoint(mouse_pos):
                             if editing_profile:
                                 editing_profile = False
@@ -19199,12 +19274,11 @@ def main():
                             name_input_active = True
                     elif current_state == NAME_MENU:
                         name_retour_button = pygame.Rect(10, 10, 100, 40)
-                        input_width = 400
-                        input_height = 50
-                        input_x = (WINDOW_WIDTH - input_width) // 2
-                        input_y = WINDOW_HEIGHT // 2 - 50
-                        name_input_rect = pygame.Rect(input_x, input_y, input_width, input_height)
+                        name_input_rect = get_name_input_rect()
                         
+                        if creating_new_account and not player_name:
+                            if not name_input_rect.collidepoint(mouse_pos):
+                                continue
                         if name_retour_button.collidepoint(mouse_pos):
                             if editing_profile and current_account_index is not None and current_account_index < len(accounts):
                                 accounts[current_account_index]['player_name'] = player_name
@@ -19256,6 +19330,9 @@ def main():
                         owned_avatars = []
                         if current_account_index is not None and 0 <= current_account_index < len(accounts):
                             owned_avatars = accounts[current_account_index].get('owned_avatars') or []
+                        if creating_new_account and not selected_avatar and not pending_avatar:
+                            if not any(rect.collidepoint(mouse_pos) for rect in avatar_rects.values()):
+                                continue
 
                         if avatar_retour_button.collidepoint(mouse_pos):
                             current_state = CUSTOMIZATION_MENU
@@ -24508,8 +24585,14 @@ def main():
             customization_retour_button, customization_font_button, customization_avatar_button, customization_nom_button, customization_creer_compte_button, customization_avatar_circle = draw_customization_menu(screen, player_name, selected_avatar, selected_font, trophy_count=current_trophy_count, editing_profile=editing_profile)
             if creating_new_account and not selected_font:
                 draw_new_account_font_guide(screen, customization_font_button)
+            elif creating_new_account and not selected_avatar:
+                draw_choice_button_guide(screen, customization_avatar_button, "Avatar", "Pour commencer, choisir un avatar")
+            elif creating_new_account and not player_name:
+                draw_choice_button_guide(screen, customization_nom_button, "Nom", "Pour commencer, choisir un nom")
         elif current_state == NAME_MENU:
             name_retour_button, name_input_rect = draw_name_menu(screen, player_name, name_input_active)
+            if creating_new_account:
+                draw_name_field_guide(screen, player_name, name_input_active)
         elif current_state == FONT_MENU:
             _owned_fonts = []
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
@@ -24547,6 +24630,10 @@ def main():
                 owned_avatars=_owned_avatars,
                 account_index=current_account_index,
             )
+            if creating_new_account and not selected_avatar and avatar_rects:
+                draw_avatar_tile_guide(
+                    screen, avatar_rects, pending_avatar, _owned_avatars, current_account_index, avatar_valider_button,
+                )
         elif current_state == PASSE_MENU:
             (
                 battle_pass_xp, battle_pass_claimed_rewards, used_stars,
