@@ -6435,29 +6435,26 @@ def draw_new_account_font_guide(screen, font_button):
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
-def draw_font_tile_guide(screen, font_rects, owned_fonts=None, account_index=None):
-    """Grise autour de la grille et laisse tous les fonds visibles."""
-    if not font_rects:
+def draw_font_tile_guide(screen, font_rects, focus_file):
+    """Tout est gris, sauf le fond choisi."""
+    focus = normalize_font_selection(focus_file)
+    target = None
+    target_file = None
+    for rect, font_file in font_rects or []:
+        if normalize_font_selection(font_file) == focus:
+            target = rect
+            target_file = font_file
+            break
+    if target is None:
         return
-    _draw_guide_shade(screen)
-    owned_fonts = owned_fonts or []
-    hand_target = None
-    for rect, font_file in font_rects:
-        image = _get_font_grid_surface(font_file)
-        if image is not None:
-            screen.blit(image, rect.topleft)
-        unlocked = is_font_unlocked(font_file, owned_fonts, account_index)
-        if not unlocked:
-            dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-            dim.fill((0, 0, 0, 150))
-            screen.blit(dim, rect.topleft)
-            _draw_font_padlock(screen, rect)
-        pointed = hand_target is None and not is_unlockable_font(font_file)
-        if pointed:
-            hand_target = rect
-        pygame.draw.rect(screen, YELLOW if pointed else (WHITE if unlocked else (120, 120, 130)), rect, 4 if pointed else 2)
-    if hand_target is not None:
-        draw_tutorial_finger(screen, hand_target)
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((28, 28, 34, 200))
+    screen.blit(shade, (0, 0))
+    image = _get_font_grid_surface(target_file)
+    if image is not None:
+        screen.blit(image, target.topleft)
+    pygame.draw.rect(screen, YELLOW, target, 4)
+    draw_tutorial_finger(screen, target)
     draw_start_account_hint(screen, "Pour commencer, choisir un fond")
 
 
@@ -24513,8 +24510,8 @@ def main():
                 owned_fonts=_owned_fonts,
                 account_index=current_account_index,
             )
-            if creating_new_account and not selected_font and not pending_font and font_rects:
-                draw_font_tile_guide(screen, font_rects, _owned_fonts, current_account_index)
+            if creating_new_account and not selected_font and pending_font and font_rects:
+                draw_font_tile_guide(screen, font_rects, pending_font)
         elif current_state == AVATAR_MENU:
             _owned_avatars = []
             if current_account_index is not None and 0 <= current_account_index < len(accounts):
