@@ -18215,6 +18215,13 @@ def main():
                     apply_ui_scroll(mouse_wheel_scroll_delta(event))
                 elif event.button == 1:  # Clic gauche
                     mouse_pos = event.pos
+                    if (
+                        current_state == START_MENU
+                        and delete_confirmation_step == 0
+                        and start_plus_button is not None
+                        and not start_plus_button.collidepoint(mouse_pos)
+                    ):
+                        continue
                     mouse_button_down = True
                     ui_press_pos = mouse_pos
                     ui_press_state = current_state
@@ -19080,6 +19087,9 @@ def main():
                             circle_y = profile_y + circle_radius
                             avatar_circle_rect = pygame.Rect(circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2)
                         
+                        if creating_new_account and not selected_font:
+                            if not font_button_rect.collidepoint(mouse_pos):
+                                continue
                         if retour_button.collidepoint(mouse_pos):
                             if editing_profile:
                                 editing_profile = False
@@ -19186,6 +19196,9 @@ def main():
                         owned_fonts = []
                         if current_account_index is not None and 0 <= current_account_index < len(accounts):
                             owned_fonts = accounts[current_account_index].get('owned_fonts') or []
+                        if creating_new_account and not selected_font and not pending_font:
+                            if not any(rect.collidepoint(mouse_pos) for rect, _font_file in font_rects):
+                                continue
 
                         if font_retour_button.collidepoint(mouse_pos):
                             current_state = CUSTOMIZATION_MENU
@@ -21894,6 +21907,8 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
+                    if current_state == START_MENU and start_plus_button is not None and delete_confirmation_step == 0:
+                        continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
                         mouse_pos = event.pos
