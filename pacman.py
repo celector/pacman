@@ -43,7 +43,6 @@ WINDOW_WIDTH = CELL_SIZE * GRID_WIDTH
 WINDOW_HEIGHT = CELL_SIZE * GRID_HEIGHT
 FPS = 10
 BASE_FPS = 10
-MAX_ACCOUNTS = 5  # Nombre maximum de comptes (affichés sur une seule ligne)
 
 # Couleurs
 BLACK = (0, 0, 0)
@@ -6154,8 +6153,32 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
     return rect
 
 
+def _start_menu_metrics(profile_count):
+    """Taille de la grille de comptes. profile_count ne compte pas le bouton +."""
+    margin_x = 12
+    usable = max(120, WINDOW_WIDTH - margin_x * 2)
+    cols = max(1, usable // 110)
+    slot_w = usable // cols
+    circle_radius = max(26, min(50, (slot_w - 18) // 2))
+    start_y = 80
+    row_h = circle_radius * 2 + 72
+    plus_row = profile_count // cols
+    rows = max(1, (profile_count + 1 + cols - 1) // cols)
+    return {
+        "cols": cols,
+        "slot_w": slot_w,
+        "circle_radius": circle_radius,
+        "button_size": min(circle_radius * 2, max(52, slot_w - 16)),
+        "start_y": start_y,
+        "row_h": row_h,
+        "row_x": margin_x + (usable - cols * slot_w) // 2,
+        "plus_top": start_y + plus_row * row_h,
+        "total_height": start_y + rows * row_h + 20,
+    }
+
+
 def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_offset=0):
-    """Dessine l'écran de démarrage : jusqu'à MAX_ACCOUNTS comptes sur une seule ligne."""
+    """Dessine l'écran de démarrage. Les comptes dépassent sur les lignes suivantes."""
     if accounts is None:
         accounts = []
     _draw_page_background(screen, "start")
@@ -6163,26 +6186,23 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
     display = [
         (i, account) for i, account in account_display_order(accounts)
         if account.get('player_name') and account.get('selected_avatar') and account.get('selected_font')
-    ][:MAX_ACCOUNTS]
-    show_plus = len(accounts) < MAX_ACCOUNTS
-    n_slots = len(display) + (1 if show_plus else 0)
-    if n_slots <= 0:
-        n_slots = 1
-        show_plus = True
+    ]
 
-    margin_x = 12
-    usable = max(120, WINDOW_WIDTH - margin_x * 2)
-    slot_w = usable // n_slots
-    # Avec 5 comptes, tout doit tenir sur 1 ligne : on réduit le rayon si besoin
-    circle_radius = max(26, min(50, (slot_w - 18) // 2))
-    button_size = min(circle_radius * 2, max(52, slot_w - 16))
-    start_y = 80
-    row_x = margin_x + max(0, (usable - n_slots * slot_w) // 2)
+    margin = _start_menu_metrics(len(display))
+    cols = margin["cols"]
+    slot_w = margin["slot_w"]
+    circle_radius = margin["circle_radius"]
+    button_size = margin["button_size"]
+    start_y = margin["start_y"]
+    row_h = margin["row_h"]
+    row_x = margin["row_x"]
 
     profile_rects = []
     for slot_index, (i, account) in enumerate(display):
-        circle_x = row_x + slot_index * slot_w + slot_w // 2
-        circle_y = start_y + circle_radius - scroll_offset
+        col = slot_index % cols
+        row = slot_index // cols
+        circle_x = row_x + col * slot_w + slot_w // 2
+        circle_y = start_y + circle_radius + row * row_h - scroll_offset
 
         selected_font = account.get('selected_font')
         selected_avatar = account.get('selected_avatar')
@@ -6210,28 +6230,20 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         )
         profile_rects.append(("profile", profile_rect, i, (circle_x, circle_y, circle_radius, slot_w)))
 
-    plus_button = None
-    if show_plus:
-        slot_index = len(display)
-        plus_cx = row_x + slot_index * slot_w + slot_w // 2
-        plus_cy = start_y + circle_radius - scroll_offset
-        plus_button = pygame.Rect(0, 0, button_size, button_size)
-        plus_button.center = (plus_cx, plus_cy)
-    if plus_button is not None:
-        pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
-        pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
-        plus_font_size = max(48, min(120, button_size))
-        plus_text = pygame.font.Font(None, plus_font_size).render("+", True, BLACK)
-        screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
+    slot_index = len(display)
+    col = slot_index % cols
+    row = slot_index // cols
+    plus_cx = row_x + col * slot_w + slot_w // 2
+    plus_cy = start_y + circle_radius + row * row_h - scroll_offset
+    plus_button = pygame.Rect(0, 0, button_size, button_size)
+    plus_button.center = (plus_cx, plus_cy)
+    pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
+    pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
+    plus_font_size = max(48, min(120, button_size))
+    plus_text = pygame.font.Font(None, plus_font_size).render("+", True, BLACK)
+    screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
 
-    total_height = start_y + circle_radius * 2 + 70
-
-    if len(accounts) >= MAX_ACCOUNTS:
-        limit_font = pygame.font.Font(None, 24)
-        limit_text = limit_font.render(f"{MAX_ACCOUNTS} comptes maximum", True, (160, 160, 180))
-        screen.blit(limit_text, limit_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 22)))
-
-    return plus_button, profile_rects, total_height
+    return plus_button, profile_rects, margin["total_height"]
 
 
 def needs_first_account_guide(accounts):
@@ -18405,12 +18417,11 @@ def main():
                                 account_clicked = True
                                 break
                         
-                        # Si on a cliqué sur le bouton "+" (max MAX_ACCOUNTS comptes)
+                        # Si on a cliqué sur le bouton "+"
                         if (
                             not account_clicked
                             and start_plus_button
                             and start_plus_button.collidepoint(mouse_pos)
-                            and len(accounts) < MAX_ACCOUNTS
                         ):
                             # Créer un nouveau compte (ne pas modifier le compte déjà sélectionné)
                             creating_new_account = True
@@ -19290,9 +19301,6 @@ def main():
                                 save_accounts_data(accounts)
                                 editing_profile = False
                                 current_state = START_MENU
-                            elif len(accounts) >= MAX_ACCOUNTS:
-                                creating_new_account = False
-                                current_state = START_MENU
                             else:
                                 # Créer le compte et l'ajouter à la liste
                                 new_account = {
@@ -19342,6 +19350,7 @@ def main():
                                 creating_new_account = False
                                 if account_tuto_on:
                                     account_tuto_focus = current_account_index
+                                start_menu_scroll_offset = 0
                                 player_name = ""
                                 selected_avatar = None
                                 selected_font = None
@@ -24463,6 +24472,19 @@ def main():
 
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
+            ready_accounts = sum(
+                1 for account in accounts
+                if account.get("player_name") and account.get("selected_avatar") and account.get("selected_font")
+            )
+            menu_metrics = _start_menu_metrics(ready_accounts)
+            if account_tuto_on and account_tuto_focus is not None:
+                start_menu_scroll_offset = 0
+            elif account_tuto_on:
+                plus_top = menu_metrics["plus_top"]
+                row_h = menu_metrics["row_h"]
+                max_scroll = max(0, menu_metrics["total_height"] - WINDOW_HEIGHT + 50)
+                if plus_top < start_menu_scroll_offset or plus_top + row_h > start_menu_scroll_offset + WINDOW_HEIGHT - 40:
+                    start_menu_scroll_offset = max(0, min(max(0, plus_top - 40), max_scroll))
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
             start_tuto_button = draw_account_tuto_button(screen)
             if account_tuto_on and account_tuto_focus is not None:
