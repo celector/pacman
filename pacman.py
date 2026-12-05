@@ -1377,7 +1377,7 @@ SHAPE_SKINS = (
 )
 # Skins / accessoires limités par ÉVÉNEMENT (2026–2030).
 # Ex: canicule → soleil+ventilo ; JO → médaille+torche ; échecs → cavalier+roi ; conflit fiction → bouclier+casque.
-# Activer via pacman_season.json → active_event (pas la date PC).
+# L'offre du magasin suit la date : hiver en décembre, pas l'événement écrit en dur dans le JSON.
 def _sev(skin_id, name, color, event, label, season, visual, price=(9000, 90, 45)):
     return {
         "id": skin_id,
@@ -1461,26 +1461,39 @@ def load_shop_season_config():
     return data
 
 
-def get_active_shop_season():
-    """Id de la saison liée à l'événement actif (live ou manuel)."""
+def get_active_shop_season(today=None):
+    """Saison calendaire : décembre-février = hiver, pas la valeur figée du JSON."""
+    today = today or get_shop_reference_date()
+    return _season_for_month(today.month)
+
+
+def catalog_event_for_date(today=None):
+    """Événement du catalogue pour la saison en cours.
+
+    L'hiver de décembre ouvre déjà la collection de l'année suivante
+    (décembre 2026 → hiver 2027), pas la canicule de l'été passé.
+    """
+    today = today or get_shop_reference_date()
+    season = _season_for_month(today.month)
+    year = today.year + (1 if season == "hiver" and today.month == 12 else 0)
     cfg = load_shop_season_config()
-    live = get_live_events_now()
-    if live:
-        season = live[0].get("season")
-        if season:
-            return str(season)
-        preset = _preset_for_live_event(live[0])
-        return str(preset.get("season") or "ete")
-    event = cfg.get("active_event")
     events = cfg.get("events") or {}
-    if event and isinstance(events.get(event), dict):
-        season = events[event].get("season")
-        if season:
-            return str(season)
-    season = cfg.get("active_season")
-    if season is None or season == "" or season is False:
-        return None
-    return str(season)
+    best = None
+    best_dist = None
+    for eid, info in events.items():
+        if not isinstance(info, dict) or str(info.get("season") or "") != season:
+            continue
+        try:
+            ev_year = int(info.get("year") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ev_year == year:
+            return eid
+        dist = abs(ev_year - year)
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best = eid
+    return best
 
 
 def resolve_shape_skin(skin_id):
@@ -2270,55 +2283,37 @@ def get_live_event_ids():
     return {ev.get("id") for ev in get_live_events_now() if ev.get("id")}
 
 
-def get_active_shop_event():
-    """Priorité aux events live en cours ; sinon event manuel du JSON saison."""
-    live = get_live_events_now()
-    if live:
-        return str(live[0].get("id"))
-    cfg = load_shop_season_config()
-    event = cfg.get("active_event")
-    if event is None or event == "" or event is False:
-        return None
-    return str(event)
+def get_active_shop_event(today=None):
+    """Événement de saison selon la date, pas le JSON figé sur la canicule."""
+    return catalog_event_for_date(today)
 
 
-def get_active_shop_event_label():
-    live = get_live_events_now()
-    if live:
-        ev = live[0]
-        left = ev.get("_days_left")
-        label = ev.get("label") or ev.get("id")
-        if left is not None:
-            return f"{label} ({left}j)"
-        return str(label)
+def get_active_shop_event_label(today=None):
+    eid = get_active_shop_event(today)
     cfg = load_shop_season_config()
-    event = cfg.get("active_event")
-    if not event:
-        return "Aucun"
-    events = cfg.get("events") or {}
-    info = events.get(event)
+    info = (cfg.get("events") or {}).get(eid) if eid else None
     if isinstance(info, dict) and info.get("label"):
-        return str(info["label"])
-    return str(event)
+        label = str(info["label"])
+    else:
+        label = (cfg.get("seasons") or {}).get(get_active_shop_season(today), "Saison")
+    live = get_live_events_now(today)
+    if live:
+        left = live[0].get("_days_left")
+        live_label = live[0].get("label") or live[0].get("id")
+        if left is not None:
+            return f"{label} · {live_label} ({left}j)"
+        return f"{label} · {live_label}"
+    return label
 
 
-def is_shop_item_available(item, active_event=None):
-    """Permanent, ou event live, ou event/saison manuels du JSON (en parallèle du live)."""
+def is_shop_item_available(item, active_event=None, today=None):
+    """Permanent, événement live encore ouvert, ou événement de la saison en cours."""
     if not item:
         return False
     event = item.get("event")
     season = item.get("season")
     if not event and not season:
         return True
-    live_ids = get_live_event_ids()
-    if event and event in live_ids:
-        return True
-    cfg = load_shop_season_config()
-    manual_event = cfg.get("active_event")
-    if manual_event is False or manual_event == "":
-        manual_event = None
-    if active_event is None:
-        active_event = get_active_shop_event()
     legacy_map = {
         "canicule": "canicule_2026",
         "feuilles_dor": "tempete_sable_2029",
@@ -2327,38 +2322,32 @@ def is_shop_item_available(item, active_event=None):
     }
     if event:
         event = legacy_map.get(event, event)
-        # JSON manuel (ex. canicule_2026) reste valide même si un event live tourne
-        if manual_event is not None and str(event) == str(manual_event):
-            return True
-        if active_event is not None and str(event) == str(active_event):
-            return True
-        return False
-    # Saison seule : saison live OU saison manuelle du JSON
-    active_season = get_active_shop_season()
-    manual_season = cfg.get("active_season")
-    if active_season is not None and str(season) == str(active_season):
+    live_ids = get_live_event_ids()
+    if event and event in live_ids:
         return True
-    return manual_season is not None and str(season) == str(manual_season)
+    if active_event is None:
+        active_event = get_active_shop_event(today)
+    if event:
+        return active_event is not None and str(event) == str(active_event)
+    return str(season) == str(get_active_shop_season(today))
 
 
 def seasonal_skins_for_display(owned_skins=None):
-    """Skins live / saison actifs + déjà possédés."""
-    owned_skins = owned_skins or []
+    """Uniquement les skins de l'événement en cours (pas la canicule en hiver)."""
     refresh_live_event_catalog()
     out = []
     seen = set()
     for skin in list(_LIVE_SKINS) + list(SEASONAL_SKINS):
         sid = skin["id"]
-        if sid in seen:
+        if sid in seen or not is_shop_item_available(skin):
             continue
-        owned = sid in owned_skins or (sid + "_anim") in owned_skins
-        if owned or is_shop_item_available(skin):
-            out.append(skin)
-            seen.add(sid)
+        out.append(skin)
+        seen.add(sid)
     return out
 
 
 def seasonal_accessories_for_display(owned_accessories=None):
+    """Uniquement les accessoires de l'événement en cours."""
     owned_accessories = owned_accessories or []
     refresh_live_event_catalog()
     out = []
@@ -2367,11 +2356,10 @@ def seasonal_accessories_for_display(owned_accessories=None):
         if acc.get("legacy") and acc["id"] not in owned_accessories:
             continue
         aid = acc["id"]
-        if aid in seen:
+        if aid in seen or not is_shop_item_available(acc):
             continue
-        if aid in owned_accessories or is_shop_item_available(acc):
-            out.append(acc)
-            seen.add(aid)
+        out.append(acc)
+        seen.add(aid)
     return out
 
 
@@ -11404,9 +11392,9 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
         screen.blit(row2, row2.get_rect(center=(WINDOW_WIDTH // 2, content_top + 175)))
         _draw_skin_row(SHAPE_SKINS, content_top + 218, True)
 
-        # Section limitée — événement actif (ex: Canicule)
+        # Section limitée — événement de la saison en cours
         season_y = content_top + 300
-        row3 = font_row.render("Événement", True, (200, 100, 20))
+        row3 = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
         screen.blit(row3, row3.get_rect(center=(WINDOW_WIDTH // 2, season_y)))
         seasonal_row_skins = seasonal_skins_for_display(owned_skins)
         if seasonal_row_skins:
@@ -11459,7 +11447,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
 
         # Rangée événement (plusieurs accessoires auto)
         seasonal_items = seasonal_accessories_for_display(owned_accessories)
-        title = font_row.render("Événement", True, (200, 100, 20))
+        title = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
         screen.blit(title, (20, row_y))
         icon_y = row_y + 44
         if seasonal_items:

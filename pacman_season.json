@@ -1,6 +1,6 @@
 {
-  "active_event": "canicule_2026",
-  "active_season": "ete",
+  "active_event": "aurore_2027",
+  "active_season": "hiver",
   "seasons": {
     "ete": "Été",
     "automne": "Automne",
@@ -105,5 +105,5 @@
       "theme": "Hiver étrange — flocon sombre & masque"
     }
   },
-  "_comment": "Change active_event pour activer une offre 2026-2030. Chaque été/hiver peut être un event différent (JO, canicule, éclipse…)."
+  "_comment": "Le jeu choisit l'événement selon la date (hiver en décembre-février). active_event n'est plus une saison forcée."
 }
