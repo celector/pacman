@@ -6208,7 +6208,7 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
             circle_radius * 2 + rect_padding * 2,
             circle_radius * 2 + rect_padding * 2 + name_text.get_height() + 12,
         )
-        profile_rects.append(("profile", profile_rect, i))
+        profile_rects.append(("profile", profile_rect, i, (circle_x, circle_y, circle_radius, slot_w)))
 
     plus_button = None
     if show_plus:
@@ -6420,6 +6420,35 @@ def _draw_guide_shade(screen):
     shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
     shade.fill((80, 80, 92, 165))
     screen.blit(shade, (0, 0))
+
+
+def draw_enter_account_guide(screen, accounts, account_index, profile_rects):
+    """Grise l'écran et montre le compte qui vient d'être créé."""
+    target = None
+    for entry in profile_rects or []:
+        if entry[0] == "profile" and entry[2] == account_index and len(entry) > 3:
+            target = entry
+            break
+    if target is None or not (0 <= account_index < len(accounts)):
+        return False
+    circle_x, circle_y, circle_radius, slot_w = target[3]
+    account = accounts[account_index]
+    _draw_guide_shade(screen)
+    blit_profile_badge(
+        screen, circle_x, circle_y, circle_radius,
+        account.get("selected_font"), account.get("selected_avatar"), YELLOW, 4,
+    )
+    name_text = render_fitted_name(
+        account.get("player_name", ""), WHITE,
+        max_width=max(40, slot_w - 8), max_size=32, min_size=12,
+    )
+    screen.blit(name_text, (circle_x - name_text.get_width() // 2, circle_y + circle_radius + 8))
+    circle_rect = pygame.Rect(
+        circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2,
+    )
+    draw_tutorial_finger(screen, circle_rect)
+    draw_start_account_hint(screen, "Puis rentrer dans votre compte")
+    return True
 
 
 def draw_account_tuto_button(screen):
@@ -17152,6 +17181,7 @@ def main():
     start_plus_button = None
     start_tuto_button = None
     account_tuto_on = False
+    account_tuto_focus = None
     start_profile_rects = []
     start_menu_total_height = 0
     font_valider_button = None
@@ -18330,8 +18360,26 @@ def main():
                         and start_tuto_button.collidepoint(mouse_pos)
                     ):
                         account_tuto_on = True
+                        account_tuto_focus = None
                         continue
                     if (
+                        current_state == START_MENU
+                        and account_tuto_on
+                        and delete_confirmation_step == 0
+                        and account_tuto_focus is not None
+                    ):
+                        on_new_account = False
+                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
+                            if (
+                                rect_type == "profile"
+                                and account_idx == account_tuto_focus
+                                and rect.collidepoint(mouse_pos)
+                            ):
+                                on_new_account = True
+                                break
+                        if not on_new_account:
+                            continue
+                    elif (
                         current_state == START_MENU
                         and account_tuto_on
                         and delete_confirmation_step == 0
@@ -18349,7 +18397,7 @@ def main():
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Vérifier si on clique sur un compte pour commencer l'appui long
                         account_clicked = False
-                        for rect_type, rect, account_idx in start_profile_rects:
+                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
                             if rect_type == "profile" and rect.collidepoint(mouse_pos):
                                 # Sélectionner le compte
                                 account_long_press_index = account_idx
@@ -18582,6 +18630,8 @@ def main():
                                     'timer': 0,
                                 })
                             current_state = MENU
+                            account_tuto_on = False
+                            account_tuto_focus = None
                         # Réinitialiser le timer
                         account_long_press_index = None
                         account_long_press_timer = 0
@@ -19290,7 +19340,8 @@ def main():
                                 save_accounts_data(accounts)
                                 # Réinitialiser pour un nouveau compte si nécessaire
                                 creating_new_account = False
-                                account_tuto_on = False
+                                if account_tuto_on:
+                                    account_tuto_focus = current_account_index
                                 player_name = ""
                                 selected_avatar = None
                                 selected_font = None
@@ -22042,12 +22093,12 @@ def main():
                                                 gadget_cooldown = std_gadget_cd
                                                 gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                 elif event.button == 3:  # Clic droit
-                    if current_state == START_MENU and account_tuto_on and start_plus_button is not None and delete_confirmation_step == 0:
+                    if current_state == START_MENU and account_tuto_on and delete_confirmation_step == 0:
                         continue
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
                         mouse_pos = event.pos
-                        for rect_type, rect, account_idx in start_profile_rects:
+                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
                             if rect_type == "profile" and rect.collidepoint(mouse_pos):
                                 if 0 <= account_idx < len(accounts):
                                     account = accounts[account_idx]
@@ -24414,13 +24465,17 @@ def main():
         if current_state == START_MENU:
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
             start_tuto_button = draw_account_tuto_button(screen)
-            if account_tuto_on and start_plus_button is not None:
+            if account_tuto_on and account_tuto_focus is not None:
+                draw_enter_account_guide(screen, accounts, account_tuto_focus, start_profile_rects)
+            elif account_tuto_on and start_plus_button is not None:
                 draw_first_account_guide(screen, start_plus_button)
                 draw_tutorial_finger(screen, start_plus_button)
                 draw_start_account_hint(screen)
 
             # Gérer l'appui long pour la suppression
-            if mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
+            if account_tuto_on:
+                account_long_press_timer = 0
+            elif mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
                 account_long_press_timer += 1
                 # Si on maintient le clic pendant 60 frames (1 seconde à 60 FPS)
                 if account_long_press_timer >= 60:
