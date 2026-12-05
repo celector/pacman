@@ -11875,7 +11875,20 @@ def draw_shape_skin(screen, skin_id, cx, cy, base_radius, color, t=None, selecte
         pygame.draw.circle(screen, color, (cx, cy), base_radius)
 
 
-def draw_play_mode_menu(screen):
+GHOST_MODE_UNLOCK_PACOINS = 1000
+GHOST_MODE_UNLOCK_CROWNS = 10
+
+
+def is_ghost_mode_unlocked(accounts, account_index):
+    """True si ce compte a déjà payé le mode fantôme."""
+    if not accounts or account_index is None:
+        return False
+    if not (0 <= account_index < len(accounts)):
+        return False
+    return bool(accounts[account_index].get("ghost_mode_unlocked"))
+
+
+def draw_play_mode_menu(screen, ghost_unlocked=False, ghost_affordable=False):
     """Choix du mode de jeu avant l'inventaire."""
     _draw_page_background(screen, "play")
     retour_button = draw_retour_button(screen)
@@ -11885,7 +11898,8 @@ def draw_play_mode_menu(screen):
     screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 90)))
 
     font_btn = pygame.font.Font(None, 36)
-    bw, bh = 280, 54
+    font_price = pygame.font.Font(None, 20)
+    bw, bh = 320, 54
     gap = 12
     labels = (
         ("classique", "JOUER", BLUE),
@@ -11895,16 +11909,26 @@ def draw_play_mode_menu(screen):
         ("concours", "CONCOURS LOCAL", (200, 120, 20)),
     )
     cx = WINDOW_WIDTH // 2 - bw // 2
-    y = 148
+    y = 140
     buttons = {}
     for key, label, color in labels:
-        rect = pygame.Rect(cx, y, bw, bh)
-        pygame.draw.rect(screen, color, rect)
+        locked = key == "fantome" and not ghost_unlocked
+        rect = pygame.Rect(cx, y, bw, bh + (16 if locked else 0))
+        fill = color
+        if locked and not ghost_affordable:
+            fill = (72, 34, 42)
+        pygame.draw.rect(screen, fill, rect)
         pygame.draw.rect(screen, WHITE, rect, 3)
         text = font_btn.render(label, True, WHITE)
-        screen.blit(text, text.get_rect(center=rect.center))
+        if locked:
+            screen.blit(text, text.get_rect(center=(rect.centerx, rect.centery - 10)))
+            price_color = (255, 220, 120) if ghost_affordable else (190, 160, 160)
+            price = font_price.render("1000 pacoins · 10 couronnes", True, price_color)
+            screen.blit(price, price.get_rect(center=(rect.centerx, rect.centery + 12)))
+        else:
+            screen.blit(text, text.get_rect(center=rect.center))
         buttons[key] = rect
-        y += bh + gap
+        y += rect.height + gap
 
     return {"retour": retour_button, **buttons}
 
@@ -19535,8 +19559,45 @@ def main():
                             pending_play_mode = "classic"
                             prepare_pregame_inventory()
                         elif ui.get("fantome") and ui["fantome"].collidepoint(mouse_pos):
-                            pending_play_mode = "ghost"
-                            prepare_pregame_inventory()
+                            ghost_open = is_ghost_mode_unlocked(accounts, current_account_index)
+                            if not ghost_open:
+                                can_pay = (
+                                    current_account_index is not None
+                                    and jeton_poche >= GHOST_MODE_UNLOCK_PACOINS
+                                    and crown_poche >= GHOST_MODE_UNLOCK_CROWNS
+                                )
+                                if can_pay:
+                                    jeton_poche -= GHOST_MODE_UNLOCK_PACOINS
+                                    crown_poche -= GHOST_MODE_UNLOCK_CROWNS
+                                    accounts[current_account_index]["ghost_mode_unlocked"] = True
+                                    auto_save_account_data(
+                                        current_account_index, pouvoir_items, gadget_items, objet_items,
+                                        capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                        bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                        gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
+                                        used_stars_plus, pass_plus_purchased, last_daily_reward_date,
+                                        login_streak, last_login_date, streak_claimed_milestones, game_character,
+                                        owned_skins, owned_accessories, equipped_accessories,
+                                    )
+                                    reward_animations.append({
+                                        "text": "Mode fantôme débloqué",
+                                        "x": WINDOW_WIDTH // 2,
+                                        "y": WINDOW_HEIGHT // 2,
+                                        "color": (255, 210, 60),
+                                        "timer": 0,
+                                    })
+                                    ghost_open = True
+                                else:
+                                    reward_animations.append({
+                                        "text": "Il faut 1000 pacoins et 10 couronnes",
+                                        "x": WINDOW_WIDTH // 2,
+                                        "y": WINDOW_HEIGHT // 2,
+                                        "color": (220, 60, 60),
+                                        "timer": 0,
+                                    })
+                            if ghost_open:
+                                pending_play_mode = "ghost"
+                                prepare_pregame_inventory()
                         elif ui.get("classe") and ui["classe"].collidepoint(mouse_pos):
                             pending_play_mode = "ranked"
                             ranked_result_info = None
@@ -21588,6 +21649,9 @@ def main():
                                 ranked_show_ranks = False
                                 start_ranked_arena()
                             elif pending_play_mode == "ghost":
+                                if not is_ghost_mode_unlocked(accounts, current_account_index):
+                                    current_state = PLAY_MODE_MENU
+                                    continue
                                 _trophy_n = 0
                                 if current_account_index is not None and 0 <= current_account_index < len(accounts):
                                     _trophy_n = len(accounts[current_account_index].get("trophies") or [])
@@ -24870,7 +24934,15 @@ def main():
             if not ranked_ui_warmed:
                 warmup_ranked_ui()
                 ranked_ui_warmed = True
-            play_mode_ui_cache = draw_play_mode_menu(screen)
+            play_mode_ui_cache = draw_play_mode_menu(
+                screen,
+                ghost_unlocked=is_ghost_mode_unlocked(accounts, current_account_index),
+                ghost_affordable=(
+                    current_account_index is not None
+                    and jeton_poche >= GHOST_MODE_UNLOCK_PACOINS
+                    and crown_poche >= GHOST_MODE_UNLOCK_CROWNS
+                ),
+            )
             draw_reward_animation(screen, reward_animations)
         elif current_state == LOCAL_CONCOURS_SEARCH:
             local_concours_searcher.tick()
