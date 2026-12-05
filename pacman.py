@@ -6432,12 +6432,12 @@ def draw_account_tuto_button(screen):
     return rect
 
 
-def draw_choice_button_guide(screen, button, title, caption):
+def draw_choice_button_guide(screen, button, title, caption, fill=BLUE):
     """Grise l'écran et laisse un bouton de personnalisation éclairé."""
     if button is None:
         return
     _draw_guide_shade(screen)
-    pygame.draw.rect(screen, BLUE, button)
+    pygame.draw.rect(screen, fill, button)
     pygame.draw.rect(screen, WHITE, button, 3)
     label = pygame.font.Font(None, 48).render(title, True, WHITE)
     screen.blit(label, label.get_rect(center=button.center))
@@ -19213,6 +19213,15 @@ def main():
                         elif account_tuto_on and creating_new_account and not player_name:
                             if not nom_button_rect.collidepoint(mouse_pos):
                                 continue
+                        elif (
+                            account_tuto_on
+                            and creating_new_account
+                            and player_name
+                            and selected_avatar
+                            and selected_font
+                        ):
+                            if not (creer_compte_button and creer_compte_button.collidepoint(mouse_pos)):
+                                continue
                         if retour_button.collidepoint(mouse_pos):
                             if editing_profile:
                                 editing_profile = False
@@ -24612,6 +24621,20 @@ def main():
                 draw_choice_button_guide(screen, customization_avatar_button, "Avatar", "Puis un avatar")
             elif account_tuto_on and creating_new_account and not player_name:
                 draw_choice_button_guide(screen, customization_nom_button, "Nom", "Pour finir, choisir un nom")
+            elif (
+                account_tuto_on
+                and creating_new_account
+                and player_name
+                and selected_avatar
+                and selected_font
+            ):
+                draw_choice_button_guide(
+                    screen,
+                    customization_creer_compte_button,
+                    "Créer le compte",
+                    "Finis la création de votre compte",
+                    (0, 200, 0),
+                )
         elif current_state == NAME_MENU:
             name_retour_button, name_input_rect = draw_name_menu(screen, player_name, name_input_active)
             if account_tuto_on and creating_new_account:
