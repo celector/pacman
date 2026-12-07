@@ -6,6 +6,8 @@ import json
 import os
 import re
 import hashlib
+import socket
+import threading
 import urllib.request
 from collections import deque
 from datetime import date, datetime, timedelta
@@ -2016,12 +2018,20 @@ def _season_for_month(month):
 
 
 def _http_json(url, timeout=2.2):
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "OrbeRushLocalGame/1.0 (live-events; educational)"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+    """Lit un JSON en ligne. None si le réseau ou le certificat bloque."""
+    previous = socket.getdefaulttimeout()
+    try:
+        socket.setdefaulttimeout(timeout)
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "OrbeRushLocalGame/1.0 (live-events; educational)"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return None
+    finally:
+        socket.setdefaulttimeout(previous)
 
 
 def _collect_featured_text(payload):
@@ -2101,6 +2111,8 @@ def _fetch_weather_heat_or_cold(today):
         "&forecast_days=3&timezone=Europe%2FParis"
     )
     payload = _http_json(url)
+    if not isinstance(payload, (list, dict)):
+        return []
     rows = payload if isinstance(payload, list) else [payload]
     hot = 0
     cold = 0
@@ -2236,22 +2248,39 @@ def discover_and_merge_live_events(force=False):
     else:
         today = date.today()
     changed = _merge_event_list(events, LIVE_KNOWN_WORLD_EVENTS, today, skip_live_category=False)
-    should_fetch = force or _discovery_is_stale(data)
-    if should_fetch and not ref:
-        found = _fetch_world_events(today)
-        if _merge_event_list(events, found, today, skip_live_category=True):
-            changed = True
-        data["last_discovery"] = now.isoformat(timespec="seconds")
-        changed = True
     if changed:
         data["events"] = events
         save_live_events_file(data)
+    should_fetch = force or _discovery_is_stale(data)
+    if should_fetch and not ref and not _live_discovery_try.get("fetching"):
+        _live_discovery_try["fetching"] = True
+        today_fetch = today
+        now_fetch = now
+
+        def fetch_online():
+            try:
+                found = _fetch_world_events(today_fetch)
+                fresh = load_live_events_file()
+                fresh_events = list(fresh.get("events") or [])
+                _merge_event_list(fresh_events, found, today_fetch, skip_live_category=True)
+                fresh["events"] = fresh_events
+                fresh["last_discovery"] = now_fetch.isoformat(timespec="seconds")
+                save_live_events_file(fresh)
+            except Exception:
+                pass
+            finally:
+                _live_discovery_try["fetching"] = False
+
+        threading.Thread(target=fetch_online, daemon=True).start()
 
 
 def refresh_live_event_catalog(force=False):
     """Publie automatiquement les objets des events live en cours."""
     global _LIVE_SKINS, _LIVE_ACCESSORIES, SHAPE_SKIN_BY_ID, ACCESSORY_BY_ID, SHAPE_SKIN_IDS
-    discover_and_merge_live_events()
+    try:
+        discover_and_merge_live_events()
+    except Exception:
+        pass
     today = get_shop_reference_date()
     key = today.isoformat()
     if not force and _live_events_cache.get("built_for") == key and _LIVE_SKINS:
