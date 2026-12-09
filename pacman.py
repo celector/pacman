@@ -10359,11 +10359,6 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
         name_x = circle_x - name_text.get_width() // 2  # Centrer le texte sous le cercle
         name_y = circle_y + circle_radius + 10
         screen.blit(name_text, (name_x, name_y))
-        
-        trophy_text = get_game_font(28).render(f"Trophées: {trophy_count}/{TOTAL_TROPHY_COUNT}", True, WHITE)
-        trophy_x = circle_x - trophy_text.get_width() // 2
-        trophy_y = name_y + name_text.get_height() + 8
-        screen.blit(trophy_text, (trophy_x, trophy_y))
     
     # Boutons
     font_button = pygame.font.Font(None, 48)
