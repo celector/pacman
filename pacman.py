@@ -11972,7 +11972,6 @@ def draw_play_mode_menu(screen, unlocked_modes=None, affordable_modes=None):
     screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 90)))
 
     font_btn = pygame.font.Font(None, 36)
-    font_price = pygame.font.Font(None, 20)
     bw, bh = 320, 54
     gap = 12
     labels = (
@@ -11988,22 +11987,13 @@ def draw_play_mode_menu(screen, unlocked_modes=None, affordable_modes=None):
     for key, label, color in labels:
         info = MODE_UNLOCKS.get(key)
         locked = info is not None and key not in unlocked_modes
-        rect = pygame.Rect(cx, y, bw, bh + (16 if locked else 0))
-        fill = color
-        if locked and key not in affordable_modes:
-            fill = tuple(max(28, c // 3) for c in color)
-        pygame.draw.rect(screen, fill, rect)
+        if locked:
+            continue
+        rect = pygame.Rect(cx, y, bw, bh)
+        pygame.draw.rect(screen, color, rect)
         pygame.draw.rect(screen, WHITE, rect, 3)
         text = font_btn.render(label, True, WHITE)
-        if locked:
-            screen.blit(text, text.get_rect(center=(rect.centerx, rect.centery - 10)))
-            price_color = (255, 220, 120) if key in affordable_modes else (190, 160, 160)
-            price = font_price.render(
-                f"{info['pacoins']} pacoins · {info['crowns']} couronnes", True, price_color
-            )
-            screen.blit(price, price.get_rect(center=(rect.centerx, rect.centery + 12)))
-        else:
-            screen.blit(text, text.get_rect(center=rect.center))
+        screen.blit(text, text.get_rect(center=rect.center))
         buttons[key] = rect
         y += rect.height + gap
 
