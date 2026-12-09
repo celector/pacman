@@ -3379,6 +3379,42 @@ def cleanup_account_social_data_after_delete(deleted_index):
         except OSError:
             pass
 
+    # Annonces et paiements : le vendeur suit le nouvel index du compte
+    listings = load_marketplace()
+    kept_listings = []
+    listings_changed = False
+    for listing in listings:
+        if not isinstance(listing, dict):
+            continue
+        seller = _shift_account_ref(listing.get("seller_index"), deleted_index)
+        if seller is None:
+            listings_changed = True
+            continue
+        if seller != str(listing.get("seller_index")):
+            listing = dict(listing)
+            listing["seller_index"] = int(seller)
+            listings_changed = True
+        kept_listings.append(listing)
+    if listings_changed:
+        save_marketplace(kept_listings)
+    payments = load_market_payments()
+    kept_payments = []
+    payments_changed = False
+    for pay in payments:
+        if not isinstance(pay, dict):
+            continue
+        seller = _shift_account_ref(pay.get("seller_index"), deleted_index)
+        if seller is None:
+            payments_changed = True
+            continue
+        if seller != str(pay.get("seller_index")):
+            pay = dict(pay)
+            pay["seller_index"] = int(seller)
+            payments_changed = True
+        kept_payments.append(pay)
+    if payments_changed:
+        save_market_payments(kept_payments)
+
 
 def apply_cosmetic_unlock_reconciliation(accounts):
     """Recalcule déblocages et rééquipe si besoin. True si comptes modifiés."""
@@ -4835,6 +4871,8 @@ class Pacman:
     def __init__(self, x, y):
         self.x = x
         self.y = y
+        self.start_x = x
+        self.start_y = y
         self.direction = (0, 0)
         self.next_direction = (0, 0)
         self.mouth_open = True
@@ -6377,9 +6415,14 @@ def activate_vision_x(ghosts):
     return ghosts
 
 
-def respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus=0):
+def respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus=0, spawn=None):
     """Réinitialise les positions de Pacman et des fantômes après perte de vie"""
-    pacman = Pacman(10, 15)
+    if spawn is not None:
+        sx, sy = spawn
+    else:
+        sx = getattr(pacman, "start_x", 10)
+        sy = getattr(pacman, "start_y", 15)
+    pacman = Pacman(sx, sy)
     for ghost in ghosts:
         ghost.x = ghost.start_x
         ghost.y = ghost.start_y
@@ -6512,6 +6555,17 @@ def draw_delete_confirmation(screen, step=1, account_name=""):
     return oui_button, non_button
 
 
+def is_playable_account(account):
+    """Compte humain prêt à être affiché. Les bots restent hors du menu."""
+    return bool(
+        isinstance(account, dict)
+        and not account.get("is_bot")
+        and account.get("player_name")
+        and account.get("selected_avatar")
+        and account.get("selected_font")
+    )
+
+
 def account_display_order(accounts):
     """Ordre d'affichage : dernier compte utilisé en premier (indices réels conservés)."""
     if not accounts:
@@ -6615,7 +6669,7 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
 
     display = [
         (i, account) for i, account in account_display_order(accounts)
-        if account.get('player_name') and account.get('selected_avatar') and account.get('selected_font')
+        if is_playable_account(account)
     ]
 
     margin = _start_menu_metrics(len(display))
@@ -6679,7 +6733,7 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
 def needs_first_account_guide(accounts):
     """Vrai tant qu'aucun compte n'est prêt : on ne peut créer que le premier."""
     for account in accounts or []:
-        if account.get("player_name") and account.get("selected_avatar") and account.get("selected_font"):
+        if is_playable_account(account):
             return False
     return True
 
@@ -9460,12 +9514,14 @@ def draw_creative_editor(
             pygame.draw.circle(s, YELLOW, (r.centerx, r.centery), 6)
 
         def _icon_spawn(s, r):
-            pygame.draw.circle(s, YELLOW, (r.centerx, r.centery), 8)
-            pygame.draw.polygon(s, BLACK, [
-                (r.centerx, r.centery),
-                (r.centerx + 8, r.centery - 4),
-                (r.centerx + 8, r.centery + 4),
-            ])
+            cx, cy, rad = r.centerx, r.centery, 8
+            pts = [(cx, cy)]
+            mouth = 0.48
+            steps = 20
+            for i in range(steps + 1):
+                ang = mouth + (2 * math.pi - 2 * mouth) * (i / steps)
+                pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
+            pygame.draw.polygon(s, YELLOW, pts)
 
         def _make_ghost_icon(color):
             def _icon(s, r):
@@ -17449,6 +17505,383 @@ def auto_save_account_data(account_index, pouvoir_items, gadget_items, objet_ite
             used_stars_plus = []
         save_game_data_for_account(account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts_list, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
 
+COMMUNITY_BOT_ROSTER = (
+    {"id": "nova", "name": "Nova"},
+    {"id": "kiro", "name": "Kiro"},
+    {"id": "mira", "name": "Mira"},
+    {"id": "nox", "name": "Nox"},
+    {"id": "sable", "name": "Sable"},
+    {"id": "bolt", "name": "Bolt"},
+    {"id": "luma", "name": "Luma"},
+    {"id": "orbe", "name": "Orbe"},
+)
+COMMUNITY_BOT_MAP_WORDS = (
+    "Neon", "Boucle", "Echo", "Nid", "Ruche", "Orbite",
+    "Delta", "Cascade", "Spire", "Mini", "Vortex", "Arcade",
+)
+COMMUNITY_BOT_MAP_CAP = 5
+COMMUNITY_BOT_LISTING_CAP = 2
+COMMUNITY_BOT_TICK_MS = 28000
+_community_bot_next_ms = 0
+_COMMUNITY_BOT_BUSY = {"game", "ranked_arena", "local_concours_game", "ghost_mode", "local_concours_search"}
+
+
+def _community_bot_indexes(accounts):
+    return [i for i, account in enumerate(accounts or []) if isinstance(account, dict) and account.get("is_bot")]
+
+
+def _bot_game_data(account):
+    game_data = account.get("game_data")
+    if not isinstance(game_data, dict):
+        game_data = {}
+        account["game_data"] = game_data
+    return game_data
+
+
+def _bot_build_maze(rng):
+    """Labyrinthe jouable : murs, pastilles, une orbe, un spawn et des fantômes."""
+    maze = [[CREATIVE_TILE_WALL for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+    stack = [(1, 1)]
+    maze[1][1] = CREATIVE_TILE_PATH
+    while stack:
+        x, y = stack[-1]
+        options = []
+        for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+            nx, ny = x + dx, y + dy
+            if 1 <= nx < GRID_WIDTH - 1 and 1 <= ny < GRID_HEIGHT - 1 and maze[ny][nx] == CREATIVE_TILE_WALL:
+                options.append((nx, ny, dx, dy))
+        if not options:
+            stack.pop()
+            continue
+        nx, ny, dx, dy = rng.choice(options)
+        maze[y + dy // 2][x + dx // 2] = CREATIVE_TILE_PATH
+        maze[ny][nx] = CREATIVE_TILE_PATH
+        stack.append((nx, ny))
+    paths = [(x, y) for y in range(GRID_HEIGHT) for x in range(GRID_WIDTH) if maze[y][x] == CREATIVE_TILE_PATH]
+    rng.shuffle(paths)
+    for i, (x, y) in enumerate(paths):
+        if i == 0:
+            maze[y][x] = CREATIVE_TILE_PACGOMME
+        elif i < max(10, len(paths) // 3):
+            maze[y][x] = CREATIVE_TILE_DOT
+    ghost_colors = (list(BLUE), list(RED), list(GHOST_ORANGE), list(GHOST_PINK))
+    ghosts = []
+    for cell in paths[1:3]:
+        ghosts.append({
+            "x": cell[0],
+            "y": cell[1],
+            "color": ghost_colors[len(ghosts) % len(ghost_colors)],
+            "mode": rng.choice(("patrol", "chase", "wander")),
+        })
+    spawn = paths[-1] if len(paths) > 1 else (1, 1)
+    return maze, ghosts, [spawn[0], spawn[1]]
+
+
+def _bot_fresh_map_name(used_names, rng):
+    for _ in range(24):
+        name = sanitize_creative_level_name(
+            f"{rng.choice(COMMUNITY_BOT_MAP_WORDS)} {rng.randint(1, 9)}"
+        )
+        if name and name not in used_names:
+            return name
+    return None
+
+
+def _bot_publish_map(accounts, index):
+    author_key = _creative_account_key(index)
+    published = [
+        entry for entry in list_published_creative_maps()
+        if entry.get("author_account") == author_key
+    ]
+    if len(published) >= COMMUNITY_BOT_MAP_CAP:
+        return False
+    name = _bot_fresh_map_name({entry["name"] for entry in published}, random.Random())
+    if not name:
+        return False
+    maze, ghosts, spawn = _bot_build_maze(random.Random())
+    if not save_named_creative_level(name, maze, ghosts, index, spawn=spawn):
+        return False
+    ok, _message = publish_creative_map_to_catalog(
+        name, index, accounts[index].get("player_name"),
+    )
+    return ok
+
+
+def _bot_restock(account):
+    game_data = _bot_game_data(account)
+    skins = list(game_data.get("owned_skins") or [])
+    accessories = list(game_data.get("owned_accessories") or [])
+    skin_pool = [skin["id"] for skin in SHAPE_SKINS if skin["id"] not in skins]
+    accessory_pool = [item["id"] for item in ACCESSORIES_PERMANENT if item["id"] not in accessories]
+    if skin_pool:
+        skins.append(random.choice(skin_pool))
+    if accessory_pool:
+        accessories.append(random.choice(accessory_pool))
+    game_data["owned_skins"] = skins
+    game_data["owned_accessories"] = accessories
+
+
+def _bot_list_item(accounts, index):
+    listings = load_marketplace()
+    mine = [listing for listing in listings if listing.get("seller_index") == index]
+    if len(mine) >= COMMUNITY_BOT_LISTING_CAP:
+        return False
+    account = accounts[index]
+    game_data = _bot_game_data(account)
+    listed = {listing.get("item_type") for listing in mine}
+    skins = list(game_data.get("owned_skins") or [])
+    accessories = list(game_data.get("owned_accessories") or [])
+    choices = [("skin", skin_id) for skin_id in skins if skin_id not in listed]
+    choices += [("accessory", acc_id) for acc_id in accessories if acc_id not in listed]
+    if not choices:
+        _bot_restock(account)
+        save_accounts_data(accounts)
+        return False
+    kind, item_id = random.choice(choices)
+    if kind == "skin":
+        shop_price = SHAPE_SKIN_BY_ID.get(item_id, {}).get("price", (400, 2, 1))
+        item_name = market_skin_display_name(item_id).replace(" [Skin]", "")
+        skins.remove(item_id)
+        game_data["owned_skins"] = skins
+        category = "skin"
+    else:
+        accessory = ACCESSORY_BY_ID.get(item_id) or {}
+        shop_price = accessory.get("price", (200, 1, 1))
+        item_name = accessory.get("name", item_id)
+        accessories.remove(item_id)
+        game_data["owned_accessories"] = accessories
+        category = "accessory"
+    pacoins = max(40, int(shop_price[0] * random.uniform(0.45, 0.8)))
+    crowns = max(0, int(shop_price[1] * random.uniform(0.4, 0.85)))
+    gems = max(0, int(shop_price[2] * random.uniform(0.4, 0.85)))
+    listings.append({
+        "id": f"bot_{account.get('bot_id')}_{random.randint(1000, 9999)}",
+        "seller_index": index,
+        "seller_name": account.get("player_name") or "Bot",
+        "item_type": item_id,
+        "item_name": item_name,
+        "item_data": {"type": item_id, "name": item_name},
+        "item_category": category,
+        "source_slot": f"{kind}:{item_id}",
+        "price_pacoins": pacoins,
+        "price_crowns": crowns,
+        "price_gems": gems,
+    })
+    if not save_marketplace(listings):
+        return False
+    save_accounts_data(accounts)
+    return True
+
+
+def _bot_buy_listing(accounts, index):
+    listings = load_marketplace()
+    game_data = _bot_game_data(accounts[index])
+    pacoins = int(game_data.get("jeton_poche") or 0)
+    crowns = int(game_data.get("crown_poche") or 0)
+    gems = int(game_data.get("gemme_poche") or 0)
+    owned_skins = set(game_data.get("owned_skins") or [])
+    owned_accessories = set(game_data.get("owned_accessories") or [])
+    options = []
+    for listing in listings:
+        if listing.get("seller_index") == index:
+            continue
+        category = listing.get("item_category")
+        item_id = listing.get("item_type")
+        if category == "skin" and item_id in owned_skins:
+            continue
+        if category == "accessory" and item_id in owned_accessories:
+            continue
+        if category not in ("skin", "accessory"):
+            continue
+        price_p = int(listing.get("price_pacoins") or 0)
+        price_c = int(listing.get("price_crowns") or 0)
+        price_g = int(listing.get("price_gems") or 0)
+        if pacoins >= price_p and crowns >= price_c and gems >= price_g:
+            options.append(listing)
+    if not options:
+        return False
+    listing = random.choice(options)
+    price_p = int(listing.get("price_pacoins") or 0)
+    price_c = int(listing.get("price_crowns") or 0)
+    price_g = int(listing.get("price_gems") or 0)
+    remaining = [item for item in listings if item.get("id") != listing.get("id")]
+    if not save_marketplace(remaining):
+        return False
+    game_data["jeton_poche"] = pacoins - price_p
+    game_data["crown_poche"] = crowns - price_c
+    game_data["gemme_poche"] = gems - price_g
+    if listing.get("item_category") == "skin":
+        skins = list(game_data.get("owned_skins") or [])
+        skins.append(listing.get("item_type"))
+        game_data["owned_skins"] = skins
+    else:
+        accessories = list(game_data.get("owned_accessories") or [])
+        accessories.append(listing.get("item_type"))
+        game_data["owned_accessories"] = accessories
+    seller_index = listing.get("seller_index")
+    if isinstance(seller_index, int) and 0 <= seller_index < len(accounts) and accounts[seller_index].get("is_bot"):
+        seller_data = _bot_game_data(accounts[seller_index])
+        seller_data["jeton_poche"] = int(seller_data.get("jeton_poche") or 0) + price_p
+        seller_data["crown_poche"] = int(seller_data.get("crown_poche") or 0) + price_c
+        seller_data["gemme_poche"] = int(seller_data.get("gemme_poche") or 0) + price_g
+    else:
+        enqueue_market_payment(
+            seller_index, listing.get("seller_name"), price_p, price_c, price_g, listing.get("id"),
+        )
+    save_accounts_data(accounts)
+    return True
+
+
+def _bot_follow(accounts, index):
+    me = _creative_account_key(index)
+    authors = []
+    seen = set()
+    for entry in list_published_creative_maps():
+        author = str(entry.get("author_account") or "")
+        if author and author != me and author not in seen:
+            seen.add(author)
+            authors.append(author)
+    if not authors:
+        return False
+    follows = set(get_community_follows(index))
+    choices = [author for author in authors if author not in follows]
+    if not choices:
+        return False
+    ok, following, _message = toggle_follow_creator(index, random.choice(choices))
+    return ok and following
+
+
+def _bot_like_map(accounts, index):
+    me = _creative_account_key(index)
+    maps = [entry for entry in list_published_creative_maps() if entry.get("author_account") != me]
+    if not maps:
+        return False
+    entry = random.choice(maps)
+    if not has_downloaded_published_map(entry["id"], index):
+        download_published_creative_map(entry["id"], index)
+    if me in (entry.get("likes") or []):
+        return False
+    ok, liked, _count, _message = toggle_like_published_map(entry["id"], index)
+    return ok and liked
+
+
+def _collect_bot_payments(accounts):
+    """Verse aux bots l'argent de leurs ventes, sans toucher aux paiements des joueurs."""
+    payments = load_market_payments()
+    if not payments:
+        return
+    bot_indexes = set(_community_bot_indexes(accounts))
+    remaining = []
+    changed = False
+    for pay in payments:
+        seller_index = pay.get("seller_index")
+        if isinstance(seller_index, int) and seller_index in bot_indexes:
+            game_data = _bot_game_data(accounts[seller_index])
+            game_data["jeton_poche"] = int(game_data.get("jeton_poche") or 0) + int(pay.get("pacoins") or 0)
+            game_data["crown_poche"] = int(game_data.get("crown_poche") or 0) + int(pay.get("crowns") or 0)
+            game_data["gemme_poche"] = int(game_data.get("gemme_poche") or 0) + int(pay.get("gems") or 0)
+            changed = True
+        else:
+            remaining.append(pay)
+    if changed:
+        save_market_payments(remaining)
+        save_accounts_data(accounts)
+
+
+def _seed_community_bot_world(accounts):
+    indexes = _community_bot_indexes(accounts)
+    for index in indexes:
+        author_key = _creative_account_key(index)
+        published = sum(
+            1 for entry in list_published_creative_maps()
+            if entry.get("author_account") == author_key
+        )
+        while published < 2:
+            if not _bot_publish_map(accounts, index):
+                break
+            published += 1
+        listings = load_marketplace()
+        if sum(1 for listing in listings if listing.get("seller_index") == index) < 1:
+            _bot_list_item(accounts, index)
+    for index in indexes:
+        follows = get_community_follows(index)
+        while len(follows) < 2:
+            if not _bot_follow(accounts, index):
+                break
+            follows = get_community_follows(index)
+    _collect_bot_payments(accounts)
+
+
+def ensure_community_bots(accounts):
+    """Crée les bots manquants, puis remplit maps, ventes et abonnements."""
+    if not isinstance(accounts, list):
+        return False
+    present = {account.get("bot_id") for account in accounts if isinstance(account, dict)}
+    fonts = list_free_font_files()
+    avatars = list_free_avatar_files()
+    changed = False
+    for offset, spec in enumerate(COMMUNITY_BOT_ROSTER):
+        if spec["id"] in present:
+            continue
+        rng = random.Random(spec["id"])
+        skin_ids = [skin["id"] for skin in SHAPE_SKINS]
+        accessory_ids = [item["id"] for item in ACCESSORIES_PERMANENT]
+        rng.shuffle(skin_ids)
+        rng.shuffle(accessory_ids)
+        account = {
+            "is_bot": True,
+            "bot_id": spec["id"],
+            "player_name": spec["name"],
+            "selected_avatar": avatars[offset % len(avatars)] if avatars else None,
+            "selected_font": fonts[offset % len(fonts)] if fonts else None,
+            "trophies": [],
+            "owned_fonts": [],
+            "owned_avatars": [],
+            "last_used": 0,
+            "game_data": {
+                "jeton_poche": 80000,
+                "crown_poche": 400,
+                "gemme_poche": 200,
+                "owned_skins": skin_ids[:4],
+                "owned_accessories": accessory_ids[:3],
+                "equipped_accessories": {},
+                "inventaire_items": {},
+                "pouvoir_items": [],
+                "gadget_items": [],
+                "objet_items": [],
+                "capacite_items": [],
+            },
+        }
+        ensure_account_structure(account)
+        accounts.append(account)
+        changed = True
+    if changed:
+        save_accounts_data(accounts)
+    _seed_community_bot_world(accounts)
+    return changed
+
+
+def tick_community_bots(accounts, current_state):
+    """Une action de temps en temps : map, vente, achat, abonnement ou like."""
+    global _community_bot_next_ms
+    if not accounts or current_state in _COMMUNITY_BOT_BUSY:
+        return
+    now = pygame.time.get_ticks()
+    if now < _community_bot_next_ms:
+        return
+    _community_bot_next_ms = now + COMMUNITY_BOT_TICK_MS
+    indexes = _community_bot_indexes(accounts)
+    if not indexes:
+        return
+    _collect_bot_payments(accounts)
+    index = random.choice(indexes)
+    action = random.choice((_bot_publish_map, _bot_list_item, _bot_buy_listing, _bot_follow, _bot_like_map))
+    try:
+        action(accounts, index)
+    except (OSError, TypeError, ValueError, KeyError):
+        return
+
+
 def main():
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
     pygame.display.set_caption("OrbeRush")
@@ -17852,6 +18285,7 @@ def main():
     
     # Variables pour les comptes multiples
     accounts = load_accounts_data()  # Charger les comptes sauvegardés
+    ensure_community_bots(accounts)
     refresh_live_event_catalog(force=True)  # Publier auto les events réels en cours (2–15 j)
     for _acc in accounts:
         if _acc.get('player_name') and _acc.get('selected_avatar') and _acc.get('selected_font'):
@@ -22881,12 +23315,14 @@ def main():
                                     game_over = True
                             else:
                                 respawn_timer = 0
-                                pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts)
+                                _spawn = find_creative_spawn(maze, creative_ghosts, creative_spawn) if is_creative_mode else None
+                                pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts, spawn=_spawn)
                                 vulnerable_timer = 0
                         elif respawn_timer > 0:
                             # Continuer le jeu après perte de vie (réapparition immédiate)
                             respawn_timer = 0
-                            pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts)
+                            _spawn = find_creative_spawn(maze, creative_ghosts, creative_spawn) if is_creative_mode else None
+                            pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts, spawn=_spawn)
                             vulnerable_timer = 0
                     elif current_state == INVENTAIRE:
                         if inventaire_slots is not None:
@@ -23404,8 +23840,15 @@ def main():
                                 save_accounts_data(accounts)
                     else:
                         respawn_timer = 40  # Pause après l'animation avant de rejouer
-                        pacman.x = 10
-                        pacman.y = 15
+                        if is_creative_mode:
+                            sx, sy = find_creative_spawn(maze, creative_ghosts, creative_spawn)
+                        else:
+                            sx = getattr(pacman, "start_x", 10)
+                            sy = getattr(pacman, "start_y", 15)
+                        pacman.x = sx
+                        pacman.y = sy
+                        pacman.start_x = sx
+                        pacman.start_y = sy
                         pacman.direction = (0, 0)
                         pacman.next_direction = (0, 0)
 
@@ -23416,7 +23859,8 @@ def main():
                     # Réinitialiser les positions (même code que quand on appuie sur R)
                     # Calculer le bonus d'invincibilité selon le niveau de la capacité équipée
                     invincibilite_bonus = calculate_invincibilite_bonus(capacite_items, inventaire_items)
-                    pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus)
+                    _spawn = find_creative_spawn(maze, creative_ghosts, creative_spawn) if is_creative_mode else None
+                    pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus, spawn=_spawn)
                     vulnerable_timer = 0
                     ice_tiles = {}  # Réinitialiser les cases de glace
                     fire_tiles = {}  # Réinitialiser les cases de feu
@@ -25146,7 +25590,7 @@ def main():
             clear_reward_animations(reward_animations, achievement_toasts)
             ready_accounts = sum(
                 1 for account in accounts
-                if account.get("player_name") and account.get("selected_avatar") and account.get("selected_font")
+                if is_playable_account(account)
             )
             menu_metrics = _start_menu_metrics(ready_accounts)
             if account_tuto_on and account_tuto_focus is not None:
@@ -26045,6 +26489,7 @@ def main():
         )
         draw_achievement_toasts(screen, achievement_toasts)
         pygame.display.flip()
+        tick_community_bots(accounts, current_state)
         # Augmenter la vitesse avec les niveaux (plus lentement pour plus de facilité)
         if current_state == GAME or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
             current_fps = BASE_FPS + (level - 1)  # +1 FPS par niveau au lieu de +2
