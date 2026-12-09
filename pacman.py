@@ -3022,18 +3022,55 @@ def load_character_surface(character_id, size):
     _character_surface_cache[cache_key] = surface
     return surface
 
+_font_normalize_cache = {}
+_creator_unlock_stats_cache = {}
+
+
+def _file_stat_sig(path):
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _get_creator_unlock_stats(account_index=None):
+    """Retourne (subs, max_likes, total_likes) avec cache basé sur la date des JSON."""
+    sig = (
+        account_index,
+        _file_stat_sig(CREATIVE_LEVEL_FILE),
+        _file_stat_sig(CREATIVE_PUBLISHED_FILE),
+    )
+    cached = _creator_unlock_stats_cache.get(account_index)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    subs = count_creator_subscribers(account_index)
+    max_likes, total_likes = get_creator_published_like_stats(account_index)
+    result = (subs, max_likes, total_likes)
+    _creator_unlock_stats_cache[account_index] = (sig, result)
+    return result
+
+
 def normalize_font_selection(font_key):
     """Normalise le nom de font en tenant compte des anciennes valeurs."""
     if not font_key:
         return None
+    cached = _font_normalize_cache.get(font_key)
+    if cached is not None:
+        return cached
     if font_key in LEGACY_FONT_MAPPINGS:
         for candidate in LEGACY_FONT_MAPPINGS[font_key]:
             resolved = resolve_asset_path(candidate, preferred_dirs=(FONT_DIR, "."))
             if resolved:
+                _font_normalize_cache[font_key] = resolved
                 return resolved
-        return os.path.join(FONT_DIR, LEGACY_FONT_MAPPINGS[font_key][0])
+        fallback = os.path.join(FONT_DIR, LEGACY_FONT_MAPPINGS[font_key][0])
+        _font_normalize_cache[font_key] = fallback
+        return fallback
     resolved = resolve_asset_path(font_key, preferred_dirs=(FONT_DIR, "."))
-    return resolved or font_key
+    result = resolved or font_key
+    _font_normalize_cache[font_key] = result
+    return result
 
 
 def _font_file_basename(font_path):
@@ -3067,8 +3104,7 @@ def font_unlock_requirement_met(font_path, account_index=None):
     base = _font_file_basename(font_path)
     if base not in UNLOCKABLE_FONT_ORDER:
         return True
-    subs = count_creator_subscribers(account_index)
-    max_likes, total_likes = get_creator_published_like_stats(account_index)
+    subs, max_likes, total_likes = _get_creator_unlock_stats(account_index)
     if base == "font_08_espace_etoiles.png":
         return subs >= 20
     if base == "font_09_energie_power.png":
@@ -3172,8 +3208,7 @@ def avatar_unlock_requirement_met(avatar_path, account_index=None):
     base = _avatar_file_basename(avatar_path)
     if base not in UNLOCKABLE_AVATAR_ORDER:
         return True
-    subs = count_creator_subscribers(account_index)
-    max_likes, total_likes = get_creator_published_like_stats(account_index)
+    subs, max_likes, total_likes = _get_creator_unlock_stats(account_index)
     if base == "avatar_15_etoile.png":
         return subs >= 20
     if base == "avatar_26_etoile_or.png":
@@ -3350,62 +3385,79 @@ def apply_cosmetic_unlock_reconciliation(accounts):
     return reconcile_locked_equipped_cosmetics(accounts)
 
 
+_padlock_surface_cache = {}
+_tile_dim_cache = {}
+
+
+def _get_tile_dim_surface(width, height, alpha):
+    key = (width, height, alpha)
+    surf = _tile_dim_cache.get(key)
+    if surf is None:
+        surf = pygame.Surface((width, height), pygame.SRCALPHA)
+        surf.fill((0, 0, 0, alpha))
+        _tile_dim_cache[key] = surf
+    return surf
+
+
 def _draw_font_padlock(screen, rect):
-    """Cadenas doré brillant, lisible au centre d'un avatar verrouillé."""
+    """Cadenas doré brillant, lisible au centre d'un avatar verrouillé (mis en cache)."""
     size = max(36, min(rect.width, rect.height) * 3 // 4)
-    surf = pygame.Surface((size, size), pygame.SRCALPHA)
-    cx = size // 2
-    cy = size // 2 + 1
-    badge_r = size // 2 - 1
-    pygame.draw.circle(surf, (12, 8, 20, 150), (cx + 1, cy + 2), badge_r)
-    pygame.draw.circle(surf, (8, 6, 16, 210), (cx, cy), badge_r)
-    pygame.draw.circle(surf, (255, 214, 90, 235), (cx, cy), badge_r, max(2, size // 16))
+    surf = _padlock_surface_cache.get(size)
+    if surf is None:
+        surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        cx = size // 2
+        cy = size // 2 + 1
+        badge_r = size // 2 - 1
+        pygame.draw.circle(surf, (12, 8, 20, 150), (cx + 1, cy + 2), badge_r)
+        pygame.draw.circle(surf, (8, 6, 16, 210), (cx, cy), badge_r)
+        pygame.draw.circle(surf, (255, 214, 90, 235), (cx, cy), badge_r, max(2, size // 16))
 
-    body_w = int(size * 0.46)
-    body_h = int(size * 0.34)
-    body = pygame.Rect(cx - body_w // 2, cy - body_h // 10, body_w, body_h)
-    gold_top = (255, 242, 170)
-    gold_bot = (176, 104, 16)
-    body_surf = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
-    for y in range(body_h):
-        t = y / max(1, body_h - 1)
-        col = tuple(int(gold_top[i] + (gold_bot[i] - gold_top[i]) * t) for i in range(3))
-        pygame.draw.line(body_surf, col, (0, y), (body_w, y))
-    radius = max(5, body_w // 5)
-    mask = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
-    pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
-    body_surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    gloss_h = max(4, body_h // 2)
-    gloss = pygame.Surface((body_w - 6, gloss_h), pygame.SRCALPHA)
-    pygame.draw.ellipse(gloss, (255, 255, 255, 110), gloss.get_rect())
-    body_surf.blit(gloss, (3, 1))
-    surf.blit(body_surf, body.topleft)
-    pygame.draw.rect(surf, (110, 62, 8), body, max(1, size // 28), border_radius=radius)
+        body_w = int(size * 0.46)
+        body_h = int(size * 0.34)
+        body = pygame.Rect(cx - body_w // 2, cy - body_h // 10, body_w, body_h)
+        gold_top = (255, 242, 170)
+        gold_bot = (176, 104, 16)
+        body_surf = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
+        for y in range(body_h):
+            t = y / max(1, body_h - 1)
+            col = tuple(int(gold_top[i] + (gold_bot[i] - gold_top[i]) * t) for i in range(3))
+            pygame.draw.line(body_surf, col, (0, y), (body_w, y))
+        radius = max(5, body_w // 5)
+        mask = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
+        pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
+        body_surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        gloss_h = max(4, body_h // 2)
+        gloss = pygame.Surface((body_w - 6, gloss_h), pygame.SRCALPHA)
+        pygame.draw.ellipse(gloss, (255, 255, 255, 110), gloss.get_rect())
+        body_surf.blit(gloss, (3, 1))
+        surf.blit(body_surf, body.topleft)
+        pygame.draw.rect(surf, (110, 62, 8), body, max(1, size // 28), border_radius=radius)
 
-    sh_w = int(body_w * 0.62)
-    sh_h = int(body_h * 1.05)
-    shackle = pygame.Rect(cx - sh_w // 2, body.top - sh_h + max(3, size // 18), sh_w, sh_h)
-    thick = max(3, size // 10)
-    pygame.draw.arc(surf, (120, 72, 12), shackle.move(1, 1), 0.05, math.pi - 0.05, thick)
-    pygame.draw.arc(surf, (255, 228, 120), shackle, 0.05, math.pi - 0.05, thick)
-    inner = shackle.inflate(-thick + 1, -thick // 2)
-    if inner.width > 6 and inner.height > 6:
-        pygame.draw.arc(surf, (255, 248, 210), inner, 0.4, math.pi - 0.4, max(1, thick // 3))
+        sh_w = int(body_w * 0.62)
+        sh_h = int(body_h * 1.05)
+        shackle = pygame.Rect(cx - sh_w // 2, body.top - sh_h + max(3, size // 18), sh_w, sh_h)
+        thick = max(3, size // 10)
+        pygame.draw.arc(surf, (120, 72, 12), shackle.move(1, 1), 0.05, math.pi - 0.05, thick)
+        pygame.draw.arc(surf, (255, 228, 120), shackle, 0.05, math.pi - 0.05, thick)
+        inner = shackle.inflate(-thick + 1, -thick // 2)
+        if inner.width > 6 and inner.height > 6:
+            pygame.draw.arc(surf, (255, 248, 210), inner, 0.4, math.pi - 0.4, max(1, thick // 3))
 
-    hole_r = max(2, body_w // 8)
-    hole = (cx, body.centery)
-    pygame.draw.circle(surf, (42, 22, 6), hole, hole_r)
-    slot_w = max(2, hole_r // 2)
-    pygame.draw.polygon(
-        surf,
-        (42, 22, 6),
-        [
-            (cx - slot_w, hole[1] + 1),
-            (cx + slot_w, hole[1] + 1),
-            (cx + hole_r, hole[1] + hole_r * 2),
-            (cx - hole_r, hole[1] + hole_r * 2),
-        ],
-    )
+        hole_r = max(2, body_w // 8)
+        hole = (cx, body.centery)
+        pygame.draw.circle(surf, (42, 22, 6), hole, hole_r)
+        slot_w = max(2, hole_r // 2)
+        pygame.draw.polygon(
+            surf,
+            (42, 22, 6),
+            [
+                (cx - slot_w, hole[1] + 1),
+                (cx + slot_w, hole[1] + 1),
+                (cx + hole_r, hole[1] + hole_r * 2),
+                (cx - hole_r, hole[1] + hole_r * 2),
+            ],
+        )
+        _padlock_surface_cache[size] = surf
     screen.blit(surf, surf.get_rect(center=rect.center))
 
 
@@ -6525,7 +6577,7 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
         2,
     )
     font_size = 22 if rect.h < 32 else 28
-    text = pygame.font.Font(None, font_size).render(label, True, text_col)
+    text = get_game_font(font_size).render(label, True, text_col)
     text_x = rect.x + (28 if rect.w < 90 else 38)
     screen.blit(text, text.get_rect(midleft=(text_x, rect.centery)))
     return rect
@@ -10365,7 +10417,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     _draw_page_background(screen, "perso")
     
     # Titre
-    font_title = pygame.font.Font(None, 72)
+    font_title = get_game_font(72)
     title_text = font_title.render("FONT", True, YELLOW)
     title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 80))
     screen.blit(title_text, title_rect)
@@ -10378,6 +10430,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     owned_fonts = owned_fonts or []
     
     hovered_locked = None
+    mouse_pos = pygame.mouse.get_pos()
     for rect, font_file in font_option_rects:
         font_image = _get_font_grid_surface(font_file)
         if font_image is not None:
@@ -10387,11 +10440,9 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         font_identifier = normalize_font_selection(font_file)
         unlocked = is_font_unlocked(font_file, owned_fonts, account_index)
         if not unlocked:
-            dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-            dim.fill((0, 0, 0, 150))
-            screen.blit(dim, rect.topleft)
+            screen.blit(_get_tile_dim_surface(rect.width, rect.height, 150), rect.topleft)
             _draw_font_padlock(screen, rect)
-            if rect.collidepoint(pygame.mouse.get_pos()):
+            if rect.collidepoint(mouse_pos):
                 hovered_locked = (rect, font_file)
         is_selected = unlocked and active_selection is not None and font_identifier == active_selection
         border_color = YELLOW if is_selected else ((120, 120, 130) if not unlocked else WHITE)
@@ -10399,12 +10450,12 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         pygame.draw.rect(screen, border_color, rect, border_width)
     # Afficher un message si aucune image n'est trouvée
     if not font_option_rects:
-        font_info = pygame.font.Font(None, 36)
+        font_info = get_game_font(36)
         info_text = font_info.render("Images de police non trouvées", True, WHITE)
         info_rect = info_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2))
         screen.blit(info_text, info_rect)
         
-        font_info2 = pygame.font.Font(None, 24)
+        font_info2 = get_game_font(24)
         info_text2 = font_info2.render("Placez les images dans « avatar et font/font »", True, WHITE)
         info_rect2 = info_text2.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2 + 40))
         screen.blit(info_text2, info_rect2)
@@ -10418,7 +10469,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)  # Vert
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        font_valider = pygame.font.Font(None, 32)
+        font_valider = get_game_font(32)
         valider_text = font_valider.render("VALIDER", True, WHITE)
         valider_text_rect = valider_text.get_rect(center=valider_button.center)
         screen.blit(valider_text, valider_text_rect)
@@ -10507,7 +10558,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
     """Dessine le menu d'avatar : images libres puis déblocables (avec cadenas) en bas."""
     _draw_page_background(screen, "perso")
 
-    font_title = pygame.font.Font(None, 72)
+    font_title = get_game_font(72)
     title_text = font_title.render("AVATAR", True, YELLOW)
     title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 80))
     screen.blit(title_text, title_rect)
@@ -10527,9 +10578,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
                 screen.blit(img, rect.topleft)
             unlocked = is_avatar_unlocked(path, owned_avatars, account_index)
             if not unlocked:
-                dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-                dim.fill((0, 0, 0, 90))
-                screen.blit(dim, rect.topleft)
+                screen.blit(_get_tile_dim_surface(rect.width, rect.height, 90), rect.topleft)
                 _draw_font_padlock(screen, rect)
                 if rect.collidepoint(mouse_pos):
                     hovered_locked = (rect, path)
@@ -10541,10 +10590,10 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
             border_color = YELLOW if selected else ((120, 120, 130) if not unlocked else WHITE)
             pygame.draw.rect(screen, border_color, rect, 4 if selected else 2)
     else:
-        font_info = pygame.font.Font(None, 36)
+        font_info = get_game_font(36)
         info_text = font_info.render("Images d'avatar non trouvées", True, WHITE)
         screen.blit(info_text, info_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2)))
-        font_info2 = pygame.font.Font(None, 24)
+        font_info2 = get_game_font(24)
         info_text2 = font_info2.render("Placez les images dans « avatar et font/avatar »", True, WHITE)
         screen.blit(info_text2, info_text2.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 40)))
 
@@ -10555,7 +10604,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        font_valider = pygame.font.Font(None, 32)
+        font_valider = get_game_font(32)
         valider_text = font_valider.render("VALIDER", True, WHITE)
         screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
 
@@ -10592,8 +10641,14 @@ def _layout_avatar_row(rects, row_paths, current_y, small_size, spacing):
     return current_y + spacing
 
 
+_avatar_menu_rects_cache = None
+
+
 def get_avatar_menu_rects():
     """Même layout que draw_avatar_menu : libres d'abord, déblocables en dernière ligne."""
+    global _avatar_menu_rects_cache
+    if _avatar_menu_rects_cache is not None:
+        return _avatar_menu_rects_cache
     small_size = 80
     img_y = 120
     spacing = 90
@@ -10617,6 +10672,7 @@ def get_avatar_menu_rects():
             rects, locked_files[idx:idx + items_per_row], current_y, small_size, spacing
         )
         idx += items_per_row
+    _avatar_menu_rects_cache = rects
     return rects
 
 def _draw_volume_slider(screen, label, value, y, font_label, font_val):
