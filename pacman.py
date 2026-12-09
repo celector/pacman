@@ -10283,8 +10283,9 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     # Rectangle de clic pour le cercle avatar (initialisé à None)
     avatar_circle_rect = None
     
-    # Afficher un cercle avec le fond de police et l'avatar à l'intérieur si défini (uniquement en édition de profil)
-    if editing_profile and player_name:
+    # Afficher un cercle avec le fond de police et l'avatar à l'intérieur si défini
+    # (en création de compte, uniquement quand le nom, l'avatar et le fond sont tous choisis)
+    if player_name and (editing_profile or (selected_avatar and selected_font)):
         # Zone de profil en haut à gauche
         profile_y = 200
         profile_x = 50
@@ -16822,6 +16823,14 @@ def push_starr_reward(reward_animations, text, color):
         "no_grow": True,
     })
 
+
+def clear_reward_animations(reward_animations, achievement_toasts=None):
+    """Arrête immédiatement les animations texte (box, coffres, récompenses) et les toasts."""
+    if reward_animations is not None:
+        reward_animations.clear()
+    if achievement_toasts is not None:
+        achievement_toasts.clear()
+
 def process_login_streak(last_login_date, login_streak, streak_claimed_milestones, last_daily_reward_date=''):
     """Met à jour la série selon les récompenses du jour consécutives.
 
@@ -18953,6 +18962,7 @@ def main():
                             and start_plus_button.collidepoint(mouse_pos)
                         ):
                             # Créer un nouveau compte (ne pas modifier le compte déjà sélectionné)
+                            clear_reward_animations(reward_animations, achievement_toasts)
                             creating_new_account = True
                             editing_profile = False
                             current_account_index = None
@@ -18997,6 +19007,7 @@ def main():
                                     # Si on était dans MENU, retourner au menu de démarrage
                                     if current_state == MENU:
                                         current_account_index = None
+                                        clear_reward_animations(reward_animations, achievement_toasts)
                                         current_state = START_MENU
                         elif non_button.collidepoint(mouse_pos):
                             # Annuler la suppression
@@ -19115,7 +19126,8 @@ def main():
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Si on relâche avant le temps d'appui long, c'est un clic normal
                         if account_long_press_index is not None and account_long_press_timer < 60:  # Moins de 1 seconde (60 frames à 60 FPS)
-                            # Clic normal : sélectionner le compte
+                            # Clic normal : sélectionner le compte (arrêter toute animation précédente, même pour le même compte)
+                            clear_reward_animations(reward_animations, achievement_toasts)
                             current_account_index = account_long_press_index
                             account = accounts[account_long_press_index]
                             player_name = account.get('player_name', '')
@@ -19785,9 +19797,9 @@ def main():
                         if player_name and selected_avatar and selected_font:
                             creer_compte_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 3, button_width, button_height)
                         
-                        # Calculer le rectangle du cercle avatar si un nom est défini (uniquement en édition de profil)
+                        # Calculer le rectangle du cercle avatar si l'aperçu est affiché
                         avatar_circle_rect = None
-                        if editing_profile and player_name:
+                        if player_name and (editing_profile or (selected_avatar and selected_font)):
                             profile_y = 200
                             profile_x = 50
                             circle_radius = 50
@@ -19814,6 +19826,7 @@ def main():
                             if not (creer_compte_button and creer_compte_button.collidepoint(mouse_pos)):
                                 continue
                         if retour_button.collidepoint(mouse_pos):
+                            clear_reward_animations(reward_animations, achievement_toasts)
                             if editing_profile:
                                 editing_profile = False
                                 current_state = START_MENU
@@ -19830,6 +19843,7 @@ def main():
                                 _profile_badge_cache.clear()
                                 save_accounts_data(accounts)
                                 editing_profile = False
+                                clear_reward_animations(reward_animations, achievement_toasts)
                                 current_state = START_MENU
                             else:
                                 # Créer le compte et l'ajouter à la liste
@@ -19886,6 +19900,7 @@ def main():
                                 selected_font = None
                                 pending_font = None
                                 pending_avatar = None
+                                clear_reward_animations(reward_animations, achievement_toasts)
                                 current_state = START_MENU
                         elif font_button_rect.collidepoint(mouse_pos):
                             current_state = FONT_MENU
@@ -20028,6 +20043,7 @@ def main():
                                     overflow_menu_open = False
                                     if current_account_index is not None:
                                         save_game_data_for_account(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased)
+                                    clear_reward_animations(reward_animations, achievement_toasts)
                                     current_state = START_MENU
                                 elif not over["panel"].collidepoint(mouse_pos):
                                     overflow_menu_open = False
@@ -22673,6 +22689,7 @@ def main():
                         for rect_type, rect, account_idx, *_rest in start_profile_rects:
                             if rect_type == "profile" and rect.collidepoint(mouse_pos):
                                 if 0 <= account_idx < len(accounts):
+                                    clear_reward_animations(reward_animations, achievement_toasts)
                                     account = accounts[account_idx]
                                     current_account_index = account_idx
                                     player_name = account.get('player_name', '')
@@ -25035,6 +25052,7 @@ def main():
 
         # Dessiner selon l'état actuel
         if current_state == START_MENU:
+            clear_reward_animations(reward_animations, achievement_toasts)
             ready_accounts = sum(
                 1 for account in accounts
                 if account.get("player_name") and account.get("selected_avatar") and account.get("selected_font")
