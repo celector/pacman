@@ -9839,6 +9839,19 @@ def draw_reward_animation(screen, reward_animations):
         if text_rect.right > WINDOW_WIDTH - 4:
             text_rect.right = WINDOW_WIDTH - 4
 
+        if anim.get("style") == "starr":
+            t = anim["timer"] / 28.0
+            pop = min(1.0, t)
+            size = 28 + int(54 * pop)
+            spin = t * 0.6
+            draw_prize_star(screen, x, y - 36, size, anim["color"], spin=spin)
+            for i in range(8):
+                ang = spin + i * math.pi / 4
+                dist = 18 + anim["timer"] * 1.4
+                px = int(x + math.cos(ang) * dist)
+                py = int(y - 36 + math.sin(ang) * dist)
+                pygame.draw.circle(screen, anim["color"], (px, py), max(1, 4 - anim["timer"] // 25))
+
         # Dessiner un fond semi-transparent pour la lisibilité
         bg_rect = text_rect.inflate(16, 8)
         bg_rect.left = max(0, bg_rect.left)
@@ -9885,27 +9898,10 @@ def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5):
     }
     star_color = rarity_colors.get(star_rarity, (0, 200, 0))
     
-    # Dessiner une grande étoile
-    import math
-    star_points = []
-    outer_radius = star_size // 2
-    inner_radius = star_size // 4
-    
-    for i in range(10):  # 10 points pour 5 branches
-        angle = (i * math.pi / 5) - (math.pi / 2)
-        if i % 2 == 0:
-            # Point extérieur
-            radius = outer_radius
-        else:
-            # Point intérieur
-            radius = inner_radius
-        x = star_center_x + radius * math.cos(angle)
-        y = star_center_y + radius * math.sin(angle)
-        star_points.append((int(x), int(y)))
-    
-    # Dessiner l'étoile
-    pygame.draw.polygon(screen, star_color, star_points)
-    pygame.draw.polygon(screen, WHITE, star_points, 3)
+    draw_prize_star(
+        screen, star_center_x, star_center_y, star_size // 2, star_color,
+        spin=pygame.time.get_ticks() / 700.0,
+    )
     
     # Afficher le nom de la rareté
     font_rarity = pygame.font.Font(None, 48)
@@ -12328,38 +12324,14 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
             star_rect = reward_rect  # L'étoile remplit toute la case
             star_size = reward_item_size  # Utiliser la taille de la case
             
-            # Dessiner une étoile simple avec des lignes (5 branches) qui remplit la case
-            import math
-            star_points = []
             center_x, center_y = reward_rect.centerx, reward_rect.centery
-            outer_radius = star_size // 2 - 5  # Laisser un peu de marge
-            inner_radius = outer_radius * 0.4  # Ratio pour l'étoile
-            
-            for i in range(10):  # 10 points pour 5 branches
-                angle = (i * math.pi / 5) - (math.pi / 2)
-                if i % 2 == 0:
-                    # Point extérieur
-                    radius = outer_radius
-                else:
-                    # Point intérieur
-                    radius = inner_radius
-                x = center_x + radius * math.cos(angle)
-                y = center_y + radius * math.sin(angle)
-                star_points.append((int(x), int(y)))
-            
             if reward_state == "claimed":
-                pygame.draw.polygon(screen, (70, 70, 80), star_points)
-                pygame.draw.polygon(screen, (120, 120, 130), star_points, 2)
+                star_fill = (90, 90, 100)
             elif reward_state == "claimable":
-                if level == 30:
-                    pygame.draw.polygon(screen, (255, 215, 0), star_points)
-                    pygame.draw.polygon(screen, (255, 255, 0), star_points, 2)
-                else:
-                    pygame.draw.polygon(screen, (255, 180, 40), star_points)
-                    pygame.draw.polygon(screen, (255, 220, 100), star_points, 2)
+                star_fill = (255, 210, 40) if level == 30 else (255, 170, 40)
             else:
-                pygame.draw.polygon(screen, (100, 100, 100), star_points)
-                pygame.draw.polygon(screen, (150, 150, 150), star_points, 2)
+                star_fill = (110, 110, 120)
+            draw_prize_star(screen, center_x, center_y, star_size // 2 - 6, star_fill)
 
         if reward_state == "claimed":
             draw_pass_reward_checkmark(screen, reward_rect)
@@ -16400,17 +16372,125 @@ def pacoins_to_battle_pass_xp(pacoin_bank, pacoins_earned):
     xp = bank // BATTLE_PASS_PACOINS_PER_XP
     return xp, bank % BATTLE_PASS_PACOINS_PER_XP
 
-DAILY_REWARD_PACOINS = 250
+DAILY_REWARD_PACOINS = 500
 
 STREAK_MILESTONES = [
-    (1, 'pacoins', 75),
-    (2, 'pacoins', 100),
-    (3, 'pacoins', 200),
-    (5, 'couronnes', 1),
+    (1, 'pacoins', 500),
+    (2, 'pacoins', 500),
+    (3, 'pacoins', 500),
+    (5, 'pacoins', 500),
     (7, 'pacoins', 500),
-    (14, 'couronnes', 2),
-    (30, 'gemmes', 5),
+    (14, 'pacoins', 500),
+    (30, 'pacoins', 500),
 ]
+REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
+
+
+def draw_prize_star(screen, cx, cy, outer, fill=(255, 196, 40), edge=(255, 244, 180), spin=0.0):
+    """Étoile pleine, brillante, façon prix de Brawl Stars."""
+    outer = max(8, int(outer))
+    inner = outer * 0.45
+    pts = []
+    for i in range(10):
+        ang = spin - math.pi / 2 + i * math.pi / 5
+        radius = outer if i % 2 == 0 else inner
+        pts.append((cx + math.cos(ang) * radius, cy + math.sin(ang) * radius))
+    shadow = [(x + 2, y + 3) for x, y in pts]
+    pygame.draw.polygon(screen, (50, 28, 0), shadow)
+    pygame.draw.polygon(screen, fill, pts)
+    pygame.draw.polygon(screen, edge, pts, max(2, outer // 14))
+    gloss = max(2, outer // 6)
+    pygame.draw.circle(screen, (255, 252, 220), (int(cx - outer * 0.16), int(cy - outer * 0.2)), gloss)
+
+
+def _roll_reward_kind(rng):
+    kind = rng.choice(REWARD_KIND_ORDER)
+    if kind != "skin":
+        return kind
+    skins = list(SHAPE_SKINS)
+    if not skins:
+        return "pacoins"
+    return "skin:" + rng.choice(skins)["id"]
+
+
+def _reward_kind_ok(kind):
+    return kind in ("pacoins", "couronnes", "gemmes") or (isinstance(kind, str) and kind.startswith("skin:"))
+
+
+def ensure_reward_rolls(accounts, account_index):
+    """Tire une récompense stable par compte : le lot ne change plus tant qu'il n'est pas récupéré."""
+    fallback_days = {str(day): "pacoins" for day, _, _ in STREAK_MILESTONES}
+    if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
+        return "pacoins", fallback_days
+    account = accounts[account_index]
+    if not account.get("reward_seed"):
+        account["reward_seed"] = random.randrange(1, 2 ** 31 - 1)
+    seed = int(account["reward_seed"])
+    gd = account.get("game_data")
+    if not isinstance(gd, dict):
+        gd = {}
+        account["game_data"] = gd
+    needed = [str(day) for day, _, _ in STREAK_MILESTONES]
+    rolls = gd.get("streak_reward_rolls")
+    if not isinstance(rolls, dict) or any(day not in rolls or not _reward_kind_ok(rolls.get(day)) for day in needed):
+        rng = random.Random(seed + 91)
+        rolls = {day: _roll_reward_kind(rng) for day in needed}
+        gd["streak_reward_rolls"] = rolls
+    kind = gd.get("daily_reward_kind")
+    if not _reward_kind_ok(kind):
+        gd["daily_reward_kind"] = _roll_reward_kind(random.Random(seed + 13))
+    return gd["daily_reward_kind"], gd["streak_reward_rolls"]
+
+
+def reroll_daily_reward(accounts, account_index):
+    """Prépare le lot du lendemain, propre à ce compte."""
+    if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
+        return
+    account = accounts[account_index]
+    ensure_reward_rolls(accounts, account_index)
+    seed = int(account.get("reward_seed") or 1)
+    rng = random.Random(seed + date.today().toordinal() * 31 + 7)
+    account["game_data"]["daily_reward_kind"] = _roll_reward_kind(rng)
+
+
+def reward_kind_text(kind):
+    if kind == "couronnes":
+        return "10 couronnes", (255, 196, 60)
+    if kind == "gemmes":
+        return "10 gemmes", (80, 220, 255)
+    if isinstance(kind, str) and kind.startswith("skin:"):
+        sid = kind.split(":", 1)[1]
+        name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
+        return f"Skin {name}", (255, 120, 210)
+    return "500 pacoins", (255, 210, 50)
+
+
+def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index):
+    if kind == "couronnes":
+        return jeton_poche, crown_poche + 10, gemme_poche, "10 couronnes", (255, 196, 60)
+    if kind == "gemmes":
+        return jeton_poche, crown_poche, gemme_poche + 10, "10 gemmes", (80, 220, 255)
+    if isinstance(kind, str) and kind.startswith("skin:"):
+        sid = kind.split(":", 1)[1]
+        name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
+        if sid and sid not in owned_skins:
+            owned_skins.append(sid)
+            remember_cosmetic(accounts, account_index, sid)
+        return jeton_poche, crown_poche, gemme_poche, f"Skin {name}", (255, 120, 210)
+    return jeton_poche + 500, crown_poche, gemme_poche, "500 pacoins", (255, 210, 50)
+
+
+def push_starr_reward(reward_animations, text, color):
+    reward_animations.append({
+        "text": text,
+        "x": WINDOW_WIDTH // 2,
+        "y": WINDOW_HEIGHT // 2 - 10,
+        "color": color,
+        "timer": 0,
+        "style": "starr",
+        "font_size": 34,
+        "no_grow": True,
+    })
 
 def process_login_streak(last_login_date, login_streak, streak_claimed_milestones, last_daily_reward_date=''):
     """Met à jour la série selon les récompenses du jour consécutives.
@@ -16472,7 +16552,7 @@ def streak_reward_label(reward_type, amount):
         return f"+{amount} couronne{'s' if amount > 1 else ''}"
     return f"+{amount} gemme{'s' if amount > 1 else ''}"
 
-REWARDS_DAILY_CLAIM = pygame.Rect(40, 88, WINDOW_WIDTH - 80, 48)
+REWARDS_DAILY_CLAIM = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
 STREAK_ROW_H = 40
 STREAK_START_Y = 210
 
@@ -16490,65 +16570,91 @@ def get_xp_donate_rects():
     btn_rect = pygame.Rect(12, btn_y, WINDOW_WIDTH - 24, 34)
     return {"name": name_rect, "p": p_rect, "c": c_rect, "g": g_rect, "btn": btn_rect}
 
+def _reward_card_rects():
+    """Grille des paliers, façon route de récompenses."""
+    days = [day for day, _, _ in STREAK_MILESTONES]
+    card_w, card_h, gap = 142, 62, 8
+    top = 268
+    rects = []
+    for i, day in enumerate(days):
+        row, col = divmod(i, 4)
+        count = 4 if row == 0 else len(days) - 4
+        row_w = count * card_w + (count - 1) * gap
+        x0 = (WINDOW_WIDTH - row_w) // 2
+        col_i = col if row == 0 else i - 4
+        rects.append((day, pygame.Rect(x0 + col_i * (card_w + gap), top + row * (card_h + gap), card_w, card_h)))
+    return rects
+
+
 def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked=False,
                      accounts=None, current_account_index=None, donate_name="", donate_p="", donate_c="", donate_g="",
                      donate_focus=None):
-    """Menu unique : récompense du jour + série de connexion."""
+    """Coffre du jour et route de série, style Brawl Stars."""
     _draw_page_background(screen, "rewards")
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
+    daily_kind, streak_rolls = ensure_reward_rolls(accounts, current_account_index)
+    prize_text, prize_color = reward_kind_text(daily_kind)
 
-    font_title = pygame.font.Font(None, 48)
-    title_text = font_title.render("Récompenses", True, (0, 220, 120))
-    screen.blit(title_text, title_text.get_rect(center=(WINDOW_WIDTH // 2, 55)))
+    font_title = pygame.font.Font(None, 46)
+    title_text = font_title.render("RÉCOMPENSES", True, (255, 214, 60))
+    screen.blit(title_text, title_text.get_rect(center=(WINDOW_WIDTH // 2, 36)))
 
-    font_button = pygame.font.Font(None, 28)
     claimable = can_claim_daily_reward(last_daily_reward_date)
-    claim_button = REWARDS_DAILY_CLAIM
-    if claimable:
-        pygame.draw.rect(screen, (0, 200, 100), claim_button)
-        pygame.draw.rect(screen, WHITE, claim_button, 2)
-        claim_label = font_button.render(f"DU JOUR  —  RÉCUPÉRER {DAILY_REWARD_PACOINS} PACOINS", True, WHITE)
-    else:
-        pygame.draw.rect(screen, (70, 70, 70), claim_button)
-        pygame.draw.rect(screen, (120, 120, 120), claim_button, 2)
-        claim_label = font_button.render("DU JOUR  —  DÉJÀ RÉCUPÉRÉ", True, (160, 160, 160))
-    screen.blit(claim_label, claim_label.get_rect(center=claim_button.center))
-
-    font_streak = pygame.font.Font(None, 32)
-    streak_text = font_streak.render(
-        f"Série : {login_streak} jour{'s' if login_streak != 1 else ''} d'affilée",
-        True, (255, 140, 0),
+    claim_button = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
+    card_fill = (24, 28, 48) if claimable else (32, 32, 40)
+    pygame.draw.rect(screen, card_fill, claim_button, border_radius=18)
+    border = (255, 196, 40) if claimable else (90, 90, 100)
+    pygame.draw.rect(screen, border, claim_button, 4, border_radius=18)
+    pulse = 1.0 + (0.06 * math.sin(pygame.time.get_ticks() / 220.0) if claimable else 0.0)
+    star_fill = prize_color if claimable else (120, 110, 80)
+    draw_prize_star(
+        screen, claim_button.centerx, claim_button.y + 58,
+        int(36 * pulse), star_fill, spin=pygame.time.get_ticks() / 900.0,
     )
-    screen.blit(streak_text, streak_text.get_rect(center=(WINDOW_WIDTH // 2, 160)))
+    font_button = pygame.font.Font(None, 26)
+    font_small = pygame.font.Font(None, 22)
+    if claimable:
+        head = font_button.render("OUVRIR", True, WHITE)
+        sub = font_small.render(prize_text, True, prize_color)
+    else:
+        head = font_button.render("DÉJÀ OUVERT", True, (150, 150, 160))
+        sub = font_small.render(prize_text, True, (130, 130, 140))
+    screen.blit(head, head.get_rect(center=(claim_button.centerx, claim_button.bottom - 36)))
+    screen.blit(sub, sub.get_rect(center=(claim_button.centerx, claim_button.bottom - 16)))
 
-    font_row = pygame.font.Font(None, 24)
+    font_streak = pygame.font.Font(None, 26)
+    streak_text = font_streak.render(
+        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}",
+        True, (255, 160, 50),
+    )
+    screen.blit(streak_text, streak_text.get_rect(center=(WINDOW_WIDTH // 2, 228)))
+
+    font_row = pygame.font.Font(None, 20)
     milestone_rects = []
-    for i, (day_req, reward_type, amount) in enumerate(STREAK_MILESTONES):
-        row_rect = pygame.Rect(40, STREAK_START_Y + i * STREAK_ROW_H, WINDOW_WIDTH - 80, STREAK_ROW_H - 6)
+    for day_req, row_rect in _reward_card_rects():
+        kind = streak_rolls.get(str(day_req), "pacoins")
+        label, color = reward_kind_text(kind)
         claimed = day_req in streak_claimed_milestones
         unlocked = login_streak >= day_req
         if claimed:
-            row_color = (60, 60, 60)
-            status = "Récupéré"
-            status_color = (120, 200, 120)
+            row_color = (40, 42, 48)
+            border_c = (80, 80, 90)
         elif unlocked:
-            row_color = (0, 120, 60)
-            status = "Récupérer"
-            status_color = YELLOW
+            row_color = (18, 70, 48)
+            border_c = (80, 220, 120)
         else:
-            row_color = (45, 45, 55)
-            status = f"Jour {day_req}"
-            status_color = (140, 140, 140)
-        pygame.draw.rect(screen, row_color, row_rect)
-        pygame.draw.rect(screen, WHITE, row_rect, 1)
-        label = f"Jour {day_req} — {streak_reward_label(reward_type, amount)}"
-        label_surf = font_row.render(label, True, WHITE)
-        screen.blit(label_surf, (row_rect.x + 12, row_rect.centery - label_surf.get_height() // 2))
-        status_surf = font_row.render(status, True, status_color)
-        screen.blit(status_surf, (row_rect.right - status_surf.get_width() - 12, row_rect.centery - status_surf.get_height() // 2))
+            row_color = (28, 30, 42)
+            border_c = (70, 74, 90)
+        pygame.draw.rect(screen, row_color, row_rect, border_radius=12)
+        pygame.draw.rect(screen, border_c, row_rect, 2, border_radius=12)
+        draw_prize_star(screen, row_rect.x + 22, row_rect.centery, 12, color if not claimed else (90, 90, 100))
+        day_surf = font_row.render(f"J{day_req}", True, WHITE)
+        screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
+        prize_surf = font_row.render(label, True, color if not claimed else (120, 120, 130))
+        screen.blit(prize_surf, (row_rect.x + 40, row_rect.y + 30))
         if unlocked and not claimed:
-            milestone_rects.append((row_rect, day_req, reward_type, amount))
+            milestone_rects.append((row_rect, day_req, kind))
 
     font_retour = pygame.font.Font(None, 36)
     retour_button = draw_retour_button(screen)
@@ -16613,16 +16719,16 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         suggestion_rects,
     )
 
-def get_claimable_streak_milestones(login_streak, streak_claimed_milestones):
+def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None):
     """Rectangles des paliers de série récupérables (sans dessiner)."""
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
+    _, streak_rolls = ensure_reward_rolls(accounts, account_index)
     milestone_rects = []
-    for i, (day_req, reward_type, amount) in enumerate(STREAK_MILESTONES):
+    for day_req, row_rect in _reward_card_rects():
         if day_req in streak_claimed_milestones or login_streak < day_req:
             continue
-        row_rect = pygame.Rect(40, STREAK_START_Y + i * STREAK_ROW_H, WINDOW_WIDTH - 80, STREAK_ROW_H - 6)
-        milestone_rects.append((row_rect, day_req, reward_type, amount))
+        milestone_rects.append((row_rect, day_req, streak_rolls.get(str(day_req), "pacoins")))
     return milestone_rects
 
 def accounts_save_path():
@@ -16858,6 +16964,8 @@ def save_game_data_for_account(account_index, pouvoir_items, gadget_items, objet
         'login_streak': login_streak,
         'last_login_date': last_login_date,
         'streak_claimed_milestones': streak_claimed_milestones if streak_claimed_milestones is not None else [],
+        'streak_reward_rolls': (mem_gd.get('streak_reward_rolls') or existing.get('streak_reward_rolls') or {}),
+        'daily_reward_kind': mem_gd.get('daily_reward_kind') or existing.get('daily_reward_kind') or 'pacoins',
         'game_character': game_character,
         'owned_skins': list(owned_skins) if owned_skins is not None else [],
         'owned_accessories': list(owned_accessories) if owned_accessories is not None else [],
@@ -20258,21 +20366,20 @@ def main():
                             current_state = MENU
                         elif daily_claim_button is not None and daily_claim_button.collidepoint(mouse_pos):
                             xp_donate_focus = None
-                            jeton_poche += DAILY_REWARD_PACOINS
+                            daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
+                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                daily_kind, jeton_poche, crown_poche, gemme_poche,
+                                owned_skins, accounts, current_account_index,
+                            )
                             login_streak, streak_claimed_milestones = advance_login_streak_on_daily_claim(
                                 last_daily_reward_date, login_streak, streak_claimed_milestones
                             )
                             last_daily_reward_date = get_today_date_str()
                             last_login_date = last_daily_reward_date
+                            reroll_daily_reward(accounts, current_account_index)
                             if login_streak >= SIECL_DAYS_NEEDED:
                                 unlock_trophy(TROPHY_SECRET_SIECL, "Un siècle")
-                            reward_animations.append({
-                                'text': f"+{DAILY_REWARD_PACOINS} pacoins",
-                                'x': WINDOW_WIDTH // 2,
-                                'y': WINDOW_HEIGHT // 2,
-                                'color': (0, 220, 120),
-                                'timer': 0
-                            })
+                            push_starr_reward(reward_animations, prize_text, prize_color)
                             if current_account_index is not None:
                                 auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
                         else:
@@ -20295,17 +20402,14 @@ def main():
                                     bonus_clicked = True
                                     break
                             if not bonus_clicked:
-                                for row_rect, day_req, reward_type, amount in get_claimable_streak_milestones(login_streak, streak_claimed_milestones):
+                                for row_rect, day_req, kind in get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts, current_account_index):
                                     if row_rect.collidepoint(mouse_pos):
-                                        jeton_poche, crown_poche, gemme_poche = apply_currency_reward(reward_type, amount, jeton_poche, crown_poche, gemme_poche)
+                                        jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                            kind, jeton_poche, crown_poche, gemme_poche,
+                                            owned_skins, accounts, current_account_index,
+                                        )
                                         streak_claimed_milestones.append(day_req)
-                                        reward_animations.append({
-                                            'text': streak_reward_label(reward_type, amount),
-                                            'x': WINDOW_WIDTH // 2,
-                                            'y': WINDOW_HEIGHT // 2,
-                                            'color': (255, 140, 0),
-                                            'timer': 0
-                                        })
+                                        push_starr_reward(reward_animations, prize_text, prize_color)
                                         if current_account_index is not None:
                                             auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
                                         break
