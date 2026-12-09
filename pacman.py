@@ -12338,6 +12338,19 @@ def purchase_play_mode(accounts, account_index, mode_key, pacoins, crowns):
     return True, pacoins - need_p, crowns - need_c, f"Mode {info['label']} débloqué", (255, 210, 60)
 
 
+def unlock_all_play_modes(accounts, account_index):
+    """Débloque tous les modes de jeu sur ce compte. Retourne True si au moins un mode a été débloqué."""
+    if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
+        return False
+    changed = False
+    account = accounts[account_index]
+    for info in MODE_UNLOCKS.values():
+        if not account.get(info["key"]):
+            account[info["key"]] = True
+            changed = True
+    return changed
+
+
 def draw_play_mode_menu(screen, unlocked_modes=None, affordable_modes=None):
     """Choix du mode de jeu avant l'inventaire."""
     unlocked_modes = unlocked_modes or set()
@@ -12374,6 +12387,15 @@ def draw_play_mode_menu(screen, unlocked_modes=None, affordable_modes=None):
         screen.blit(text, text.get_rect(center=rect.center))
         buttons[key] = rect
         y += rect.height + gap
+
+    if any(key not in unlocked_modes for key in MODE_UNLOCKS):
+        unlock_rect = pygame.Rect(cx, y + 14, bw, bh)
+        pygame.draw.rect(screen, (205, 145, 20), unlock_rect, border_radius=8)
+        pygame.draw.rect(screen, (255, 235, 130), unlock_rect, 3, border_radius=8)
+        font_unlock = pygame.font.Font(None, 28)
+        unlock_text = font_unlock.render("DÉBLOQUER TOUS LES MODES", True, WHITE)
+        screen.blit(unlock_text, unlock_text.get_rect(center=unlock_rect.center))
+        buttons["unlock_all"] = unlock_rect
 
     return {"retour": retour_button, **buttons}
 
@@ -20154,6 +20176,24 @@ def main():
 
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
                             current_state = MENU
+                        elif ui.get("unlock_all") and ui["unlock_all"].collidepoint(mouse_pos):
+                            if unlock_all_play_modes(accounts, current_account_index):
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items,
+                                    capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                    bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                    gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
+                                    used_stars_plus, pass_plus_purchased, last_daily_reward_date,
+                                    login_streak, last_login_date, streak_claimed_milestones, game_character,
+                                    owned_skins, owned_accessories, equipped_accessories,
+                                )
+                                reward_animations.append({
+                                    "text": "Tous les modes débloqués !",
+                                    "x": WINDOW_WIDTH // 2,
+                                    "y": WINDOW_HEIGHT // 2,
+                                    "color": (255, 215, 60),
+                                    "timer": 0,
+                                })
                         elif ui.get("classique") and ui["classique"].collidepoint(mouse_pos):
                             pending_play_mode = "classic"
                             prepare_pregame_inventory()
