@@ -34,6 +34,47 @@ PINK = (95, 115, 145)
 RED = (255, 40, 40)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
+PATH = (0, 0, 20)
+
+_FONTS = {}
+_DRAW_MUNCHER = None
+_DRAW_HUNTER = None
+_END_OVERLAY = None
+_RETOUR_TEXT = None
+
+
+def _font(size):
+    font = _FONTS.get(size)
+    if font is None:
+        font = pygame.font.Font(None, size)
+        _FONTS[size] = font
+    return font
+
+
+def _muncher_drawer():
+    global _DRAW_MUNCHER
+    if _DRAW_MUNCHER is None:
+        import sys
+        mod = sys.modules.get("__main__")
+        if mod is not None and hasattr(mod, "draw_muncher_body"):
+            _DRAW_MUNCHER = mod.draw_muncher_body
+        else:
+            from pacman import draw_muncher_body
+            _DRAW_MUNCHER = draw_muncher_body
+    return _DRAW_MUNCHER
+
+
+def _hunter_drawer():
+    global _DRAW_HUNTER
+    if _DRAW_HUNTER is None:
+        import sys
+        mod = sys.modules.get("__main__")
+        if mod is not None and hasattr(mod, "draw_hunter_body"):
+            _DRAW_HUNTER = mod.draw_hunter_body
+        else:
+            from pacman import draw_hunter_body
+            _DRAW_HUNTER = draw_hunter_body
+    return _DRAW_HUNTER
 
 
 class LocalConcoursSearcher:
@@ -47,6 +88,7 @@ class LocalConcoursSearcher:
         self.match = None
         self._last_broadcast = 0.0
         self._last_heartbeat = 0.0
+        self._last_full_maze = 0.0
         self._file_path = os.path.join(HEARTBEAT_DIR, f"{self.instance_id}.json")
 
     def start(self, player_name=""):
@@ -60,6 +102,7 @@ class LocalConcoursSearcher:
         self._file_path = os.path.join(HEARTBEAT_DIR, f"{self.instance_id}.json")
         self._last_broadcast = 0.0
         self._last_heartbeat = 0.0
+        self._last_full_maze = 0.0
         os.makedirs(HEARTBEAT_DIR, exist_ok=True)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -116,6 +159,7 @@ class LocalConcoursSearcher:
         names = [self.player_name, self.peer.get("name") or "Muncher"]
         if not host:
             names = [self.peer.get("name") or "Muncher", self.player_name]
+        self._last_full_maze = 0.0
         self.match = LocalConcoursMatch(maze_template, self.chosen_mode, host, my_slot, names)
         self._send({"type": "start", "mode": self.chosen_mode})
         return self.match
@@ -130,27 +174,48 @@ class LocalConcoursSearcher:
 
     def tick(self):
         now = time.time()
-        if now - self._last_heartbeat >= 0.35:
-            self._write_heartbeat()
-            self._last_heartbeat = now
-        if now - self._last_broadcast >= 0.4:
-            self._broadcast()
-            self._last_broadcast = now
-        self._recv_udp()
-        file_peer = self._scan_files(now)
-        if self.peer is None and file_peer is not None:
-            self.peer = file_peer
-            if file_peer.get("mode"):
-                self.peer_mode = file_peer["mode"]
-        if self.peer and now - self.peer.get("seen", now) > PEER_TTL:
-            if self.match is None:
+        in_match = self.match is not None
+        if not in_match:
+            if now - self._last_heartbeat >= 0.35:
+                self._write_heartbeat()
+                self._last_heartbeat = now
+            if now - self._last_broadcast >= 0.4:
+                self._broadcast()
+                self._last_broadcast = now
+            self._recv_udp()
+            file_peer = self._scan_files(now)
+            if self.peer is None and file_peer is not None:
+                self.peer = file_peer
+                if file_peer.get("mode"):
+                    self.peer_mode = file_peer["mode"]
+            if self.peer and now - self.peer.get("seen", now) > PEER_TTL:
                 self.peer = None
                 self.peer_mode = None
-        if self.match is not None:
-            if self.match.is_host:
-                self.match.tick(now)
-                self._send({"type": "state", "state": self.match.snapshot()})
+            return self.peer
+
+        self._recv_udp()
+        if self.peer and not self.peer.get("addr") and now - self._last_broadcast >= 1.0:
+            self._broadcast()
+            self._last_broadcast = now
+        if self.match.is_host:
+            self.match.tick(now)
+            self._send_state(now)
         return self.peer
+
+    def _match_targets(self):
+        addr = (self.peer or {}).get("addr")
+        if addr:
+            return [addr]
+        return [("127.0.0.1", UDP_PORT)]
+
+    def _send_state(self, now):
+        full_maze = now - self._last_full_maze >= 1.0
+        if full_maze:
+            self._last_full_maze = now
+        self._send(
+            {"type": "state", "state": self.match.snapshot(full_maze)},
+            self._match_targets(),
+        )
 
     def _base_msg(self):
         return {
@@ -167,16 +232,17 @@ class LocalConcoursSearcher:
         msg["type"] = "hello"
         return json.dumps(msg, ensure_ascii=False).encode("utf-8")
 
-    def _send(self, extra):
+    def _send(self, extra, targets=None):
         if self.sock is None:
             return
         msg = self._base_msg()
         msg.update(extra)
         data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
-        targets = [("255.255.255.255", UDP_PORT), ("127.0.0.1", UDP_PORT)]
-        addr = (self.peer or {}).get("addr")
-        if addr:
-            targets.append(addr)
+        if targets is None:
+            targets = [("255.255.255.255", UDP_PORT), ("127.0.0.1", UDP_PORT)]
+            addr = (self.peer or {}).get("addr")
+            if addr:
+                targets.append(addr)
         for target in targets:
             try:
                 self.sock.sendto(data, target)
@@ -300,6 +366,8 @@ class LocalConcoursMatch:
             gx, gy = _first_walkable(self.maze)
             self.ghosts.append({"x": gx, "y": gy, "sx": gx, "sy": gy, "dx": 1, "dy": 0, "color": BLUE})
         self.vulnerable_until = 0.0
+        self._board = None
+        self._eaten = []
 
     def set_local_dir(self, dx, dy):
         p = self.players[self.my_slot]
@@ -325,15 +393,14 @@ class LocalConcoursMatch:
                 p["dead_until"] = 0.0
             _move_actor(p, self.maze)
             cell = self.maze[p["y"]][p["x"]]
-            if cell == 2:
+            if cell == 2 or cell == 3:
                 self.maze[p["y"]][p["x"]] = 0
-                p["score"] += 10
+                self._eaten.append((p["x"], p["y"]))
+                self._erase_cell(p["x"], p["y"])
+                p["score"] += 50 if cell == 3 else 10
                 p["pellets"] += 1
-            elif cell == 3:
-                self.maze[p["y"]][p["x"]] = 0
-                p["score"] += 50
-                p["pellets"] += 1
-                self.vulnerable_until = now + POWER_SECONDS
+                if cell == 3:
+                    self.vulnerable_until = now + POWER_SECONDS
         living = [p for p in self.players if p["lives"] > 0 and now >= p["dead_until"]]
         vuln = now < self.vulnerable_until
         for g in self.ghosts:
@@ -385,9 +452,34 @@ class LocalConcoursMatch:
         if maze_empty or both_out:
             self.won = True
 
-    def snapshot(self):
-        return {
-            "maze": self.maze,
+    def board_surface(self):
+        if self._board is not None:
+            return self._board
+        board = pygame.Surface((GRID_W * CELL, GRID_H * CELL))
+        board.fill(PATH)
+        maze = self.maze
+        for y in range(min(GRID_H, len(maze))):
+            row = maze[y]
+            for x in range(min(GRID_W, len(row))):
+                cell = row[x]
+                if cell == 1:
+                    rect = pygame.Rect(x * CELL, y * CELL, CELL, CELL)
+                    pygame.draw.rect(board, (0, 0, 180), rect)
+                    pygame.draw.rect(board, (0, 0, 110), rect, 1)
+                elif cell == 2:
+                    pygame.draw.circle(board, (255, 200, 120), (x * CELL + CELL // 2, y * CELL + CELL // 2), 3)
+                elif cell == 3:
+                    pygame.draw.circle(board, (255, 220, 180), (x * CELL + CELL // 2, y * CELL + CELL // 2), 8)
+        self._board = board
+        return board
+
+    def _erase_cell(self, x, y):
+        if self._board is None:
+            return
+        pygame.draw.rect(self._board, PATH, (x * CELL, y * CELL, CELL, CELL))
+
+    def snapshot(self, full_maze=False):
+        state = {
             "players": [
                 {k: p[k] for k in (
                     "x", "y", "dx", "dy", "score", "pellets", "lives",
@@ -402,13 +494,30 @@ class LocalConcoursMatch:
             "team_lives": self.team_lives,
             "mode": self.mode,
         }
+        if full_maze:
+            state["maze"] = self.maze
+            self._eaten.clear()
+        elif self._eaten:
+            state["eaten"] = self._eaten
+            self._eaten = []
+        return state
 
     def apply_snapshot(self, state):
         if not state:
             return
         maze = state.get("maze")
         if maze:
-            self.maze = maze
+            if maze != self.maze:
+                self.maze = maze
+                self._board = None
+        else:
+            for pos in state.get("eaten") or []:
+                if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+                    continue
+                x, y = int(pos[0]), int(pos[1])
+                if 0 <= y < len(self.maze) and 0 <= x < len(self.maze[y]):
+                    self.maze[y][x] = 0
+                    self._erase_cell(x, y)
         for i, pdata in enumerate(state.get("players") or []):
             if i < len(self.players):
                 self.players[i].update(pdata)
@@ -538,22 +647,22 @@ def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, 
     retour_button = pygame.Rect(10, 10, 100, 40)
     pygame.draw.rect(screen, (200, 0, 0), retour_button)
     pygame.draw.rect(screen, WHITE, retour_button, 2)
-    font_retour = pygame.font.Font(None, 36)
+    font_retour = _font(36)
     retour_text = font_retour.render("RETOUR", True, WHITE)
     screen.blit(retour_text, retour_text.get_rect(center=retour_button.center))
 
-    font_title = pygame.font.Font(None, 48)
+    font_title = _font(48)
     title = font_title.render("CONCOURS LOCAL", True, YELLOW)
     screen.blit(title, title.get_rect(center=(window_width // 2, 58)))
 
     equipe_button = None
     concours_button = None
     if peer:
-        font_ok = pygame.font.Font(None, 30)
+        font_ok = _font(30)
         ok = font_ok.render(f"2e joueur trouvé : {peer.get('name', 'Joueur')}", True, (80, 255, 120))
         screen.blit(ok, ok.get_rect(center=(window_width // 2, 100)))
 
-        font_btn = pygame.font.Font(None, 32)
+        font_btn = _font(32)
         bw, bh = 300, 56
         cx = window_width // 2 - bw // 2
         equipe_button = pygame.Rect(cx, 230, bw, bh)
@@ -574,13 +683,13 @@ def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, 
             text = font_btn.render(label, True, WHITE)
             screen.blit(text, text.get_rect(center=rect.center))
 
-        font_rule = pygame.font.Font(None, 22)
+        font_rule = _font(22)
         equipe_rule = font_rule.render("2 vies — 2 morts = perdu", True, (180, 190, 220))
         concours_rule = font_rule.render("3 vies — le plus de P gagne", True, (220, 190, 150))
         screen.blit(equipe_rule, equipe_rule.get_rect(center=(window_width // 2, 298)))
         screen.blit(concours_rule, concours_rule.get_rect(center=(window_width // 2, 398)))
 
-        font_hint = pygame.font.Font(None, 24)
+        font_hint = _font(24)
         if chosen_mode and peer_mode and chosen_mode != peer_mode:
             hint = "L'autre joueur a choisi un autre mode..."
         elif chosen_mode:
@@ -593,7 +702,7 @@ def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, 
         cx, cy = window_width // 2, window_height // 2 - 20
         _draw_loading_muncher(screen, cx, cy, 54, t, 0.35 + 0.32 * abs(math.sin(t * 8)))
         dots = int(t * 2.4) % 4
-        font_status = pygame.font.Font(None, 32)
+        font_status = _font(32)
         status = font_status.render("Recherche d'un 2e joueur lancée" + "." * dots, True, (230, 230, 230))
         screen.blit(status, status.get_rect(center=(window_width // 2, cy + 100)))
         bar_w, bar_h = 280, 14
@@ -606,26 +715,11 @@ def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, 
 
 
 def draw_local_match(screen, match, now=None):
+    global _END_OVERLAY, _RETOUR_TEXT
     now = now or time.time()
-    screen.fill((0, 0, 20))
-    maze = match.maze
+    screen.fill(PATH)
+    screen.blit(match.board_surface(), (0, 0))
     vuln = now < match.vulnerable_until
-    for y in range(min(GRID_H, len(maze))):
-        row = maze[y]
-        for x in range(min(GRID_W, len(row))):
-            rect = pygame.Rect(x * CELL, y * CELL, CELL, CELL)
-            cell = row[x]
-            if cell == 1:
-                pygame.draw.rect(screen, (0, 0, 180), rect)
-                pygame.draw.rect(screen, (0, 0, 110), rect, 1)
-            else:
-                pygame.draw.rect(screen, (0, 0, 20), rect)
-                cx = rect.centerx
-                cy = rect.centery
-                if cell == 2:
-                    pygame.draw.circle(screen, (255, 200, 120), (cx, cy), 3)
-                elif cell == 3:
-                    pygame.draw.circle(screen, (255, 220, 180), (cx, cy), 8)
 
     for g in match.ghosts:
         _draw_ghost(screen, g["x"], g["y"], BLUE if vuln else tuple(g.get("color") or BLUE))
@@ -642,7 +736,7 @@ def draw_local_match(screen, match, now=None):
             continue
         _draw_pac(screen, p["x"], p["y"], p["dx"], p["dy"], p["color"])
 
-    font = pygame.font.Font(None, 28)
+    font = _font(28)
     if match.mode == MODE_CONCOURS:
         y = 8
         for i, p in enumerate(match.players):
@@ -656,18 +750,21 @@ def draw_local_match(screen, match, now=None):
         lives = max(0, int(getattr(match, "team_lives", 0)))
         screen.blit(font.render(f"Équipe: {total}   {lives} vie{'s' if lives != 1 else ''}", True, YELLOW), (8, 8))
         names = f"{match.players[0]['name']}  +  {match.players[1]['name']}"
-        screen.blit(pygame.font.Font(None, 22).render(names, True, WHITE), (8, 34))
+        screen.blit(_font(22).render(names, True, WHITE), (8, 34))
 
     retour = pygame.Rect(GRID_W * CELL - 108, 6, 100, 34)
     pygame.draw.rect(screen, RED, retour)
     pygame.draw.rect(screen, WHITE, retour, 2)
-    rt = pygame.font.Font(None, 28).render("RETOUR", True, WHITE)
+    if _RETOUR_TEXT is None:
+        _RETOUR_TEXT = _font(28).render("RETOUR", True, WHITE)
+    rt = _RETOUR_TEXT
     screen.blit(rt, rt.get_rect(center=retour.center))
 
     if match.lost or match.won:
-        overlay = pygame.Surface((GRID_W * CELL, 70), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 180))
-        screen.blit(overlay, (0, GRID_H * CELL // 2 - 35))
+        if _END_OVERLAY is None:
+            _END_OVERLAY = pygame.Surface((GRID_W * CELL, 70), pygame.SRCALPHA)
+            _END_OVERLAY.fill((0, 0, 0, 180))
+        screen.blit(_END_OVERLAY, (0, GRID_H * CELL // 2 - 35))
         if match.lost:
             msg = "Défaite : 2 morts"
             color = RED
@@ -682,18 +779,13 @@ def draw_local_match(screen, match, now=None):
         else:
             msg = "Victoire d'équipe !"
             color = YELLOW
-        ms = pygame.font.Font(None, 42).render(msg, True, color)
+        ms = _font(42).render(msg, True, color)
         screen.blit(ms, ms.get_rect(center=(GRID_W * CELL // 2, GRID_H * CELL // 2)))
     return retour
 
 
 def _draw_pac(screen, x, y, dx, dy, color):
-    import sys
-    mod = sys.modules.get("__main__")
-    if mod is not None and hasattr(mod, "draw_muncher_body"):
-        draw_muncher_body = mod.draw_muncher_body
-    else:
-        from pacman import draw_muncher_body
+    draw_muncher_body = _muncher_drawer()
     cx = x * CELL + CELL // 2
     cy = y * CELL + CELL // 2
     radius = CELL // 2 - 2
@@ -703,12 +795,7 @@ def _draw_pac(screen, x, y, dx, dy, color):
 
 def _draw_ghost(screen, x, y, color):
     """Même fantôme que dans les autres modes."""
-    import sys
-    mod = sys.modules.get("__main__")
-    if mod is not None and hasattr(mod, "draw_hunter_body"):
-        draw_hunter_body = mod.draw_hunter_body
-    else:
-        from pacman import draw_hunter_body
+    draw_hunter_body = _hunter_drawer()
     cx = x * CELL + CELL // 2
     cy = y * CELL + CELL // 2
     r = CELL // 2 - 2
@@ -720,16 +807,11 @@ def _draw_respawn_timer(screen, player, remaining):
     cx = player["sx"] * CELL + CELL // 2
     cy = player["sy"] * CELL + CELL // 2
     pygame.draw.circle(screen, (60, 60, 80), (cx, cy), 12, 2)
-    txt = pygame.font.Font(None, 26).render(str(int(math.ceil(remaining))), True, player["color"])
+    txt = _font(26).render(str(int(math.ceil(remaining))), True, player["color"])
     screen.blit(txt, txt.get_rect(center=(cx, cy)))
 
 
 def _draw_loading_muncher(screen, x, y, radius, t, mouth):
-    import sys
-    mod = sys.modules.get("__main__")
-    if mod is not None and hasattr(mod, "draw_muncher_body"):
-        draw_muncher_body = mod.draw_muncher_body
-    else:
-        from pacman import draw_muncher_body
+    draw_muncher_body = _muncher_drawer()
     mouth_open = abs(math.sin(t * 8)) > 0.3 if mouth is None else bool(mouth)
     draw_muncher_body(screen, x, y, radius, (40, 220, 200), (1, 0), mouth_open, (12, 8, 18))
