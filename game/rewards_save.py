@@ -1,0 +1,835 @@
+"""Passe mensuel, récompenses journalières, série, toasts et sauvegarde des comptes."""
+
+import json
+import math
+import os
+import pygame
+import random
+from datetime import date, timedelta
+
+from game.constants import (
+    DEFAULT_GAME_CHARACTER,
+    EQUIPMENT_TROPHY_TREE,
+    SECRET_TROPHY_TREE,
+    SURVIVAL_TROPHY_TREE,
+    TROPHY_EQUIP_EQUIPE,
+    TROPHY_EQUIP_PROS,
+    TROPHY_SURVIVAL_GHOST,
+    TROPHY_SURVIVAL_PRODIGE,
+    TROPHY_SURVIVAL_TUEUR,
+    WHITE,
+    WINDOW_HEIGHT,
+    WINDOW_WIDTH,
+    YELLOW,
+)
+from game.assets import draw_retour_button
+from game.backgrounds import _draw_page_background
+from game.catalog import SHAPE_SKINS, SHAPE_SKIN_BY_ID, remember_cosmetic
+from game.entities import (
+    migrate_legacy_inventaire_items,
+    migrate_legacy_item_list,
+    strip_capacites_from_inventaire,
+)
+from game.trophies import (
+    donate_is_ready,
+    donate_recap_label,
+    equipment_trophy_progress,
+    get_hector_bonus_rects,
+    match_account_names,
+    secret_trophies_from_account,
+)
+from game.unlocks import apply_cosmetic_unlock_reconciliation
+
+def ensure_account_structure(account):
+    """S'assure que la structure du compte contient toutes les clés nécessaires."""
+    if 'trophies' not in account or not isinstance(account['trophies'], list):
+        account['trophies'] = []
+    if 'owned_fonts' not in account or not isinstance(account['owned_fonts'], list):
+        account['owned_fonts'] = []
+    if 'owned_avatars' not in account or not isinstance(account['owned_avatars'], list):
+        account['owned_avatars'] = []
+    if not isinstance(account.get('ghosts_killed'), int):
+        account['ghosts_killed'] = 0
+    if TROPHY_SURVIVAL_GHOST in account['trophies']:
+        account['ghosts_killed'] = max(account['ghosts_killed'], 1)
+    if TROPHY_SURVIVAL_TUEUR in account['trophies']:
+        account['ghosts_killed'] = max(account['ghosts_killed'], 5)
+    if TROPHY_SURVIVAL_PRODIGE in account['trophies']:
+        account['ghosts_killed'] = max(account['ghosts_killed'], 10)
+    # Ancien trophée « Jouer un niveau » n'équivaut pas à terminer le niveau 1
+    game_data = account.get('game_data') or {}
+    equipment_ids = set(EQUIPMENT_TROPHY_TREE)
+    account['trophies'] = [tid for tid in account['trophies'] if tid not in equipment_ids]
+    for trophy_id, earned in equipment_trophy_progress(
+        game_data.get('pouvoir_items', []),
+        game_data.get('gadget_items', []),
+        game_data.get('objet_items', []),
+        game_data.get('capacite_items', []),
+        game_data.get('inventaire_items', {}),
+        game_data.get('bon_marche_ameliore', False),
+    ).items():
+        if earned:
+            account['trophies'].append(trophy_id)
+    if account.get('sold_item') and TROPHY_EQUIP_EQUIPE not in account['trophies']:
+        account['trophies'].append(TROPHY_EQUIP_EQUIPE)
+    sold_pouvoirs = account.get('sold_pouvoirs', 0)
+    try:
+        sold_pouvoirs = int(sold_pouvoirs)
+    except (TypeError, ValueError):
+        sold_pouvoirs = 0
+    account['sold_pouvoirs'] = sold_pouvoirs
+    if sold_pouvoirs >= 5 and TROPHY_EQUIP_PROS not in account['trophies']:
+        account['trophies'].append(TROPHY_EQUIP_PROS)
+    for trophy_id in secret_trophies_from_account(account, game_data.get('login_streak')):
+        if trophy_id not in account['trophies']:
+            account['trophies'].append(trophy_id)
+    # Normaliser les anciens avatars qui utilisaient l'image 2 (désormais supprimée)
+    if account.get('selected_avatar') == 'avatar2':
+        account['selected_avatar'] = 'avatar1'
+    return account
+
+def get_today_date_str():
+    return date.today().isoformat()
+
+def get_battle_pass_month_str(today=None):
+    """Identifiant de saison du pass : YYYY-MM (reset le 1er du mois)."""
+    today = today or date.today()
+    return f"{today.year:04d}-{today.month:02d}"
+
+_MONTH_NAMES_FR = (
+    "", "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+)
+
+def battle_pass_season_label(today=None):
+    today = today or date.today()
+    return f"{_MONTH_NAMES_FR[today.month]} {today.year}"
+
+def apply_battle_pass_monthly_reset_if_needed(game_data):
+    """Réinitialise le pass si le mois a changé. Retourne True si modifié."""
+    if not isinstance(game_data, dict):
+        return False
+    current = get_battle_pass_month_str()
+    stored = game_data.get("battle_pass_month") or ""
+    if stored == current:
+        return False
+    if not stored:
+        # Première migration : mémoriser le mois sans effacer la progression en cours
+        game_data["battle_pass_month"] = current
+        return True
+    game_data["battle_pass_xp"] = 0
+    game_data["battle_pass_claimed_rewards"] = []
+    game_data["battle_pass_plus_claimed_rewards"] = []
+    game_data["used_stars"] = []
+    game_data["used_stars_plus"] = []
+    game_data["pass_plus_purchased"] = False
+    game_data["battle_pass_pacoin_bank"] = 0
+    game_data["battle_pass_month"] = current
+    return True
+
+def sync_runtime_battle_pass_month(
+    battle_pass_xp,
+    battle_pass_claimed_rewards,
+    used_stars,
+    battle_pass_plus_claimed_rewards,
+    used_stars_plus,
+    pass_plus_purchased,
+    battle_pass_month,
+):
+    """Applique le reset mensuel aux variables runtime. Retourne (valeurs…, did_reset, full_reset)."""
+    current = get_battle_pass_month_str()
+    stored = battle_pass_month or ""
+    if stored == current:
+        return (
+            battle_pass_xp, battle_pass_claimed_rewards, used_stars,
+            battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+            current, False, False,
+        )
+    if not stored:
+        return (
+            battle_pass_xp, battle_pass_claimed_rewards or [], used_stars or [],
+            battle_pass_plus_claimed_rewards or [], used_stars_plus or [], pass_plus_purchased,
+            current, True, False,
+        )
+    return (0, [], [], [], [], False, current, True, True)
+
+BATTLE_PASS_XP_PER_LEVEL = 100
+
+BATTLE_PASS_MAX_LEVEL = 30
+
+BATTLE_PASS_MAX_XP = BATTLE_PASS_MAX_LEVEL * BATTLE_PASS_XP_PER_LEVEL
+
+BATTLE_PASS_XP_PER_GHOST = 15
+
+BATTLE_PASS_PACOINS_PER_XP = 100
+
+def clamp_battle_pass_xp(new_xp, claimed_rewards=None, used_stars=None):
+    """Plafonne l'XP au max du pass si des récompenses restent à récupérer."""
+    new_xp = int(new_xp or 0)
+    if new_xp >= BATTLE_PASS_MAX_XP:
+        if not all_battle_pass_rewards_claimed(claimed_rewards or [], used_stars or [], BATTLE_PASS_MAX_LEVEL):
+            return BATTLE_PASS_MAX_XP
+    return max(0, new_xp)
+
+def pacoins_to_battle_pass_xp(pacoin_bank, pacoins_earned):
+    """Convertit des pacoins gagnés en XP (1 XP / 100 pacoins). Retourne (xp, nouveau_bank)."""
+    bank = int(pacoin_bank or 0) + max(0, int(pacoins_earned or 0))
+    xp = bank // BATTLE_PASS_PACOINS_PER_XP
+    return xp, bank % BATTLE_PASS_PACOINS_PER_XP
+
+DAILY_REWARD_PACOINS = 500
+
+STREAK_MILESTONES = [
+    (1, 'pacoins', 500),
+    (2, 'pacoins', 500),
+    (3, 'pacoins', 500),
+    (5, 'pacoins', 500),
+    (7, 'pacoins', 500),
+    (14, 'pacoins', 500),
+    (30, 'pacoins', 500),
+]
+
+REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
+
+def draw_prize_star(screen, cx, cy, outer, fill=(255, 196, 40), edge=(255, 244, 180), spin=0.0):
+    """Étoile pleine, brillante, façon prix de Brawl Stars."""
+    outer = max(8, int(outer))
+    inner = outer * 0.45
+    pts = []
+    for i in range(10):
+        ang = spin - math.pi / 2 + i * math.pi / 5
+        radius = outer if i % 2 == 0 else inner
+        pts.append((cx + math.cos(ang) * radius, cy + math.sin(ang) * radius))
+    shadow = [(x + 2, y + 3) for x, y in pts]
+    pygame.draw.polygon(screen, (50, 28, 0), shadow)
+    pygame.draw.polygon(screen, fill, pts)
+    pygame.draw.polygon(screen, edge, pts, max(2, outer // 14))
+    gloss = max(2, outer // 6)
+    pygame.draw.circle(screen, (255, 252, 220), (int(cx - outer * 0.16), int(cy - outer * 0.2)), gloss)
+
+def _roll_reward_kind(rng):
+    kind = rng.choice(REWARD_KIND_ORDER)
+    if kind != "skin":
+        return kind
+    skins = list(SHAPE_SKINS)
+    if not skins:
+        return "pacoins"
+    return "skin:" + rng.choice(skins)["id"]
+
+def _reward_kind_ok(kind):
+    return kind in ("pacoins", "couronnes", "gemmes") or (isinstance(kind, str) and kind.startswith("skin:"))
+
+def ensure_reward_rolls(accounts, account_index):
+    """Tire une récompense stable par compte : le lot ne change plus tant qu'il n'est pas récupéré."""
+    fallback_days = {str(day): "pacoins" for day, _, _ in STREAK_MILESTONES}
+    if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
+        return "pacoins", fallback_days
+    account = accounts[account_index]
+    if not account.get("reward_seed"):
+        account["reward_seed"] = random.randrange(1, 2 ** 31 - 1)
+    seed = int(account["reward_seed"])
+    gd = account.get("game_data")
+    if not isinstance(gd, dict):
+        gd = {}
+        account["game_data"] = gd
+    needed = [str(day) for day, _, _ in STREAK_MILESTONES]
+    rolls = gd.get("streak_reward_rolls")
+    if not isinstance(rolls, dict) or any(day not in rolls or not _reward_kind_ok(rolls.get(day)) for day in needed):
+        rng = random.Random(seed + 91)
+        rolls = {day: _roll_reward_kind(rng) for day in needed}
+        gd["streak_reward_rolls"] = rolls
+    kind = gd.get("daily_reward_kind")
+    if not _reward_kind_ok(kind):
+        gd["daily_reward_kind"] = _roll_reward_kind(random.Random(seed + 13))
+    return gd["daily_reward_kind"], gd["streak_reward_rolls"]
+
+def reroll_daily_reward(accounts, account_index):
+    """Prépare le lot du lendemain, propre à ce compte."""
+    if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
+        return
+    account = accounts[account_index]
+    ensure_reward_rolls(accounts, account_index)
+    seed = int(account.get("reward_seed") or 1)
+    rng = random.Random(seed + date.today().toordinal() * 31 + 7)
+    account["game_data"]["daily_reward_kind"] = _roll_reward_kind(rng)
+
+def reward_kind_text(kind):
+    if kind == "couronnes":
+        return "10 couronnes", (255, 196, 60)
+    if kind == "gemmes":
+        return "10 gemmes", (80, 220, 255)
+    if isinstance(kind, str) and kind.startswith("skin:"):
+        sid = kind.split(":", 1)[1]
+        name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
+        return f"Skin {name}", (255, 120, 210)
+    return "500 pacoins", (255, 210, 50)
+
+def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index):
+    if kind == "couronnes":
+        return jeton_poche, crown_poche + 10, gemme_poche, "10 couronnes", (255, 196, 60)
+    if kind == "gemmes":
+        return jeton_poche, crown_poche, gemme_poche + 10, "10 gemmes", (80, 220, 255)
+    if isinstance(kind, str) and kind.startswith("skin:"):
+        sid = kind.split(":", 1)[1]
+        name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
+        if sid and sid not in owned_skins:
+            owned_skins.append(sid)
+            remember_cosmetic(accounts, account_index, sid)
+        return jeton_poche, crown_poche, gemme_poche, f"Skin {name}", (255, 120, 210)
+    return jeton_poche + 500, crown_poche, gemme_poche, "500 pacoins", (255, 210, 50)
+
+def push_starr_reward(reward_animations, text, color):
+    reward_animations.append({
+        "text": text,
+        "x": WINDOW_WIDTH // 2,
+        "y": WINDOW_HEIGHT // 2 - 10,
+        "color": color,
+        "timer": 0,
+        "style": "starr",
+        "font_size": 34,
+        "no_grow": True,
+    })
+
+def clear_reward_animations(reward_animations, achievement_toasts=None):
+    """Arrête immédiatement les animations texte (box, coffres, récompenses) et les toasts."""
+    if reward_animations is not None:
+        reward_animations.clear()
+    if achievement_toasts is not None:
+        achievement_toasts.clear()
+
+def process_login_streak(last_login_date, login_streak, streak_claimed_milestones, last_daily_reward_date=''):
+    """Met à jour la série selon les récompenses du jour consécutives.
+
+    Si on oublie de récupérer un jour (trou > hier), la série repasse à 0.
+    L'incrément se fait au moment de la récupération du jour.
+    """
+    today_str = get_today_date_str()
+    yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+    login_changed = last_login_date != today_str
+    new_login_date = today_str
+    claimed = list(streak_claimed_milestones or [])
+    try:
+        streak = int(login_streak or 0)
+    except (TypeError, ValueError):
+        streak = 0
+    anchor = last_daily_reward_date or ''
+
+    # Déjà récupéré aujourd'hui : on conserve la série
+    if anchor == today_str:
+        return streak, claimed, new_login_date, login_changed
+    # Dernière récupération hier : série intacte jusqu'à la récupération d'aujourd'hui
+    if anchor == yesterday_str:
+        return streak, claimed, new_login_date, login_changed
+    # Jour oublié (ou jamais récupéré) : série à 0
+    if streak != 0 or claimed:
+        return 0, [], new_login_date, True
+    return 0, claimed, new_login_date, login_changed
+
+def advance_login_streak_on_daily_claim(last_daily_reward_date, login_streak, streak_claimed_milestones):
+    """Incrémente la série lors de la récupération du jour (reset si jour manqué)."""
+    yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+    try:
+        streak = int(login_streak or 0)
+    except (TypeError, ValueError):
+        streak = 0
+    claimed = list(streak_claimed_milestones or [])
+    if last_daily_reward_date == yesterday_str:
+        return streak + 1, claimed
+    # Premier jour ou série cassée
+    return 1, []
+
+def can_claim_daily_reward(last_daily_reward_date):
+    return last_daily_reward_date != get_today_date_str()
+
+def apply_currency_reward(reward_type, amount, jeton_poche, crown_poche, gemme_poche):
+    if reward_type == 'pacoins':
+        jeton_poche += amount
+    elif reward_type == 'couronnes':
+        crown_poche += amount
+    elif reward_type == 'gemmes':
+        gemme_poche += amount
+    return jeton_poche, crown_poche, gemme_poche
+
+def streak_reward_label(reward_type, amount):
+    if reward_type == 'pacoins':
+        return f"+{amount} pacoins"
+    if reward_type == 'couronnes':
+        return f"+{amount} couronne{'s' if amount > 1 else ''}"
+    return f"+{amount} gemme{'s' if amount > 1 else ''}"
+
+REWARDS_DAILY_CLAIM = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
+
+STREAK_ROW_H = 40
+
+STREAK_START_Y = 210
+
+def get_xp_donate_rects():
+    btn_y = WINDOW_HEIGHT - 98
+    y = btn_y - 40
+    gap = 6
+    field_w = 78
+    name_w = WINDOW_WIDTH - 24 - 3 * (field_w + gap)
+    name_rect = pygame.Rect(12, y, name_w, 34)
+    p_rect = pygame.Rect(name_rect.right + gap, y, field_w, 34)
+    c_rect = pygame.Rect(p_rect.right + gap, y, field_w, 34)
+    g_rect = pygame.Rect(c_rect.right + gap, y, field_w, 34)
+    btn_rect = pygame.Rect(12, btn_y, WINDOW_WIDTH - 24, 34)
+    return {"name": name_rect, "p": p_rect, "c": c_rect, "g": g_rect, "btn": btn_rect}
+
+def _reward_card_rects():
+    """Grille des paliers, façon route de récompenses."""
+    days = [day for day, _, _ in STREAK_MILESTONES]
+    card_w, card_h, gap = 142, 62, 8
+    top = 268
+    rects = []
+    for i, day in enumerate(days):
+        row, col = divmod(i, 4)
+        count = 4 if row == 0 else len(days) - 4
+        row_w = count * card_w + (count - 1) * gap
+        x0 = (WINDOW_WIDTH - row_w) // 2
+        col_i = col if row == 0 else i - 4
+        rects.append((day, pygame.Rect(x0 + col_i * (card_w + gap), top + row * (card_h + gap), card_w, card_h)))
+    return rects
+
+def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked=False,
+                     accounts=None, current_account_index=None, donate_name="", donate_p="", donate_c="", donate_g="",
+                     donate_focus=None):
+    """Coffre du jour et route de série, style Brawl Stars."""
+    _draw_page_background(screen, "rewards")
+    if streak_claimed_milestones is None:
+        streak_claimed_milestones = []
+    daily_kind, streak_rolls = ensure_reward_rolls(accounts, current_account_index)
+    prize_text, prize_color = reward_kind_text(daily_kind)
+
+    font_title = pygame.font.Font(None, 46)
+    title_text = font_title.render("RÉCOMPENSES", True, (255, 214, 60))
+    screen.blit(title_text, title_text.get_rect(center=(WINDOW_WIDTH // 2, 36)))
+
+    claimable = can_claim_daily_reward(last_daily_reward_date)
+    claim_button = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
+    card_fill = (24, 28, 48) if claimable else (32, 32, 40)
+    pygame.draw.rect(screen, card_fill, claim_button, border_radius=18)
+    border = (255, 196, 40) if claimable else (90, 90, 100)
+    pygame.draw.rect(screen, border, claim_button, 4, border_radius=18)
+    pulse = 1.0 + (0.06 * math.sin(pygame.time.get_ticks() / 220.0) if claimable else 0.0)
+    star_fill = prize_color if claimable else (120, 110, 80)
+    draw_prize_star(
+        screen, claim_button.centerx, claim_button.y + 58,
+        int(36 * pulse), star_fill, spin=pygame.time.get_ticks() / 900.0,
+    )
+    font_button = pygame.font.Font(None, 26)
+    font_small = pygame.font.Font(None, 22)
+    if claimable:
+        head = font_button.render("OUVRIR", True, WHITE)
+        sub = font_small.render(prize_text, True, prize_color)
+    else:
+        head = font_button.render("DÉJÀ OUVERT", True, (150, 150, 160))
+        sub = font_small.render(prize_text, True, (130, 130, 140))
+    screen.blit(head, head.get_rect(center=(claim_button.centerx, claim_button.bottom - 36)))
+    screen.blit(sub, sub.get_rect(center=(claim_button.centerx, claim_button.bottom - 16)))
+
+    font_streak = pygame.font.Font(None, 26)
+    streak_text = font_streak.render(
+        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}",
+        True, (255, 160, 50),
+    )
+    screen.blit(streak_text, streak_text.get_rect(center=(WINDOW_WIDTH // 2, 228)))
+
+    font_row = pygame.font.Font(None, 20)
+    milestone_rects = []
+    for day_req, row_rect in _reward_card_rects():
+        kind = streak_rolls.get(str(day_req), "pacoins")
+        label, color = reward_kind_text(kind)
+        claimed = day_req in streak_claimed_milestones
+        unlocked = login_streak >= day_req
+        if claimed:
+            row_color = (40, 42, 48)
+            border_c = (80, 80, 90)
+        elif unlocked:
+            row_color = (18, 70, 48)
+            border_c = (80, 220, 120)
+        else:
+            row_color = (28, 30, 42)
+            border_c = (70, 74, 90)
+        pygame.draw.rect(screen, row_color, row_rect, border_radius=12)
+        pygame.draw.rect(screen, border_c, row_rect, 2, border_radius=12)
+        draw_prize_star(screen, row_rect.x + 22, row_rect.centery, 12, color if not claimed else (90, 90, 100))
+        day_surf = font_row.render(f"J{day_req}", True, WHITE)
+        screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
+        prize_surf = font_row.render(label, True, color if not claimed else (120, 120, 130))
+        screen.blit(prize_surf, (row_rect.x + 40, row_rect.y + 30))
+        if unlocked and not claimed:
+            milestone_rects.append((row_rect, day_req, kind))
+
+    font_retour = pygame.font.Font(None, 36)
+    retour_button = draw_retour_button(screen)
+    bonus_rects = {}
+    if hector_bonus_unlocked:
+        bonus_rects = get_hector_bonus_rects()
+        font_bonus = pygame.font.Font(None, 18)
+        styles = (
+            ("pacoins", "+1 000 000 pacoins", (40, 160, 220)),
+            ("couronnes", "+1 000 000 couronnes", (220, 170, 40)),
+            ("gemmes", "+1 000 000 gemmes", (180, 80, 220)),
+        )
+        for key, label, color in styles:
+            rect = bonus_rects[key]
+            pygame.draw.rect(screen, color, rect, border_radius=6)
+            pygame.draw.rect(screen, WHITE, rect, 2, border_radius=6)
+            text = font_bonus.render(label, True, WHITE)
+            screen.blit(text, text.get_rect(center=rect.center))
+    rects = get_xp_donate_rects()
+    name_rect, p_rect, c_rect, g_rect = rects["name"], rects["p"], rects["c"], rects["g"]
+    font_donate = pygame.font.Font(None, 20)
+    pygame.draw.rect(screen, (30, 35, 50), name_rect, border_radius=4)
+    pygame.draw.rect(screen, YELLOW if donate_focus == "name" else WHITE, name_rect, 2, border_radius=4)
+    name_label = donate_name or "Nom du compte..."
+    name_color = WHITE if donate_name else (140, 140, 150)
+    screen.blit(font_donate.render(name_label[:18], True, name_color), (name_rect.x + 6, name_rect.y + 8))
+    for key, rect, value, placeholder, color in (
+        ("p", p_rect, donate_p, "X p", YELLOW),
+        ("c", c_rect, donate_c, "Y c", (255, 215, 0)),
+        ("g", g_rect, donate_g, "Z g", (0, 220, 220)),
+    ):
+        pygame.draw.rect(screen, (30, 35, 50), rect, border_radius=4)
+        pygame.draw.rect(screen, YELLOW if donate_focus == key else WHITE, rect, 2, border_radius=4)
+        shown = value if value != "" else placeholder
+        shown_color = color if value != "" else (140, 140, 150)
+        screen.blit(font_donate.render(str(shown)[:6], True, shown_color), (rect.x + 6, rect.y + 8))
+    btn_rect = rects["btn"]
+    recap = donate_recap_label(donate_name, donate_p, donate_c, donate_g)
+    ready = donate_is_ready(donate_name, donate_p, donate_c, donate_g)
+    pygame.draw.rect(screen, (0, 160, 90) if ready else (70, 70, 80), btn_rect, border_radius=4)
+    pygame.draw.rect(screen, WHITE if ready else (120, 120, 120), btn_rect, 2, border_radius=4)
+    recap_color = WHITE if ready else (160, 160, 160)
+    recap_surf = font_donate.render(recap[:42], True, recap_color)
+    screen.blit(recap_surf, recap_surf.get_rect(center=btn_rect.center))
+    suggestion_rects = []
+    name_query = (donate_name or "").strip()
+    if donate_focus == "name" and name_query:
+        matches = match_account_names(accounts, donate_name, current_account_index)
+        font_sug = pygame.font.Font(None, 22)
+        for i, (_idx, sug_name) in enumerate(matches):
+            sug_rect = pygame.Rect(name_rect.x, name_rect.y - (i + 1) * 28, name_rect.width, 28)
+            pygame.draw.rect(screen, (45, 50, 70), sug_rect)
+            pygame.draw.rect(screen, (120, 130, 170), sug_rect, 1)
+            screen.blit(font_sug.render(sug_name, True, WHITE), (sug_rect.x + 8, sug_rect.y + 5))
+            suggestion_rects.append((sug_rect, sug_name))
+    return (
+        retour_button,
+        claim_button if claimable else None,
+        milestone_rects,
+        bonus_rects,
+        rects,
+        suggestion_rects,
+    )
+
+def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None):
+    """Rectangles des paliers de série récupérables (sans dessiner)."""
+    if streak_claimed_milestones is None:
+        streak_claimed_milestones = []
+    _, streak_rolls = ensure_reward_rolls(accounts, account_index)
+    milestone_rects = []
+    for day_req, row_rect in _reward_card_rects():
+        if day_req in streak_claimed_milestones or login_streak < day_req:
+            continue
+        milestone_rects.append((row_rect, day_req, streak_rolls.get(str(day_req), "pacoins")))
+    return milestone_rects
+
+def accounts_save_path():
+    """Fichier des comptes, propre à cet ordinateur (hors du dossier du jeu)."""
+    if os.name == 'nt':
+        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    else:
+        base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    folder = os.path.join(base, 'OrbeRush')
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, 'pacman_accounts.json')
+
+def save_accounts_data(accounts):
+    """Sauvegarde tous les comptes dans un fichier JSON local à cet ordinateur."""
+    try:
+        with open(accounts_save_path(), 'w', encoding='utf-8') as f:
+            json.dump(accounts, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Erreur lors de la sauvegarde des comptes: {e}")
+
+def grant_account_trophy(accounts, account_index, trophy_id):
+    """Ajoute un trophée au compte. True si nouvellement débloqué."""
+    if account_index is None or not (0 <= account_index < len(accounts)):
+        return False
+    trophies = accounts[account_index].setdefault('trophies', [])
+    if trophy_id in trophies:
+        return False
+    trophies.append(trophy_id)
+    save_accounts_data(accounts)
+    return True
+
+ACHIEVEMENT_TOAST_SLIDE_MS = 600
+
+ACHIEVEMENT_TOAST_HOLD_MS = 4200
+
+ACHIEVEMENT_TOAST_TOTAL_MS = ACHIEVEMENT_TOAST_SLIDE_MS * 2 + ACHIEVEMENT_TOAST_HOLD_MS
+
+def trophy_toast_kind(trophy_id):
+    if trophy_id in SECRET_TROPHY_TREE:
+        return "challenge"
+    if trophy_id in EQUIPMENT_TROPHY_TREE:
+        return "goal"
+    return "task"
+
+def trophy_toast_header(kind):
+    if kind == "challenge":
+        return "Défi relevé !"
+    if kind == "goal":
+        return "Objectif atteint !"
+    return "Progrès réalisé !"
+
+def trophy_toast_title(trophy_id, fallback=""):
+    for tree in (SURVIVAL_TROPHY_TREE, EQUIPMENT_TROPHY_TREE, SECRET_TROPHY_TREE):
+        if trophy_id in tree:
+            return tree[trophy_id]["name"]
+    return fallback or "Succès"
+
+def enqueue_achievement_toast(queue, trophy_id, title=None):
+    kind = trophy_toast_kind(trophy_id)
+    queue.append({
+        "id": trophy_id,
+        "kind": kind,
+        "header": trophy_toast_header(kind),
+        "title": trophy_toast_title(trophy_id, title),
+        "start": None,
+    })
+
+def update_achievement_toasts(queue, music=None, sfx_volume=0.6):
+    if not queue:
+        return
+    now = pygame.time.get_ticks()
+    toast = queue[0]
+    if toast["start"] is None:
+        toast["start"] = now
+        if music is not None:
+            music.play_sfx("success", sfx_volume)
+    if now - toast["start"] >= ACHIEVEMENT_TOAST_TOTAL_MS:
+        queue.pop(0)
+
+def _toast_slide_offset(elapsed, toast_w):
+    slide = ACHIEVEMENT_TOAST_SLIDE_MS
+    hold = ACHIEVEMENT_TOAST_HOLD_MS
+    travel = toast_w + 16
+
+    def ease(t):
+        t = max(0.0, min(1.0, t))
+        return t * t * (3 - 2 * t)
+
+    if elapsed < slide:
+        return travel * (1.0 - ease(elapsed / slide))
+    if elapsed < slide + hold:
+        return 0.0
+    return travel * ease((elapsed - slide - hold) / slide)
+
+def draw_achievement_toasts(screen, queue):
+    if not queue:
+        return
+    toast = queue[0]
+    if toast["start"] is None:
+        return
+    elapsed = pygame.time.get_ticks() - toast["start"]
+    kind = toast["kind"]
+    toast_w = min(320, WINDOW_WIDTH - 16)
+    toast_h = 64
+    x = WINDOW_WIDTH - toast_w - 8 + int(_toast_slide_offset(elapsed, toast_w))
+    y = 8
+    rect = pygame.Rect(x, y, toast_w, toast_h)
+    if kind == "challenge":
+        fill, border, slot = (28, 10, 28), (210, 70, 210), (48, 18, 48)
+    elif kind == "goal":
+        fill, border, slot = (22, 24, 18), (90, 170, 80), (40, 48, 32)
+    else:
+        fill, border, slot = (24, 24, 24), (150, 80, 200), (42, 42, 48)
+    pygame.draw.rect(screen, fill, rect)
+    pygame.draw.rect(screen, border, rect, 3)
+    slot_rect = pygame.Rect(rect.x + 6, rect.y + 6, 52, 52)
+    pygame.draw.rect(screen, slot, slot_rect)
+    pygame.draw.rect(screen, (80, 80, 80), slot_rect, 2)
+    cx, cy = slot_rect.center
+    radius = 16
+    star = []
+    for i in range(5):
+        angle = (i * 2 * math.pi / 5) - math.pi / 2
+        star.append((cx + int(radius * math.cos(angle)), cy + int(radius * math.sin(angle))))
+        angle2 = angle + math.pi / 5
+        star.append((cx + int(radius * 0.42 * math.cos(angle2)), cy + int(radius * 0.42 * math.sin(angle2))))
+    pygame.draw.polygon(screen, (255, 215, 40) if kind != "challenge" else (255, 90, 255), star)
+    font_h = pygame.font.Font(None, 22)
+    font_n = pygame.font.Font(None, 24)
+    header_color = (255, 255, 85) if kind != "challenge" else (255, 170, 255)
+    header = font_h.render(toast["header"], True, header_color)
+    name = font_n.render(str(toast["title"])[:28], True, WHITE)
+    text_x = slot_rect.right + 10
+    screen.blit(header, (text_x, rect.y + 12))
+    screen.blit(name, (text_x, rect.y + 34))
+
+def load_accounts_data():
+    """Charge les comptes de cet ordinateur. Le dossier du jeu n'en contient pas."""
+    save_file = accounts_save_path()
+    if os.path.exists(save_file):
+        try:
+            with open(save_file, 'r', encoding='utf-8') as f:
+                accounts = json.load(f)
+                if not isinstance(accounts, list):
+                    accounts = []
+                for account in accounts:
+                    ensure_account_structure(account)
+                if apply_cosmetic_unlock_reconciliation(accounts):
+                    try:
+                        with open(save_file, 'w', encoding='utf-8') as out:
+                            json.dump(accounts, out, ensure_ascii=False, indent=2)
+                    except OSError:
+                        pass
+                return accounts
+        except Exception as e:
+            print(f"Erreur lors du chargement des comptes: {e}")
+            return []
+    return []
+
+def save_game_data_for_account(account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp=0, battle_pass_claimed_rewards=None, gemme_poche=0, used_stars=None, accounts_list=None, battle_pass_plus_claimed_rewards=None, used_stars_plus=None, pass_plus_purchased=False, last_daily_reward_date=None, login_streak=None, last_login_date=None, streak_claimed_milestones=None, game_character=None, owned_skins=None, owned_accessories=None, equipped_accessories=None):
+    """Sauvegarde les données de jeu d'un compte spécifique"""
+    # Recharger depuis le disque pour ne pas écraser les autres comptes (ex: paiements marché)
+    disk_accounts = load_accounts_data()
+    if used_stars is None:
+        used_stars = []
+    if used_stars_plus is None:
+        used_stars_plus = []
+    if not (0 <= account_index < len(disk_accounts)):
+        return
+    existing = disk_accounts[account_index].get('game_data', {})
+    if last_daily_reward_date is None:
+        last_daily_reward_date = existing.get('last_daily_reward_date', '')
+    if login_streak is None:
+        login_streak = int(existing.get('login_streak', 0)) if isinstance(existing.get('login_streak', 0), (int, float)) else 0
+    if last_login_date is None:
+        last_login_date = existing.get('last_login_date', '')
+    if streak_claimed_milestones is None:
+        streak_claimed_milestones = existing.get('streak_claimed_milestones', [])
+    if game_character is None:
+        game_character = existing.get('game_character', DEFAULT_GAME_CHARACTER)
+    if owned_skins is None:
+        owned_skins = existing.get('owned_skins', [])
+    if owned_accessories is None:
+        owned_accessories = existing.get('owned_accessories', [])
+    if equipped_accessories is None:
+        equipped_accessories = existing.get('equipped_accessories', {})
+    strip_capacites_from_inventaire(inventaire_items)
+    if not isinstance(existing, dict):
+        existing = {}
+    # Conserver ranked (et autres clés) depuis le disque / la mémoire
+    mem_gd = {}
+    if accounts_list is not None and 0 <= account_index < len(accounts_list):
+        mem_gd = accounts_list[account_index].get('game_data') or {}
+        if not isinstance(mem_gd, dict):
+            mem_gd = {}
+    preserved = dict(existing)
+    if 'ranked' in mem_gd:
+        preserved['ranked'] = mem_gd['ranked']
+    if 'character_theme' in mem_gd:
+        preserved['character_theme'] = mem_gd['character_theme']
+    disk_accounts[account_index]['game_data'] = {
+        **preserved,
+        'pouvoir_items': pouvoir_items,
+        'gadget_items': gadget_items,
+        'objet_items': objet_items,
+        'capacite_items': capacite_items,
+        'inventaire_items': inventaire_items,
+        'jeton_poche': jeton_poche,
+        'crown_poche': crown_poche,
+        'bon_marche_ameliore': bon_marche_ameliore,
+        'battle_pass_xp': battle_pass_xp,
+        'battle_pass_claimed_rewards': battle_pass_claimed_rewards if battle_pass_claimed_rewards is not None else [],
+        'battle_pass_plus_claimed_rewards': battle_pass_plus_claimed_rewards if battle_pass_plus_claimed_rewards is not None else [],
+        'gemme_poche': gemme_poche,
+        'used_stars': used_stars,
+        'used_stars_plus': used_stars_plus,
+        'pass_plus_purchased': pass_plus_purchased,
+        'battle_pass_month': get_battle_pass_month_str(),
+        'battle_pass_pacoin_bank': (
+            int((accounts_list[account_index].get('game_data') or {}).get('battle_pass_pacoin_bank', existing.get('battle_pass_pacoin_bank', 0)) or 0)
+            if accounts_list is not None and 0 <= account_index < len(accounts_list)
+            else int(existing.get('battle_pass_pacoin_bank', 0) or 0)
+        ),
+        'last_daily_reward_date': last_daily_reward_date,
+        'login_streak': login_streak,
+        'last_login_date': last_login_date,
+        'streak_claimed_milestones': streak_claimed_milestones if streak_claimed_milestones is not None else [],
+        'streak_reward_rolls': (mem_gd.get('streak_reward_rolls') or existing.get('streak_reward_rolls') or {}),
+        'daily_reward_kind': mem_gd.get('daily_reward_kind') or existing.get('daily_reward_kind') or 'pacoins',
+        'game_character': game_character,
+        'owned_skins': list(owned_skins) if owned_skins is not None else [],
+        'owned_accessories': list(owned_accessories) if owned_accessories is not None else [],
+        'equipped_accessories': dict(equipped_accessories) if equipped_accessories is not None else {},
+    }
+    # Conserver d'éventuels autres champs du compte (trophées, nom, etc.)
+    if accounts_list is not None and 0 <= account_index < len(accounts_list):
+        for key, value in accounts_list[account_index].items():
+            if key != 'game_data':
+                disk_accounts[account_index][key] = value
+        accounts_list[account_index] = disk_accounts[account_index]
+    save_accounts_data(disk_accounts)
+
+def load_game_data_for_account(account_index, accounts=None):
+    """Charge les données de jeu d'un compte spécifique (mémoire ou fichier)."""
+    if accounts is None:
+        accounts = load_accounts_data()
+    if 0 <= account_index < len(accounts) and 'game_data' in accounts[account_index]:
+        game_data = accounts[account_index]['game_data']
+        if not isinstance(game_data, dict):
+            game_data = {}
+            accounts[account_index]['game_data'] = game_data
+        if apply_battle_pass_monthly_reset_if_needed(game_data):
+            save_accounts_data(accounts)
+        inventaire_loaded = dict(game_data.get('inventaire_items', {}) or {})
+        strip_capacites_from_inventaire(inventaire_loaded)
+        migrate_legacy_inventaire_items(inventaire_loaded)
+        pouvoir_loaded = migrate_legacy_item_list(list(game_data.get('pouvoir_items', []) or []))
+        return (
+            pouvoir_loaded,
+            game_data.get('gadget_items', []),
+            game_data.get('objet_items', []),
+            game_data.get('capacite_items', []),
+            inventaire_loaded,
+            game_data.get('jeton_poche', 0),
+            game_data.get('crown_poche', 0),
+            game_data.get('bon_marche_ameliore', False),
+            int(game_data.get('battle_pass_xp', 0)) if isinstance(game_data.get('battle_pass_xp', 0), (int, float)) else 0,
+            list(game_data.get('battle_pass_claimed_rewards', []) or []),
+            int(game_data.get('gemme_poche', 0)) if isinstance(game_data.get('gemme_poche', 0), (int, float)) else 0,
+            list(game_data.get('used_stars', []) or []),
+            list(game_data.get('battle_pass_plus_claimed_rewards', []) or []),
+            list(game_data.get('used_stars_plus', []) or []),
+            bool(game_data.get('pass_plus_purchased', False)),
+            game_data.get('last_daily_reward_date', ''),
+            int(game_data.get('login_streak', 0)) if isinstance(game_data.get('login_streak', 0), (int, float)) else 0,
+            game_data.get('last_login_date', ''),
+            game_data.get('streak_claimed_milestones', []),
+        )
+    return [], [], [], [], {}, 0, 0, False, 0, [], 0, [], [], [], False, '', 0, '', []
+
+def all_battle_pass_rewards_claimed(battle_pass_claimed_rewards, used_stars, max_level=30):
+    """Vérifie si toutes les récompenses du battle pass ont été récupérées"""
+    for level in range(1, max_level + 1):
+        if level not in battle_pass_claimed_rewards and level not in used_stars:
+            return False
+    return True
+
+def auto_save_account_data(account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards=None, gemme_poche=0, used_stars=None, accounts_list=None, battle_pass_plus_claimed_rewards=None, used_stars_plus=None, pass_plus_purchased=False, last_daily_reward_date=None, login_streak=None, last_login_date=None, streak_claimed_milestones=None, game_character=None, owned_skins=None, owned_accessories=None, equipped_accessories=None):
+    """Sauvegarde automatiquement les données du compte actuel"""
+    if account_index is not None:
+        if battle_pass_claimed_rewards is None:
+            battle_pass_claimed_rewards = []
+        if used_stars is None:
+            used_stars = []
+        if battle_pass_plus_claimed_rewards is None:
+            battle_pass_plus_claimed_rewards = []
+        if used_stars_plus is None:
+            used_stars_plus = []
+        save_game_data_for_account(account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts_list, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
