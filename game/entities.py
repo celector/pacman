@@ -528,19 +528,29 @@ def _ghost_rel_sides(direction):
     return fwd, left, right
 
 def _ghost_step_pos(x, y, direction):
-    """Prochaine case en appliquant le wrap horizontal."""
+    """Prochaine case en appliquant le wrap horizontal et vertical."""
     nx = x + direction[0]
     ny = y + direction[1]
     if nx < 0:
         nx = GRID_WIDTH - 1
     elif nx >= GRID_WIDTH:
         nx = 0
+    if ny < 0:
+        ny = GRID_HEIGHT - 1
+    elif ny >= GRID_HEIGHT:
+        ny = 0
     return nx, ny
 
-def _ghost_dir_wraps(x, direction):
-    """True si ce pas horizontal traverse le bord (téléportation)."""
+def _ghost_dir_wraps(x, direction, y=None):
+    """True si ce pas traverse un bord (horizontal ou vertical)."""
     nx = x + direction[0]
-    return nx < 0 or nx >= GRID_WIDTH
+    if nx < 0 or nx >= GRID_WIDTH:
+        return True
+    if y is not None:
+        ny = y + direction[1]
+        if ny < 0 or ny >= GRID_HEIGHT:
+            return True
+    return False
 
 def _ghost_recent_penalty(ghost, direction):
     """Pénalise les cases récemment visitées pour casser les boucles."""
@@ -575,17 +585,17 @@ def _ghost_choose_junction(ghost, maze, prefer_target=None):
 
     # Pendant le cooldown : interdire un nouveau wrap s'il existe une autre issue
     if cooldown > 0 and open_frl:
-        no_wrap = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d)]
+        no_wrap = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d, ghost.y)]
         if no_wrap:
             open_frl = no_wrap
         else:
             back = (-fwd[0], -fwd[1])
-            if ghost.can_move(back, maze) and not _ghost_dir_wraps(ghost.x, back):
+            if ghost.can_move(back, maze) and not _ghost_dir_wraps(ghost.x, back, ghost.y):
                 return back
 
     # Sur le bord : préférer entrer dans la map plutôt que re-TP
-    if ghost.x in (0, GRID_WIDTH - 1) and open_frl:
-        into_map = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d)]
+    if (ghost.x in (0, GRID_WIDTH - 1) or ghost.y in (0, GRID_HEIGHT - 1)) and open_frl:
+        into_map = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d, ghost.y)]
         if into_map:
             open_frl = into_map
 
@@ -606,7 +616,7 @@ def _ghost_choose_junction(ghost, maze, prefer_target=None):
             def closer(d):
                 nx, ny = _ghost_step_pos(ghost.x, ghost.y, d)
                 dist = abs(nx - tx) + abs(ny - ty)
-                if _ghost_dir_wraps(ghost.x, d):
+                if _ghost_dir_wraps(ghost.x, d, ghost.y):
                     dist += GRID_WIDTH
                 dist += _ghost_recent_penalty(ghost, d)
                 return dist
@@ -627,7 +637,7 @@ def _ghost_choose_junction(ghost, maze, prefer_target=None):
 
     back = (-fwd[0], -fwd[1])
     if ghost.can_move(back, maze):
-        if cooldown > 0 and _ghost_dir_wraps(ghost.x, back):
+        if cooldown > 0 and _ghost_dir_wraps(ghost.x, back, ghost.y):
             return (0, 0)
         return back
     return (0, 0)
@@ -745,11 +755,11 @@ def _ghost_pick_dir_puenteur_avoid(ghost, maze, tx, ty):
     open_frl = [d for d in (fwd, left, right) if ghost.can_move(d, maze)]
     cooldown = getattr(ghost, "_wrap_cooldown", 0) or 0
     if cooldown > 0 and open_frl:
-        no_wrap = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d)]
+        no_wrap = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d, ghost.y)]
         if no_wrap:
             open_frl = no_wrap
-    if ghost.x in (0, GRID_WIDTH - 1) and open_frl:
-        into_map = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d)]
+    if (ghost.x in (0, GRID_WIDTH - 1) or ghost.y in (0, GRID_HEIGHT - 1)) and open_frl:
+        into_map = [d for d in open_frl if not _ghost_dir_wraps(ghost.x, d, ghost.y)]
         if into_map:
             open_frl = into_map
 
@@ -777,47 +787,70 @@ def _ghost_pick_dir_wander(ghost, maze):
     return _ghost_choose_junction(ghost, maze, prefer_target=None)
 
 def _ghost_follow_custom_path(ghost, maze):
-    """Suit strictement le chemin (créatif / patrouille)."""
+    """Suit strictement le chemin programmé (boucle si fermé, aller-retour si ouvert)."""
     if not ghost.path:
         return _ghost_choose_junction(ghost, maze)
     n = len(ghost.path)
-    if n == 1:
-        # Une seule case : rester une fois dessus
-        if (ghost.x, ghost.y) == ghost.path[0]:
-            return (0, 0)
-        return _ghost_choose_junction(ghost, maze, prefer_target=ghost.path[0])
-
     pos = (ghost.x, ghost.y)
-    # Une fois arrivé sur la case cible, passer à la suivante (une seule fois)
-    if pos == ghost.path[ghost.path_index % n]:
-        if getattr(ghost, "_path_arrived_index", None) != ghost.path_index:
-            ghost._path_arrived_index = ghost.path_index
-            ghost.path_index = (ghost.path_index + 1) % n
-    elif pos in ghost.path:
-        # Resynchroniser si on est sur une autre case du chemin
-        for i, cell in enumerate(ghost.path):
-            if cell == pos:
-                if getattr(ghost, "_path_arrived_index", None) != i:
-                    ghost._path_arrived_index = i
-                    ghost.path_index = (i + 1) % n
-                break
+    if n == 1:
+        if pos == ghost.path[0]:
+            return (0, 0)
+        d = _ghost_bfs_next_direction(ghost, maze, ghost.path[0][0], ghost.path[0][1])
+        return d if d is not None else _ghost_choose_junction(ghost, maze, prefer_target=ghost.path[0])
+
+    # Chemin fermé si la dernière case rejoint la première (identique ou adjacente, wrap inclus)
+    is_closed = (
+        ghost.path[-1] == ghost.path[0]
+        or _ghost_dir_between(ghost.path[-1][0], ghost.path[-1][1], ghost.path[0][0], ghost.path[0][1]) is not None
+    )
+    step_dir = getattr(ghost, "_path_step", 1)
+    if step_dir not in (1, -1):
+        step_dir = 1
+        ghost._path_step = 1
+
+    idx = ghost.path_index % n
+    if pos == ghost.path[idx]:
+        if is_closed:
+            idx = (idx + 1) % n
+            if ghost.path[idx] == pos and n > 2:
+                idx = (idx + 1) % n
+        else:
+            next_idx = idx + step_dir
+            if next_idx >= n:
+                step_dir = -1
+                next_idx = n - 2
+            elif next_idx < 0:
+                step_dir = 1
+                next_idx = 1
+            ghost._path_step = step_dir
+            idx = next_idx
+        ghost.path_index = idx
 
     target = ghost.path[ghost.path_index % n]
-    dx = target[0] - ghost.x
-    dy = target[1] - ghost.y
-    # Adjacent sans wrap forcé en demi-tour
-    if abs(dx) + abs(dy) == 1:
-        step = (int(dx), int(dy))
-        opposite = (-ghost.direction[0], -ghost.direction[1]) if ghost.direction != (0, 0) else None
-        if step != opposite and ghost.can_move(step, maze):
-            return step
-        if step == opposite and ghost.can_move(step, maze):
-            # Demi-tour sur chemin seulement si pas d'autre issue
-            fwd, left, right = _ghost_rel_sides(ghost.direction)
-            if not any(ghost.can_move(d, maze) for d in (fwd, left, right)):
-                return step
-    # Case suivante via wrap ou non adjacente : règles carrefour (anti ping-pong)
-    return _ghost_choose_junction(ghost, maze, prefer_target=target)
+    if target == pos:
+        return (0, 0)
+
+    # 1) Case cible adjacente (wrap horizontal et vertical inclus) : la suivre strictement
+    d = _ghost_dir_between(ghost.x, ghost.y, target[0], target[1])
+    if d is not None and ghost.can_move(d, maze):
+        return d
+
+    # 2) Hors du chemin ou détour nécessaire : rejoindre la cible par BFS
+    d = _ghost_bfs_next_direction(ghost, maze, target[0], target[1])
+    if d is not None and ghost.can_move(d, maze):
+        return d
+
+    # 3) Si la cible est bloquée (ex: mur temporaire), inverser sur un chemin ouvert
+    if not is_closed and n >= 2:
+        ghost._path_step = -step_dir
+        alt_idx = max(0, min(n - 1, ghost.path_index + ghost._path_step))
+        alt = ghost.path[alt_idx]
+        d_alt = _ghost_dir_between(ghost.x, ghost.y, alt[0], alt[1])
+        if d_alt is not None and ghost.can_move(d_alt, maze):
+            ghost.path_index = alt_idx
+            return d_alt
+
+    return (0, 0)
 
 def _ghost_eject_from_wall(ghost, maze):
     """Si le fantôme est dans un mur, le place sur la case libre la plus proche."""
@@ -869,6 +902,7 @@ class Ghost:
         # Chemin prédéfini uniquement si custom_path (créatif)
         self.path = None
         self.path_index = 0
+        self._path_step = 1
         self._wrap_cooldown = 0  # après un TP : pas le reprendre / quitter le couloir
         self._recent_cells = []  # mémoire courte anti-boucle
     
@@ -885,6 +919,10 @@ class Ghost:
         else:
             return
         if not self.path:
+            return
+        self._path_step = 1
+        if (self.x, self.y) == self.path[0]:
+            self.path_index = 0
             return
         min_dist = float('inf')
         closest_index = 0
@@ -957,14 +995,13 @@ class Ghost:
                     agg = getattr(self, "ranked_aggression", 0.75)
                     ghost_chase_direction(self, maze, pacman_pos, agg)
                     self._last_decide_pos = (self.x, self.y)
-            # Chemin créatif uniquement : suivre le chemin demandé
+            # Chemin créatif uniquement : suivre strictement le chemin demandé à chaque pas
             elif self.custom_path or (self.mode == "patrol" and self.path):
                 if self.path is None and self.custom_path:
                     self.set_path(maze)
                 if self.path:
-                    if self._needs_junction_decision(maze):
-                        self.direction = _ghost_follow_custom_path(self, maze)
-                        self._last_decide_pos = (self.x, self.y)
+                    self.direction = _ghost_follow_custom_path(self, maze)
+                    self._last_decide_pos = (self.x, self.y)
                 else:
                     if self._needs_junction_decision(maze):
                         self.direction = _ghost_pick_dir_wander(self, maze)
@@ -1012,11 +1049,12 @@ class Ghost:
         if self.direction != (0, 0) and not self.can_move(self.direction, maze):
             self.direction = _ghost_choose_junction(self, maze)
             self._last_decide_pos = (self.x, self.y)
-        # Cooldown TP : ne pas enchaîner un wrap même en ligne droite
+        # Cooldown TP : ne pas enchaîner un wrap même en ligne droite (hors chemin programmé)
         if (
-            getattr(self, "_wrap_cooldown", 0) > 0
+            not self.custom_path
+            and getattr(self, "_wrap_cooldown", 0) > 0
             and self.direction != (0, 0)
-            and _ghost_dir_wraps(self.x, self.direction)
+            and _ghost_dir_wraps(self.x, self.direction, self.y)
         ):
             self.direction = _ghost_choose_junction(self, maze)
             self._last_decide_pos = (self.x, self.y)
@@ -1026,7 +1064,7 @@ class Ghost:
             if is_red_slow and (self.steps % 3) != 0:
                 pass
             else:
-                will_wrap = _ghost_dir_wraps(self.x, self.direction)
+                will_wrap = _ghost_dir_wraps(self.x, self.direction, self.y)
                 self.x += self.direction[0]
                 self.y += self.direction[1]
                 if self.x < 0:
@@ -1034,12 +1072,12 @@ class Ghost:
                 elif self.x >= GRID_WIDTH:
                     self.x = 0
                 if self.y < 0:
-                    self.y = 0
-                elif self.y >= GRID_HEIGHT:
                     self.y = GRID_HEIGHT - 1
-                if will_wrap:
+                elif self.y >= GRID_HEIGHT:
+                    self.y = 0
+                if will_wrap and not self.custom_path:
                     # Assez long pour traverser + ne pas enchaîner le TP opposé
-                    self._wrap_cooldown = GRID_WIDTH + 8
+                    self._wrap_cooldown = max(GRID_WIDTH, GRID_HEIGHT) + 8
                     self._last_decide_pos = None  # permettre un virage au 1er carrefour
                 elif self._wrap_cooldown > 0:
                     self._wrap_cooldown -= 1
@@ -1056,16 +1094,11 @@ class Ghost:
         new_x = self.x + direction[0]
         new_y = self.y + direction[1]
         
-        # Téléportation horizontale aux bords
-        if new_x < 0 or new_x >= GRID_WIDTH:
-            # Case d'arrivée après wrap
-            wrap_x = GRID_WIDTH - 1 if new_x < 0 else 0
-            if new_y < 0 or new_y >= GRID_HEIGHT:
-                return False
-            return maze[new_y][wrap_x] != 1
-        
-        if new_y < 0 or new_y >= GRID_HEIGHT:
-            return False
+        # Téléportation horizontale et verticale aux bords
+        if new_x < 0 or new_x >= GRID_WIDTH or new_y < 0 or new_y >= GRID_HEIGHT:
+            wrap_x = new_x % GRID_WIDTH
+            wrap_y = new_y % GRID_HEIGHT
+            return maze[wrap_y][wrap_x] != 1
         
         return maze[new_y][new_x] != 1
     
@@ -1214,15 +1247,11 @@ def ghost_is_out(ghost):
     return bool(getattr(ghost, "eyes", False) or getattr(ghost, "orbe_despawn_timer", 0) > 0)
 
 def _open_neighbors(maze, x, y):
-    """Cases praticables autour, avec le passage horizontal aux bords."""
+    """Cases praticables autour, avec passage aux bords horizontal et vertical."""
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        nx = x + dx
-        ny = y + dy
-        if nx < 0:
-            nx = GRID_WIDTH - 1
-        elif nx >= GRID_WIDTH:
-            nx = 0
-        if 0 <= ny < GRID_HEIGHT and maze[ny][nx] != 1:
+        nx = (x + dx) % GRID_WIDTH
+        ny = (y + dy) % GRID_HEIGHT
+        if maze[ny][nx] != 1:
             yield nx, ny
 
 def _reachable_cells(maze, x, y):
@@ -1694,6 +1723,10 @@ def respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus=0, spawn=None)
         ghost.eyes = False
         ghost.orbe_despawn_timer = 0
         ghost.direction = random.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
+        if getattr(ghost, "custom_path", None):
+            ghost.path_index = 0
+            ghost._path_step = 1
+            ghost._path_arrived_index = None
     return pacman, 30 + invincibilite_bonus  # Retourner aussi le timer d'invincibilité (3 secondes + bonus)
 
 def start_game_with_difficulty(difficulty, inventaire_items, capacite_items, invincibilite_bonus, ghosts):

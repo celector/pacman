@@ -2783,6 +2783,7 @@ def main():
                             for mode_id, rect in ghost_movement_mode_buttons.items():
                                 if rect.collidepoint(mouse_pos):
                                     set_creative_ghost_mode(creative_ghosts, sprite_selected_index, mode_id)
+                                    snapshot_current_creative_floor()
                                     save_creative_level(
                                         creative_maze, creative_ghosts, current_account_index, creative_spawn,
                                         creative_teleports, creative_gravity, creative_player_teleports,
@@ -2794,6 +2795,7 @@ def main():
                             set_creative_ghost_custom_path(
                                 creative_ghosts, sprite_selected_index, ghost_path_draft
                             )
+                            snapshot_current_creative_floor()
                             save_creative_level(
                                 creative_maze, creative_ghosts, current_account_index, creative_spawn,
                                 creative_teleports, creative_gravity, creative_player_teleports,
@@ -6911,6 +6913,10 @@ def main():
                         front_x = GRID_WIDTH - 1
                     elif front_x >= GRID_WIDTH:
                         front_x = 0
+                    if front_y < 0:
+                        front_y = GRID_HEIGHT - 1
+                    elif front_y >= GRID_HEIGHT:
+                        front_y = 0
                 
                 # Bonus "lunette" (toujours actif si acheté) avec longue vue
                 lunette_level = capacite_items.count("lunette") if capacite_items else 0
@@ -6930,21 +6936,13 @@ def main():
                         directions.append((pacman.x, pacman.y - d))  # Haut
                     # Gérer la téléportation aux bords pour chaque direction
                     for i, (dx, dy) in enumerate(directions):
-                        if dx < 0:
-                            directions[i] = (GRID_WIDTH - 1, dy)
-                        elif dx >= GRID_WIDTH:
-                            directions[i] = (0, dy)
+                        directions[i] = (dx % GRID_WIDTH, dy % GRID_HEIGHT)
                 elif has_longue_vue and pacman.direction != (0, 0):
                     # Devant pour la longue vue simple avec distance augmentée par lunette
                     directions = []
                     for d in range(1, distance + 1):
-                        dir_x = pacman.x + pacman.direction[0] * d
-                        dir_y = pacman.y + pacman.direction[1] * d
-                        # Gérer la téléportation aux bords
-                        if dir_x < 0:
-                            dir_x = GRID_WIDTH - 1
-                        elif dir_x >= GRID_WIDTH:
-                            dir_x = 0
+                        dir_x = (pacman.x + pacman.direction[0] * d) % GRID_WIDTH
+                        dir_y = (pacman.y + pacman.direction[1] * d) % GRID_HEIGHT
                         directions.append((dir_x, dir_y))
                 
                 # Vérifier si Pacman mange un point (à sa position ou devant si longue vue)
@@ -7969,20 +7967,12 @@ def main():
                             directions.append((pacman.x, pacman.y - d))  # Haut
                         # Gérer la téléportation aux bords pour chaque direction
                         for i, (dx, dy) in enumerate(directions):
-                            if dx < 0:
-                                directions[i] = (GRID_WIDTH - 1, dy)
-                            elif dx >= GRID_WIDTH:
-                                directions[i] = (0, dy)
+                            directions[i] = (dx % GRID_WIDTH, dy % GRID_HEIGHT)
                     elif has_longue_vue and pacman.direction != (0, 0):
                         # Devant pour la longue vue simple avec distance augmentée par lunette
                         for d in range(1, distance + 1):
-                            dir_x = pacman.x + pacman.direction[0] * d
-                            dir_y = pacman.y + pacman.direction[1] * d
-                            # Gérer la téléportation aux bords
-                            if dir_x < 0:
-                                dir_x = GRID_WIDTH - 1
-                            elif dir_x >= GRID_WIDTH:
-                                dir_x = 0
+                            dir_x = (pacman.x + pacman.direction[0] * d) % GRID_WIDTH
+                            dir_y = (pacman.y + pacman.direction[1] * d) % GRID_HEIGHT
                             directions.append((dir_x, dir_y))
                     
                     # Si longue vue est équipée et le fantôme est dans une direction valide ET vulnérable, on peut le manger
