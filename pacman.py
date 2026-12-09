@@ -10283,8 +10283,8 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     # Rectangle de clic pour le cercle avatar (initialisé à None)
     avatar_circle_rect = None
     
-    # Afficher un cercle avec le fond de police et l'avatar à l'intérieur si défini
-    if player_name:
+    # Afficher un cercle avec le fond de police et l'avatar à l'intérieur si défini (uniquement en édition de profil)
+    if editing_profile and player_name:
         # Zone de profil en haut à gauche
         profile_y = 200
         profile_x = 50
@@ -19785,9 +19785,9 @@ def main():
                         if player_name and selected_avatar and selected_font:
                             creer_compte_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 3, button_width, button_height)
                         
-                        # Calculer le rectangle du cercle avatar si un nom est défini
+                        # Calculer le rectangle du cercle avatar si un nom est défini (uniquement en édition de profil)
                         avatar_circle_rect = None
-                        if player_name:
+                        if editing_profile and player_name:
                             profile_y = 200
                             profile_x = 50
                             circle_radius = 50
