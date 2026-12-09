@@ -3351,20 +3351,62 @@ def apply_cosmetic_unlock_reconciliation(accounts):
 
 
 def _draw_font_padlock(screen, rect):
-    """Dessine un cadenas centré sur une case de font/avatar verrouillée."""
-    cx, cy = rect.centerx, rect.centery
-    lock_w = max(14, rect.width // 3)
-    lock_h = max(12, rect.height // 4)
-    body = pygame.Rect(cx - lock_w // 2, cy - lock_h // 5, lock_w, lock_h)
-    # Ombre légère
-    pygame.draw.rect(screen, (20, 20, 30), body.move(2, 2), border_radius=3)
-    pygame.draw.rect(screen, (255, 215, 60), body, border_radius=3)
-    pygame.draw.arc(
-        screen, (255, 215, 60),
-        (cx - lock_w // 3, cy - lock_h - 4, lock_w * 2 // 3, lock_h + 6),
-        0, math.pi, max(2, lock_w // 8),
+    """Cadenas doré brillant, lisible au centre d'un avatar verrouillé."""
+    size = max(36, min(rect.width, rect.height) * 3 // 4)
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    cx = size // 2
+    cy = size // 2 + 1
+    badge_r = size // 2 - 1
+    pygame.draw.circle(surf, (12, 8, 20, 150), (cx + 1, cy + 2), badge_r)
+    pygame.draw.circle(surf, (8, 6, 16, 210), (cx, cy), badge_r)
+    pygame.draw.circle(surf, (255, 214, 90, 235), (cx, cy), badge_r, max(2, size // 16))
+
+    body_w = int(size * 0.46)
+    body_h = int(size * 0.34)
+    body = pygame.Rect(cx - body_w // 2, cy - body_h // 10, body_w, body_h)
+    gold_top = (255, 242, 170)
+    gold_bot = (176, 104, 16)
+    body_surf = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
+    for y in range(body_h):
+        t = y / max(1, body_h - 1)
+        col = tuple(int(gold_top[i] + (gold_bot[i] - gold_top[i]) * t) for i in range(3))
+        pygame.draw.line(body_surf, col, (0, y), (body_w, y))
+    radius = max(5, body_w // 5)
+    mask = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
+    pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
+    body_surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    gloss_h = max(4, body_h // 2)
+    gloss = pygame.Surface((body_w - 6, gloss_h), pygame.SRCALPHA)
+    pygame.draw.ellipse(gloss, (255, 255, 255, 110), gloss.get_rect())
+    body_surf.blit(gloss, (3, 1))
+    surf.blit(body_surf, body.topleft)
+    pygame.draw.rect(surf, (110, 62, 8), body, max(1, size // 28), border_radius=radius)
+
+    sh_w = int(body_w * 0.62)
+    sh_h = int(body_h * 1.05)
+    shackle = pygame.Rect(cx - sh_w // 2, body.top - sh_h + max(3, size // 18), sh_w, sh_h)
+    thick = max(3, size // 10)
+    pygame.draw.arc(surf, (120, 72, 12), shackle.move(1, 1), 0.05, math.pi - 0.05, thick)
+    pygame.draw.arc(surf, (255, 228, 120), shackle, 0.05, math.pi - 0.05, thick)
+    inner = shackle.inflate(-thick + 1, -thick // 2)
+    if inner.width > 6 and inner.height > 6:
+        pygame.draw.arc(surf, (255, 248, 210), inner, 0.4, math.pi - 0.4, max(1, thick // 3))
+
+    hole_r = max(2, body_w // 8)
+    hole = (cx, body.centery)
+    pygame.draw.circle(surf, (42, 22, 6), hole, hole_r)
+    slot_w = max(2, hole_r // 2)
+    pygame.draw.polygon(
+        surf,
+        (42, 22, 6),
+        [
+            (cx - slot_w, hole[1] + 1),
+            (cx + slot_w, hole[1] + 1),
+            (cx + hole_r, hole[1] + hole_r * 2),
+            (cx - hole_r, hole[1] + hole_r * 2),
+        ],
     )
-    pygame.draw.circle(screen, (60, 40, 10), (cx, cy + 2), max(2, lock_w // 8))
+    screen.blit(surf, surf.get_rect(center=rect.center))
 
 
 def ensure_account_structure(account):
@@ -10211,7 +10253,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
             unlocked = is_avatar_unlocked(path, owned_avatars, account_index)
             if not unlocked:
                 dim = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-                dim.fill((0, 0, 0, 150))
+                dim.fill((0, 0, 0, 90))
                 screen.blit(dim, rect.topleft)
                 _draw_font_padlock(screen, rect)
                 if rect.collidepoint(mouse_pos):
