@@ -2361,31 +2361,58 @@ def is_shop_item_available(item, active_event=None, today=None):
     return str(season) == str(get_active_shop_season(today))
 
 
-def seasonal_skins_for_display(owned_skins=None):
-    """Uniquement les skins de l'événement en cours (pas la canicule en hiver)."""
+def remember_cosmetic(accounts, account_index, item_id):
+    """Garde la trace d'un skin ou accessoire déjà obtenu, même après une vente."""
+    if not item_id or accounts is None or account_index is None:
+        return
+    if not (0 <= account_index < len(accounts)):
+        return
+    seen = accounts[account_index].setdefault("seen_cosmetics", [])
+    if item_id not in seen:
+        seen.append(item_id)
+
+
+def cosmetic_had_once(item_id, owned, seen_ids, with_anim=False):
+    """True si ce compte a déjà eu cet objet au moins une fois."""
+    keys = {item_id}
+    if with_anim:
+        keys.add(item_id + "_anim")
+    owned = set(owned or [])
+    seen_ids = set(seen_ids or [])
+    return bool(keys & owned or keys & seen_ids)
+
+
+def seasonal_skins_for_display(owned_skins=None, seen_ids=None):
+    """Événement en cours, ou un skin déjà obtenu au moins une fois."""
     refresh_live_event_catalog()
     out = []
     seen = set()
     for skin in list(_LIVE_SKINS) + list(SEASONAL_SKINS):
         sid = skin["id"]
-        if sid in seen or not is_shop_item_available(skin):
+        if sid in seen:
+            continue
+        had = cosmetic_had_once(sid, owned_skins, seen_ids, with_anim=True)
+        if not is_shop_item_available(skin) and not had:
             continue
         out.append(skin)
         seen.add(sid)
     return out
 
 
-def seasonal_accessories_for_display(owned_accessories=None):
-    """Uniquement les accessoires de l'événement en cours."""
+def seasonal_accessories_for_display(owned_accessories=None, seen_ids=None):
+    """Événement en cours, ou un accessoire déjà obtenu au moins une fois."""
     owned_accessories = owned_accessories or []
     refresh_live_event_catalog()
     out = []
     seen = set()
     for acc in list(_LIVE_ACCESSORIES) + list(SEASONAL_ACCESSORIES):
-        if acc.get("legacy") and acc["id"] not in owned_accessories:
-            continue
         aid = acc["id"]
-        if aid in seen or not is_shop_item_available(acc):
+        if aid in seen:
+            continue
+        had = cosmetic_had_once(aid, owned_accessories, seen_ids)
+        if acc.get("legacy") and not had:
+            continue
+        if not is_shop_item_available(acc) and not had:
             continue
         out.append(acc)
         seen.add(aid)
@@ -11323,7 +11350,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
                    bon_marche_ameliore=False, owned_skins=None, owned_accessories=None, equipped_accessories=None,
                    market_search="", market_selected_slot=None, market_price_p="", market_price_c="", market_price_g="",
                    market_focus=None, market_listings=None, seller_index=None, seller_name="",
-                   market_scroll_left=0, market_scroll_right=0):
+                   market_scroll_left=0, market_scroll_right=0, seen_cosmetics=None):
     """Hub Skin à onglets : RETOUR + onglets collés en haut, contenu en dessous."""
     if inventaire_items is None:
         inventaire_items = {}
@@ -11425,7 +11452,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
         season_y = content_top + 300
         row3 = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
         screen.blit(row3, row3.get_rect(center=(WINDOW_WIDTH // 2, season_y)))
-        seasonal_row_skins = seasonal_skins_for_display(owned_skins)
+        seasonal_row_skins = seasonal_skins_for_display(owned_skins, seen_cosmetics)
         if seasonal_row_skins:
             first = seasonal_row_skins[:5]
             rest = seasonal_row_skins[5:]
@@ -11475,7 +11502,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
             row_y += 100
 
         # Rangée événement (plusieurs accessoires auto)
-        seasonal_items = seasonal_accessories_for_display(owned_accessories)
+        seasonal_items = seasonal_accessories_for_display(owned_accessories, seen_cosmetics)
         title = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
         screen.blit(title, (20, row_y))
         icon_y = row_y + 44
@@ -18675,6 +18702,7 @@ def main():
                             owned_skins = list(accounts[current_account_index].get('game_data', {}).get('owned_skins', []))
                             if game_character in SHAPE_SKIN_IDS and game_character not in owned_skins:
                                 owned_skins.append(game_character)
+                                remember_cosmetic(accounts, current_account_index, game_character)
                             owned_accessories = list(accounts[current_account_index].get('game_data', {}).get('owned_accessories', []))
                             _eq = accounts[current_account_index].get('game_data', {}).get('equipped_accessories', {}) or {}
                             equipped_accessories = {
@@ -19752,6 +19780,7 @@ def main():
                                             crown_poche -= need_c
                                             gemme_poche -= need_g
                                             owned_skins.append(skin_id)
+                                            remember_cosmetic(accounts, current_account_index, skin_id)
                                             game_character = skin_id
                                             note_skin_acquired(skin_id)
                                             reward_animations.append({
@@ -19809,6 +19838,7 @@ def main():
                                             crown_poche -= need_c
                                             gemme_poche -= need_g
                                             owned_accessories.append(acc_id)
+                                            remember_cosmetic(accounts, current_account_index, acc_id)
                                             equipped_accessories[slot] = acc_id
                                             reward_animations.append({
                                                 'text': f"Accessoire acheté ! -{need_p}p -{need_c}c -{need_g}g",
@@ -19911,6 +19941,7 @@ def main():
                                                 if listing.get("item_category") == "skin":
                                                     skin_id = listing["item_type"]
                                                     if skin_id in owned_skins:
+                                                        remember_cosmetic(accounts, current_account_index, skin_id)
                                                         owned_skins.remove(skin_id)
                                                     if game_character == skin_id:
                                                         game_character = DEFAULT_GAME_CHARACTER
@@ -19919,6 +19950,7 @@ def main():
                                                 elif listing.get("item_category") == "accessory":
                                                     acc_id = listing["item_type"]
                                                     if acc_id in owned_accessories:
+                                                        remember_cosmetic(accounts, current_account_index, acc_id)
                                                         owned_accessories.remove(acc_id)
                                                     acc = ACCESSORY_BY_ID.get(acc_id)
                                                     if acc and equipped_accessories.get(acc["type"]) == acc_id:
@@ -19957,8 +19989,10 @@ def main():
                                             if save_marketplace(remaining):
                                                 if category == "skin" and item_type and item_type not in owned_skins:
                                                     owned_skins.append(item_type)
+                                                    remember_cosmetic(accounts, current_account_index, item_type)
                                                 elif category == "accessory" and item_type and item_type not in owned_accessories:
                                                     owned_accessories.append(item_type)
+                                                    remember_cosmetic(accounts, current_account_index, item_type)
                                                 if current_account_index is not None:
                                                     auto_save_account_data(
                                                         current_account_index, pouvoir_items, gadget_items, objet_items,
@@ -20026,6 +20060,7 @@ def main():
                                                         gemme_poche -= pg
                                                         if category == "skin":
                                                             owned_skins.append(item_type)
+                                                            remember_cosmetic(accounts, current_account_index, item_type)
                                                             game_character = item_type
                                                             note_skin_acquired(item_type)
                                                             if current_account_index is not None and 0 <= current_account_index < len(accounts):
@@ -20034,6 +20069,7 @@ def main():
                                                                     unlock_trophy(TROPHY_SECRET_REVENDRE, "Revendre")
                                                         else:
                                                             owned_accessories.append(item_type)
+                                                            remember_cosmetic(accounts, current_account_index, item_type)
                                                             acc = ACCESSORY_BY_ID.get(item_type)
                                                             if acc:
                                                                 equipped_accessories[acc["type"]] = item_type
@@ -25052,6 +25088,11 @@ def main():
                 seller_name=player_name or "",
                 market_scroll_left=market_scroll_left,
                 market_scroll_right=market_scroll_right,
+                seen_cosmetics=(
+                    accounts[current_account_index].get("seen_cosmetics")
+                    if current_account_index is not None and 0 <= current_account_index < len(accounts)
+                    else None
+                ),
             )
             draw_reward_animation(screen, reward_animations)
         elif current_state == SETTINGS_MENU:
