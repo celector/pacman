@@ -159,30 +159,28 @@ for base_maze in base_mazes:
     MAZES.append([row[:] for row in base_maze])
 
 def find_path_between(maze, start, target):
-    """Trouve un chemin accessible entre deux points en utilisant BFS"""
+    """Trouve un chemin accessible entre deux points en utilisant BFS (wrap des bords inclus)."""
     if start == target:
         return [start]
-    
+
     queue = [(start, [start])]
     visited = {start}
     directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-    
+
     while queue:
         (x, y), path = queue.pop(0)
-        
+
         for dx, dy in directions:
-            new_x = x + dx
-            new_y = y + dy
-            
-            # Vérifier les limites et si c'est accessible
-            if 0 <= new_x < GRID_WIDTH and 0 <= new_y < GRID_HEIGHT:
-                if maze[new_y][new_x] != 1:  # Pas un mur
-                    if (new_x, new_y) == target:
-                        return path + [(new_x, new_y)]
-                    if (new_x, new_y) not in visited:
-                        visited.add((new_x, new_y))
-                        queue.append(((new_x, new_y), path + [(new_x, new_y)]))
-    
+            new_x = (x + dx) % GRID_WIDTH
+            new_y = (y + dy) % GRID_HEIGHT
+
+            if maze[new_y][new_x] != 1:  # Pas un mur
+                if (new_x, new_y) == target:
+                    return path + [(new_x, new_y)]
+                if (new_x, new_y) not in visited:
+                    visited.add((new_x, new_y))
+                    queue.append(((new_x, new_y), path + [(new_x, new_y)]))
+
     return None  # Pas de chemin trouvé
 
 class Pacman:
@@ -205,11 +203,15 @@ class Pacman:
         if self.can_move(self.direction, maze):
             self.x += self.direction[0]
             self.y += self.direction[1]
-            # Téléportation aux bords
+            # Téléportation aux bords (côtés et haut/bas)
             if self.x < 0:
                 self.x = GRID_WIDTH - 1
             elif self.x >= GRID_WIDTH:
                 self.x = 0
+            if self.y < 0:
+                self.y = GRID_HEIGHT - 1
+            elif self.y >= GRID_HEIGHT:
+                self.y = 0
         
         # Animation de la bouche
         self.mouth_angle += 5
@@ -221,12 +223,9 @@ class Pacman:
         new_x = self.x + direction[0]
         new_y = self.y + direction[1]
         
-        # Téléportation aux bords
-        if new_x < 0 or new_x >= GRID_WIDTH:
+        # Téléportation aux bords (côtés et haut/bas)
+        if new_x < 0 or new_x >= GRID_WIDTH or new_y < 0 or new_y >= GRID_HEIGHT:
             return True
-        
-        if new_y < 0 or new_y >= GRID_HEIGHT:
-            return False
         
         return maze[new_y][new_x] != 1
     
