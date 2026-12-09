@@ -2919,7 +2919,10 @@ def _scan_avatar_image_files():
     """Liste triée des images d'avatar (dossier avatar/)."""
     files = _scan_image_dir(AVATAR_DIR)
     # Remettre les avatars ; exclure seulement memes / assets parasites
-    blocked = ("pastille", "cerise", "67", "image-", "super_67", "fatome_epee", "le_super")
+    blocked = (
+        "pastille", "cerise", "67", "image-", "super_67", "fatome_epee", "le_super",
+        "avatar_muncher", "preview.webp", "char_pr", "avatar pacman",
+    )
     return [
         p for p in files
         if not any(b in os.path.basename(p).lower() for b in blocked)
@@ -2958,8 +2961,7 @@ def get_character_roster():
     if _character_roster_cache is not None:
         return _character_roster_cache
     roster = [
-        {"id": "char_pacman", "name": "Hex", "paths": _avatar_paths("avatar_muncher.png", "avatar pacman simple.png"), "color": (255, 255, 0)},
-        {"id": "char_pr", "name": "PR", "paths": _avatar_paths("char_pr.png"), "color": (70, 120, 220)},
+        {"id": "char_pacman", "name": "Hex", "paths": (), "color": (255, 255, 0)},
         {"id": "avatar1", "name": "Fantôme", "paths": _avatar_paths("avatar_zombie.png", "avatar.png"), "color": (255, 0, 0)},
         {"id": "char_bleu", "name": "Bleu", "paths": _font_paths("font tout bleu.png"), "color": (0, 120, 255)},
         {"id": "char_arcenciel", "name": "Arc-en-ciel", "paths": _avatar_paths("font arc en ciel.png"), "color": (255, 0, 255)},
@@ -3250,9 +3252,17 @@ def reconcile_locked_equipped_cosmetics(accounts):
                 account["selected_font"] = random.choice(free_fonts)
                 changed = True
         sel_avatar = account.get("selected_avatar")
-        if sel_avatar and is_unlockable_avatar(sel_avatar) and not is_avatar_unlocked(sel_avatar, None, idx):
+        avatar_base = os.path.basename(str(sel_avatar or "")).lower()
+        removed_avatar = avatar_base in ("avatar_muncher.png", "preview.webp", "char_pr.png")
+        if sel_avatar and (
+            removed_avatar
+            or (is_unlockable_avatar(sel_avatar) and not is_avatar_unlocked(sel_avatar, None, idx))
+        ):
             if free_avatars:
                 account["selected_avatar"] = random.choice(free_avatars)
+                changed = True
+            elif removed_avatar:
+                account["selected_avatar"] = None
                 changed = True
     if changed:
         _profile_badge_cache.clear()
