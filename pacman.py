@@ -2708,9 +2708,10 @@ def _trim_cache(cache_dict, limit=_CACHE_LIMIT):
 
 def _get_circle_mask(radius):
     if radius not in _circle_mask_cache:
-        mask = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
-        pygame.draw.circle(mask, (255, 255, 255, 255), (radius, radius), radius)
-        _circle_mask_cache[radius] = mask
+        hi = max(1, radius * 4)
+        hi_mask = pygame.Surface((hi * 2, hi * 2), pygame.SRCALPHA)
+        pygame.draw.circle(hi_mask, (255, 255, 255, 255), (hi, hi), hi)
+        _circle_mask_cache[radius] = pygame.transform.smoothscale(hi_mask, (radius * 2, radius * 2))
     return _circle_mask_cache[radius]
 
 def _get_profile_badge_surface(selected_font, selected_avatar, circle_radius):
@@ -2726,7 +2727,7 @@ def _get_profile_badge_surface(selected_font, selected_avatar, circle_radius):
     circle_surface = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
     font_image = load_font_surface(selected_font)
     if font_image:
-        font_texture = pygame.transform.scale(font_image, (diameter, diameter))
+        font_texture = pygame.transform.smoothscale(font_image, (diameter, diameter))
         circle_surface.blit(font_texture, (0, 0))
         circle_surface.blit(_get_circle_mask(circle_radius), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     else:
@@ -2816,10 +2817,17 @@ def _make_edge_black_transparent(surface, threshold=28):
     """Supprime fond noir (bords) + disque sombre semi-transparent des avatars."""
     if surface is None:
         return None
-    surf = surface.copy()
-    w, h = surf.get_size()
+    w, h = surface.get_size()
     if w <= 0 or h <= 0:
-        return surf
+        return surface.copy()
+    # Si l'avatar possède déjà un fond transparent propre (alpha=0 sur les bords), on le garde tel quel
+    border_pts = (
+        (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+        (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2),
+    )
+    if all(surface.get_at(pt)[3] == 0 for pt in border_pts):
+        return surface
+    surf = surface.copy()
 
     # Cercle noir / brun semi-transparent derrière l'icône (tous les avatars)
     for y in range(h):
