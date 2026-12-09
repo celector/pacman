@@ -11892,21 +11892,51 @@ def draw_shape_skin(screen, skin_id, cx, cy, base_radius, color, t=None, selecte
         pygame.draw.circle(screen, color, (cx, cy), base_radius)
 
 
-GHOST_MODE_UNLOCK_PACOINS = 1000
-GHOST_MODE_UNLOCK_CROWNS = 10
+# Classique est gratuit. Les autres modes se débloquent une fois par compte.
+MODE_UNLOCKS = {
+    "fantome": {"key": "ghost_mode_unlocked", "pacoins": 1000, "crowns": 10, "label": "fantôme"},
+    "classe": {"key": "ranked_mode_unlocked", "pacoins": 500, "crowns": 5, "label": "classé"},
+    "creatif": {"key": "creative_mode_unlocked", "pacoins": 750, "crowns": 8, "label": "créatif"},
+    "concours": {"key": "concours_mode_unlocked", "pacoins": 400, "crowns": 3, "label": "concours local"},
+}
+GHOST_MODE_UNLOCK_PACOINS = MODE_UNLOCKS["fantome"]["pacoins"]
+GHOST_MODE_UNLOCK_CROWNS = MODE_UNLOCKS["fantome"]["crowns"]
 
 
-def is_ghost_mode_unlocked(accounts, account_index):
-    """True si ce compte a déjà payé le mode fantôme."""
+def is_play_mode_unlocked(accounts, account_index, mode_key):
+    """True si le mode est gratuit ou déjà payé sur ce compte."""
+    info = MODE_UNLOCKS.get(mode_key)
+    if info is None:
+        return True
     if not accounts or account_index is None:
         return False
     if not (0 <= account_index < len(accounts)):
         return False
-    return bool(accounts[account_index].get("ghost_mode_unlocked"))
+    return bool(accounts[account_index].get(info["key"]))
 
 
-def draw_play_mode_menu(screen, ghost_unlocked=False, ghost_affordable=False):
+def is_ghost_mode_unlocked(accounts, account_index):
+    """True si ce compte a déjà payé le mode fantôme."""
+    return is_play_mode_unlocked(accounts, account_index, "fantome")
+
+
+def purchase_play_mode(accounts, account_index, mode_key, pacoins, crowns):
+    """Achète le mode s'il le faut. Retourne ouvert, pacoins, couronnes, message, couleur."""
+    info = MODE_UNLOCKS.get(mode_key)
+    if info is None or is_play_mode_unlocked(accounts, account_index, mode_key):
+        return True, pacoins, crowns, None, None
+    need_p = info["pacoins"]
+    need_c = info["crowns"]
+    if account_index is None or pacoins < need_p or crowns < need_c:
+        return False, pacoins, crowns, f"Il faut {need_p} pacoins et {need_c} couronnes", (220, 60, 60)
+    accounts[account_index][info["key"]] = True
+    return True, pacoins - need_p, crowns - need_c, f"Mode {info['label']} débloqué", (255, 210, 60)
+
+
+def draw_play_mode_menu(screen, unlocked_modes=None, affordable_modes=None):
     """Choix du mode de jeu avant l'inventaire."""
+    unlocked_modes = unlocked_modes or set()
+    affordable_modes = affordable_modes or set()
     _draw_page_background(screen, "play")
     retour_button = draw_retour_button(screen)
 
@@ -11929,18 +11959,21 @@ def draw_play_mode_menu(screen, ghost_unlocked=False, ghost_affordable=False):
     y = 140
     buttons = {}
     for key, label, color in labels:
-        locked = key == "fantome" and not ghost_unlocked
+        info = MODE_UNLOCKS.get(key)
+        locked = info is not None and key not in unlocked_modes
         rect = pygame.Rect(cx, y, bw, bh + (16 if locked else 0))
         fill = color
-        if locked and not ghost_affordable:
-            fill = (72, 34, 42)
+        if locked and key not in affordable_modes:
+            fill = tuple(max(28, c // 3) for c in color)
         pygame.draw.rect(screen, fill, rect)
         pygame.draw.rect(screen, WHITE, rect, 3)
         text = font_btn.render(label, True, WHITE)
         if locked:
             screen.blit(text, text.get_rect(center=(rect.centerx, rect.centery - 10)))
-            price_color = (255, 220, 120) if ghost_affordable else (190, 160, 160)
-            price = font_price.render("1000 pacoins · 10 couronnes", True, price_color)
+            price_color = (255, 220, 120) if key in affordable_modes else (190, 160, 160)
+            price = font_price.render(
+                f"{info['pacoins']} pacoins · {info['crowns']} couronnes", True, price_color
+            )
             screen.blit(price, price.get_rect(center=(rect.centerx, rect.centery + 12)))
         else:
             screen.blit(text, text.get_rect(center=rect.center))
@@ -19570,52 +19603,41 @@ def main():
                                 xp_donate_target_index = None
                     elif current_state == PLAY_MODE_MENU:
                         ui = play_mode_ui_cache or {}
+
+                        def pay_for_mode(mode_key):
+                            nonlocal jeton_poche, crown_poche
+                            opened, jeton_poche, crown_poche, msg, color = purchase_play_mode(
+                                accounts, current_account_index, mode_key, jeton_poche, crown_poche
+                            )
+                            if msg and opened and current_account_index is not None:
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items,
+                                    capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                    bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                    gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
+                                    used_stars_plus, pass_plus_purchased, last_daily_reward_date,
+                                    login_streak, last_login_date, streak_claimed_milestones, game_character,
+                                    owned_skins, owned_accessories, equipped_accessories,
+                                )
+                            if msg:
+                                reward_animations.append({
+                                    "text": msg,
+                                    "x": WINDOW_WIDTH // 2,
+                                    "y": WINDOW_HEIGHT // 2,
+                                    "color": color,
+                                    "timer": 0,
+                                })
+                            return opened
+
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
                             current_state = MENU
                         elif ui.get("classique") and ui["classique"].collidepoint(mouse_pos):
                             pending_play_mode = "classic"
                             prepare_pregame_inventory()
-                        elif ui.get("fantome") and ui["fantome"].collidepoint(mouse_pos):
-                            ghost_open = is_ghost_mode_unlocked(accounts, current_account_index)
-                            if not ghost_open:
-                                can_pay = (
-                                    current_account_index is not None
-                                    and jeton_poche >= GHOST_MODE_UNLOCK_PACOINS
-                                    and crown_poche >= GHOST_MODE_UNLOCK_CROWNS
-                                )
-                                if can_pay:
-                                    jeton_poche -= GHOST_MODE_UNLOCK_PACOINS
-                                    crown_poche -= GHOST_MODE_UNLOCK_CROWNS
-                                    accounts[current_account_index]["ghost_mode_unlocked"] = True
-                                    auto_save_account_data(
-                                        current_account_index, pouvoir_items, gadget_items, objet_items,
-                                        capacite_items, inventaire_items, jeton_poche, crown_poche,
-                                        bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
-                                        gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
-                                        used_stars_plus, pass_plus_purchased, last_daily_reward_date,
-                                        login_streak, last_login_date, streak_claimed_milestones, game_character,
-                                        owned_skins, owned_accessories, equipped_accessories,
-                                    )
-                                    reward_animations.append({
-                                        "text": "Mode fantôme débloqué",
-                                        "x": WINDOW_WIDTH // 2,
-                                        "y": WINDOW_HEIGHT // 2,
-                                        "color": (255, 210, 60),
-                                        "timer": 0,
-                                    })
-                                    ghost_open = True
-                                else:
-                                    reward_animations.append({
-                                        "text": "Il faut 1000 pacoins et 10 couronnes",
-                                        "x": WINDOW_WIDTH // 2,
-                                        "y": WINDOW_HEIGHT // 2,
-                                        "color": (220, 60, 60),
-                                        "timer": 0,
-                                    })
-                            if ghost_open:
-                                pending_play_mode = "ghost"
-                                prepare_pregame_inventory()
-                        elif ui.get("classe") and ui["classe"].collidepoint(mouse_pos):
+                        elif ui.get("fantome") and ui["fantome"].collidepoint(mouse_pos) and pay_for_mode("fantome"):
+                            pending_play_mode = "ghost"
+                            prepare_pregame_inventory()
+                        elif ui.get("classe") and ui["classe"].collidepoint(mouse_pos) and pay_for_mode("classe"):
                             pending_play_mode = "ranked"
                             ranked_result_info = None
                             ranked_show_ranks = False
@@ -19624,9 +19646,9 @@ def main():
                                 ranked_ui_warmed = True
                             ranked_stats = get_ranked_from_account(accounts, current_account_index)
                             current_state = RANKED_MENU
-                        elif ui.get("creatif") and ui["creatif"].collidepoint(mouse_pos):
+                        elif ui.get("creatif") and ui["creatif"].collidepoint(mouse_pos) and pay_for_mode("creatif"):
                             current_state = CREATIVE_MENU
-                        elif ui.get("concours") and ui["concours"].collidepoint(mouse_pos):
+                        elif ui.get("concours") and ui["concours"].collidepoint(mouse_pos) and pay_for_mode("concours"):
                             search_name = player_name
                             if current_account_index is not None and 0 <= current_account_index < len(accounts):
                                 search_name = accounts[current_account_index].get("player_name") or search_name
@@ -24953,12 +24975,16 @@ def main():
                 ranked_ui_warmed = True
             play_mode_ui_cache = draw_play_mode_menu(
                 screen,
-                ghost_unlocked=is_ghost_mode_unlocked(accounts, current_account_index),
-                ghost_affordable=(
-                    current_account_index is not None
-                    and jeton_poche >= GHOST_MODE_UNLOCK_PACOINS
-                    and crown_poche >= GHOST_MODE_UNLOCK_CROWNS
-                ),
+                unlocked_modes={
+                    key for key in MODE_UNLOCKS
+                    if is_play_mode_unlocked(accounts, current_account_index, key)
+                },
+                affordable_modes={
+                    key for key, info in MODE_UNLOCKS.items()
+                    if current_account_index is not None
+                    and jeton_poche >= info["pacoins"]
+                    and crown_poche >= info["crowns"]
+                },
             )
             draw_reward_animation(screen, reward_animations)
         elif current_state == LOCAL_CONCOURS_SEARCH:
