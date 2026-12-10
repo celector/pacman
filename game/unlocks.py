@@ -100,22 +100,28 @@ def get_unlockable_font_hint(font_path):
     """Texte affiché au survol d'une font verrouillée."""
     return UNLOCKABLE_FONT_HINTS.get(_font_file_basename(font_path), "Font verrouillée")
 
-def is_font_unlocked(font_path, owned_fonts=None, account_index=None):
-    """Fonts libres = toujours OK ; déblocables = uniquement si la condition est encore remplie."""
+def is_font_unlocked(font_path, owned_fonts=None, account_index=None, all_unlocked=False):
+    """Fonts libres = toujours OK ; déblocables = condition remplie ou déblocage manuel."""
     if not is_unlockable_font(font_path):
+        return True
+    if all_unlocked:
+        return True
+    base = _font_file_basename(font_path)
+    if owned_fonts and any(_font_file_basename(x) == base for x in owned_fonts):
         return True
     return font_unlock_requirement_met(font_path, account_index)
 
 def sync_owned_fonts_for_account(account, account_index):
-    """Aligne owned_fonts sur les conditions actuelles (ajoute et retire). True si changement."""
+    """Aligne owned_fonts sur les conditions actuelles ou all_fonts_unlocked. True si changement."""
     if not isinstance(account, dict):
         return False
     owned = account.get("owned_fonts")
     if not isinstance(owned, list):
         owned = []
+    all_unlocked = bool(account.get("all_fonts_unlocked"))
     new_owned = []
     for basename in UNLOCKABLE_FONT_BASENAMES:
-        if not font_unlock_requirement_met(basename, account_index):
+        if not all_unlocked and not font_unlock_requirement_met(basename, account_index):
             continue
         existing = next((x for x in owned if _font_file_basename(x) == basename), None)
         new_owned.append(existing if existing is not None else os.path.join(FONT_DIR, basename))
@@ -195,22 +201,28 @@ def get_unlockable_avatar_hint(avatar_path):
     """Texte affiché au survol d'un avatar verrouillé."""
     return UNLOCKABLE_AVATAR_HINTS.get(_avatar_file_basename(avatar_path), "Avatar verrouillé")
 
-def is_avatar_unlocked(avatar_path, owned_avatars=None, account_index=None):
-    """Avatars libres = toujours OK ; déblocables = uniquement si la condition est encore remplie."""
+def is_avatar_unlocked(avatar_path, owned_avatars=None, account_index=None, all_unlocked=False):
+    """Avatars libres = toujours OK ; déblocables = condition remplie ou déblocage manuel."""
     if not is_unlockable_avatar(avatar_path):
+        return True
+    if all_unlocked:
+        return True
+    base = _avatar_file_basename(avatar_path)
+    if owned_avatars and any(_avatar_file_basename(x) == base for x in owned_avatars):
         return True
     return avatar_unlock_requirement_met(avatar_path, account_index)
 
 def sync_owned_avatars_for_account(account, account_index):
-    """Aligne owned_avatars sur les conditions actuelles (ajoute et retire). True si changement."""
+    """Aligne owned_avatars sur les conditions actuelles ou all_avatars_unlocked. True si changement."""
     if not isinstance(account, dict):
         return False
     owned = account.get("owned_avatars")
     if not isinstance(owned, list):
         owned = []
+    all_unlocked = bool(account.get("all_avatars_unlocked"))
     new_owned = []
     for basename in UNLOCKABLE_AVATAR_BASENAMES:
-        if not avatar_unlock_requirement_met(basename, account_index):
+        if not all_unlocked and not avatar_unlock_requirement_met(basename, account_index):
             continue
         existing = next((x for x in owned if _avatar_file_basename(x) == basename), None)
         new_owned.append(existing if existing is not None else os.path.join(AVATAR_DIR, basename))
@@ -241,7 +253,9 @@ def reconcile_locked_equipped_cosmetics(accounts):
         if sync_owned_avatars_for_account(account, idx):
             changed = True
         sel_font = account.get("selected_font")
-        if sel_font and is_unlockable_font(sel_font) and not is_font_unlocked(sel_font, None, idx):
+        if sel_font and is_unlockable_font(sel_font) and not is_font_unlocked(
+            sel_font, account.get("owned_fonts"), idx, all_unlocked=bool(account.get("all_fonts_unlocked"))
+        ):
             if free_fonts:
                 account["selected_font"] = random.choice(free_fonts)
                 changed = True
@@ -250,7 +264,12 @@ def reconcile_locked_equipped_cosmetics(accounts):
         removed_avatar = avatar_base in ("avatar_muncher.png", "preview.webp", "char_pr.png")
         if sel_avatar and (
             removed_avatar
-            or (is_unlockable_avatar(sel_avatar) and not is_avatar_unlocked(sel_avatar, None, idx))
+            or (
+                is_unlockable_avatar(sel_avatar)
+                and not is_avatar_unlocked(
+                    sel_avatar, account.get("owned_avatars"), idx, all_unlocked=bool(account.get("all_avatars_unlocked"))
+                )
+            )
         ):
             if free_avatars:
                 account["selected_avatar"] = random.choice(free_avatars)
@@ -405,6 +424,20 @@ def _draw_font_padlock(screen, rect):
         body_w = int(size * 0.46)
         body_h = int(size * 0.34)
         body = pygame.Rect(cx - body_w // 2, cy - body_h // 10, body_w, body_h)
+
+        sh_r = max(5, int(body_w * 0.28))
+        sh_thick = max(3, size // 14)
+        sh_top_y = body.top - int(body_h * 0.28)
+        sh_pts = [(cx - sh_r, body.top + 3)]
+        sh_steps = 16
+        for i in range(sh_steps + 1):
+            ang = math.pi - (math.pi * i / sh_steps)
+            sh_pts.append((cx + sh_r * math.cos(ang), sh_top_y - sh_r * math.sin(ang)))
+        sh_pts.append((cx + sh_r, body.top + 3))
+        pygame.draw.lines(surf, (110, 62, 10), False, [(x + 1, y + 1) for x, y in sh_pts], sh_thick + 2)
+        pygame.draw.lines(surf, (255, 224, 110), False, sh_pts, sh_thick)
+        pygame.draw.lines(surf, (255, 248, 210), False, sh_pts[3:-3], max(1, sh_thick // 2))
+
         gold_top = (255, 242, 170)
         gold_bot = (176, 104, 16)
         body_surf = pygame.Surface((body_w, body_h), pygame.SRCALPHA)
@@ -422,16 +455,6 @@ def _draw_font_padlock(screen, rect):
         body_surf.blit(gloss, (3, 1))
         surf.blit(body_surf, body.topleft)
         pygame.draw.rect(surf, (110, 62, 8), body, max(1, size // 28), border_radius=radius)
-
-        sh_w = int(body_w * 0.62)
-        sh_h = int(body_h * 1.05)
-        shackle = pygame.Rect(cx - sh_w // 2, body.top - sh_h + max(3, size // 18), sh_w, sh_h)
-        thick = max(3, size // 10)
-        pygame.draw.arc(surf, (120, 72, 12), shackle.move(1, 1), 0.05, math.pi - 0.05, thick)
-        pygame.draw.arc(surf, (255, 228, 120), shackle, 0.05, math.pi - 0.05, thick)
-        inner = shackle.inflate(-thick + 1, -thick // 2)
-        if inner.width > 6 and inner.height > 6:
-            pygame.draw.arc(surf, (255, 248, 210), inner, 0.4, math.pi - 0.4, max(1, thick // 3))
 
         hole_r = max(2, body_w // 8)
         hole = (cx, body.centery)

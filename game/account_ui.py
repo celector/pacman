@@ -1114,7 +1114,16 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     
     return retour_button, font_button_rect, avatar_button_rect, nom_button_rect, creer_compte_button, avatar_circle_rect
 
-def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=None, account_index=None):
+def _draw_unlock_all_button(screen):
+    """Bouton doré en haut à droite pour tout débloquer (Font / Avatar)."""
+    rect = pygame.Rect(WINDOW_WIDTH - 205, 10, 195, 40)
+    pygame.draw.rect(screen, (215, 145, 20), rect, border_radius=8)
+    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
+    label = get_game_font(24).render("TOUT DÉBLOQUER", True, WHITE)
+    screen.blit(label, label.get_rect(center=rect.center))
+    return rect
+
+def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=None, account_index=None, all_unlocked=False):
     """Dessine le menu de police avec l'image de la police"""
     _draw_page_background(screen, "perso")
     
@@ -1132,6 +1141,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     owned_fonts = owned_fonts or []
     
     hovered_locked = None
+    has_locked = False
     mouse_pos = pygame.mouse.get_pos()
     for rect, font_file in font_option_rects:
         font_image = _get_font_grid_surface(font_file)
@@ -1140,9 +1150,10 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         else:
             pygame.draw.rect(screen, WHITE, rect, 2)
         font_identifier = normalize_font_selection(font_file)
-        unlocked = is_font_unlocked(font_file, owned_fonts, account_index)
+        unlocked = is_font_unlocked(font_file, owned_fonts, account_index, all_unlocked=all_unlocked)
         if not unlocked:
-            screen.blit(_get_tile_dim_surface(rect.width, rect.height, 150), rect.topleft)
+            has_locked = True
+            screen.blit(_get_tile_dim_surface(rect.width, rect.height, 90), rect.topleft)
             _draw_font_padlock(screen, rect)
             if rect.collidepoint(mouse_pos):
                 hovered_locked = (rect, font_file)
@@ -1164,10 +1175,11 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     
     # Bouton retour
     retour_button = draw_retour_button(screen)
+    unlock_all_button = _draw_unlock_all_button(screen) if has_locked else None
     
     # Bouton Valider - apparaît seulement si une sélection temporaire existe
     valider_button = None
-    if normalized_pending is not None and is_font_unlocked(pending_font, owned_fonts, account_index):
+    if normalized_pending is not None and is_font_unlocked(pending_font, owned_fonts, account_index, all_unlocked=all_unlocked):
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)  # Vert
         pygame.draw.rect(screen, WHITE, valider_button, 2)
@@ -1180,7 +1192,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         tip_rect, tip_font = hovered_locked
         _draw_unlock_hint_tooltip(screen, get_unlockable_font_hint(tip_font), tip_rect)
     
-    return retour_button, font_option_rects, valider_button
+    return retour_button, font_option_rects, valider_button, unlock_all_button
 
 def draw_name_menu(screen, player_name="", input_active=False):
     """Dessine le menu de nom avec un champ de texte"""
@@ -1256,7 +1268,7 @@ def draw_name_menu(screen, player_name="", input_active=False):
     
     return retour_button, input_rect
 
-def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_avatars=None, account_index=None):
+def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_avatars=None, account_index=None, all_unlocked=False):
     """Dessine le menu d'avatar : images libres puis déblocables (avec cadenas) en bas."""
     _draw_page_background(screen, "perso")
 
@@ -1271,6 +1283,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
     current_selection = pending_avatar if pending_avatar is not None else selected_avatar
     sel_base = os.path.basename(current_selection) if current_selection else None
     hovered_locked = None
+    has_locked = False
     mouse_pos = pygame.mouse.get_pos()
 
     if avatar_rects:
@@ -1278,8 +1291,9 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
             img = _get_font_grid_surface(path, small_size)
             if img is not None:
                 screen.blit(img, rect.topleft)
-            unlocked = is_avatar_unlocked(path, owned_avatars, account_index)
+            unlocked = is_avatar_unlocked(path, owned_avatars, account_index, all_unlocked=all_unlocked)
             if not unlocked:
+                has_locked = True
                 screen.blit(_get_tile_dim_surface(rect.width, rect.height, 90), rect.topleft)
                 _draw_font_padlock(screen, rect)
                 if rect.collidepoint(mouse_pos):
@@ -1300,9 +1314,10 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
         screen.blit(info_text2, info_text2.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 40)))
 
     retour_button = draw_retour_button(screen)
+    unlock_all_button = _draw_unlock_all_button(screen) if has_locked else None
 
     valider_button = None
-    if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, account_index):
+    if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, account_index, all_unlocked=all_unlocked):
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)
         pygame.draw.rect(screen, WHITE, valider_button, 2)
@@ -1314,7 +1329,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
         tip_rect, tip_avatar = hovered_locked
         _draw_unlock_hint_tooltip(screen, get_unlockable_avatar_hint(tip_avatar), tip_rect)
 
-    return retour_button, avatar_rects, valider_button
+    return retour_button, avatar_rects, valider_button, unlock_all_button
 
 def _avatar_id_matches(avatar_id, path):
     """Fait correspondre un ancien id (char_pacman, avatar1…) à un fichier du dossier."""
