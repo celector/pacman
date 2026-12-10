@@ -113,99 +113,82 @@ def get_active_shop_season(today=None):
     today = today or get_shop_reference_date()
     return _season_for_month(today.month)
 
-def catalog_event_for_date(today=None):
-    """Événement du catalogue pour la saison en cours.
+LIMITED_SKIN_MIN_DAYS = 7
+LIMITED_SKIN_MAX_DAYS = 14
 
-    L'hiver de décembre ouvre déjà la collection de l'année suivante
-    (décembre 2026 → hiver 2027), pas la canicule de l'été passé.
-    """
+# Rotation continue des skins limités : chacun reste entre 1 et 2 semaines (7 à 14 jours).
+_LIMITED_ROTATION_ANCHOR = date(2026, 10, 22)
+_LIMITED_ROTATION_SCHEDULE = (
+    ("jo_hiver_2026", 10),
+    ("renouveau_2026", 12),
+    ("canicule_2026", 14),
+    ("revolution_echecs_2026", 10),
+    ("aurore_2027", 14),
+    ("orage_solaire_2027", 10),
+    ("front_silencieux_2027", 12),
+    ("grand_froid_2028", 14),
+    ("jo_ete_2028", 10),
+    ("maree_noire_2028", 9),
+    ("revolution_pixel_2029", 12),
+    ("eclipse_2029", 10),
+    ("tempete_sable_2029", 11),
+    ("paix_2030", 12),
+    ("exposition_2030", 10),
+    ("neige_noire_2030", 14),
+)
+_LIMITED_ROTATION_TOTAL_DAYS = sum(days for _, days in _LIMITED_ROTATION_SCHEDULE)
+
+def get_limited_rotation_slot(today=None):
+    """Créneau actif de la boutique limitée (chaque skin limité reste 1 à 2 semaines)."""
     today = today or get_shop_reference_date()
-    season = _season_for_month(today.month)
-    year = today.year + (1 if season == "hiver" and today.month == 12 else 0)
-    cfg = load_shop_season_config()
-    events = cfg.get("events") or {}
-    best = None
-    best_dist = None
-    for eid, info in events.items():
-        if not isinstance(info, dict) or str(info.get("season") or "") != season:
-            continue
-        try:
-            ev_year = int(info.get("year") or 0)
-        except (TypeError, ValueError):
-            continue
-        if ev_year == year:
-            return eid
-        dist = abs(ev_year - year)
-        if best_dist is None or dist < best_dist:
-            best_dist = dist
-            best = eid
-    return best
+    delta = (today - _LIMITED_ROTATION_ANCHOR).days
+    cycle_pos = delta % _LIMITED_ROTATION_TOTAL_DAYS
+    acc = 0
+    for idx, (eid, dur) in enumerate(_LIMITED_ROTATION_SCHEDULE):
+        if acc <= cycle_pos < acc + dur:
+            day_in_slot = cycle_pos - acc
+            start_d = today - timedelta(days=day_in_slot)
+            end_d = start_d + timedelta(days=dur - 1)
+            prev_eid = _LIMITED_ROTATION_SCHEDULE[(idx - 1) % len(_LIMITED_ROTATION_SCHEDULE)][0]
+            skin = next((s for s in SEASONAL_SKINS if s.get("event") == eid), None)
+            return {
+                "event": eid,
+                "prev_event": prev_eid,
+                "start": start_d,
+                "end": end_d,
+                "duration_days": dur,
+                "days_left": dur - day_in_slot,
+                "skin": skin,
+            }
+        acc += dur
+    eid, dur = _LIMITED_ROTATION_SCHEDULE[0]
+    return {
+        "event": eid,
+        "prev_event": _LIMITED_ROTATION_SCHEDULE[-1][0],
+        "start": today,
+        "end": today + timedelta(days=dur - 1),
+        "duration_days": dur,
+        "days_left": dur,
+        "skin": next((s for s in SEASONAL_SKINS if s.get("event") == eid), None),
+    }
 
-_SEASON_ORDER = {"hiver": 0, "printemps": 1, "ete": 2, "automne": 3}
-_PREV_SEASON = {
-    "hiver": ("automne", -1),
-    "printemps": ("hiver", 0),
-    "ete": ("printemps", 0),
-    "automne": ("ete", 0),
-}
+def catalog_event_for_date(today=None):
+    """Événement limité actuellement en boutique (rotation de 1 à 2 semaines)."""
+    return get_limited_rotation_slot(today)["event"]
 
-def _catalog_event_for_season_year(season, year, events, exclude=None):
-    """Trouve l'événement du catalogue le plus proche pour (season, year)."""
-    best = None
-    best_dist = None
-    for eid, info in (events or {}).items():
-        if eid == exclude:
-            continue
-        if not isinstance(info, dict) or str(info.get("season") or "") != season:
-            continue
-        try:
-            ev_year = int(info.get("year") or 0)
-        except (TypeError, ValueError):
-            continue
-        if ev_year == year:
-            return eid
-        dist = abs(ev_year - year)
-        if best_dist is None or dist < best_dist:
-            best_dist = dist
-            best = eid
-    return best
+def get_active_shop_event_days_left(today=None):
+    """Nombre de jours restants (1 à 14) pour le skin limité actuellement en boutique."""
+    return int(get_limited_rotation_slot(today)["days_left"])
 
 def get_previous_shop_event(today=None):
-    """Retourne l'événement saisonnier limité précédant l'événement actuel."""
-    today = today or get_shop_reference_date()
-    current_event = catalog_event_for_date(today)
-    season = _season_for_month(today.month)
-    year = today.year + (1 if season == "hiver" and today.month == 12 else 0)
-    cfg = load_shop_season_config()
-    events = cfg.get("events") or {}
-
-    prev_season, year_delta = _PREV_SEASON.get(season, ("automne", -1))
-    prev_year = year + year_delta
-    prev_event = _catalog_event_for_season_year(prev_season, prev_year, events, exclude=current_event)
-    if prev_event:
-        return prev_event
-
-    # Repli chronologique sur tous les événements de SEASONAL_SKINS
-    ordered = []
-    for skin in SEASONAL_SKINS:
-        eid = skin.get("event")
-        info = events.get(eid) if isinstance(events, dict) else None
-        ev_year = int(info.get("year") or 0) if isinstance(info, dict) else 0
-        ev_season = str((info or {}).get("season") or skin.get("season") or "")
-        ordered.append(((ev_year, _SEASON_ORDER.get(ev_season, 0)), eid))
-    ordered.sort(key=lambda item: item[0])
-    eids = [eid for _, eid in ordered if eid]
-    if not eids:
-        return None
-    if current_event in eids:
-        idx = eids.index(current_event)
-        return eids[(idx - 1) % len(eids)]
-    return eids[-1]
+    """Retourne l'événement limité précédant celui actuellement en boutique."""
+    return get_limited_rotation_slot(today)["prev_event"]
 
 def get_previous_seasonal_skin(today=None):
-    """Retourne le skin limité (saisonnier) de l'événement précédent, jamais l'actuel."""
-    current_event = catalog_event_for_date(today)
-    prev_event = get_previous_shop_event(today)
+    """Retourne le skin limité de la période précédente, jamais l'actuel."""
+    slot = get_limited_rotation_slot(today)
+    current_event = slot["event"]
+    prev_event = slot["prev_event"]
     if prev_event:
         for skin in SEASONAL_SKINS:
             if skin.get("event") == prev_event:
@@ -267,12 +250,12 @@ def shop_item_period_label(item):
         return (cfg.get("seasons") or {}).get(season, str(season))
     return "Saisonnier"
 
-# --- Événements réel / auto-publication (2 à 15 jours dès qu'ils sont connus) ---
+# --- Événements réel / auto-publication (1 à 2 semaines : 7 à 14 jours) ---
 LIVE_EVENTS_FILE = "pacman_live_events.json"
 
-LIVE_EVENT_MIN_DAYS = 2
+LIVE_EVENT_MIN_DAYS = 7
 
-LIVE_EVENT_MAX_DAYS = 15
+LIVE_EVENT_MAX_DAYS = 14
 
 LIVE_ITEMS_PER_EVENT = 3
 
@@ -1011,13 +994,19 @@ def get_active_shop_event(today=None):
     return catalog_event_for_date(today)
 
 def get_active_shop_event_label(today=None):
-    eid = get_active_shop_event(today)
+    slot = get_limited_rotation_slot(today)
+    eid = slot["event"]
+    days_left = slot["days_left"]
     cfg = load_shop_season_config()
     info = (cfg.get("events") or {}).get(eid) if eid else None
     if isinstance(info, dict) and info.get("label"):
         label = str(info["label"])
+    elif slot.get("skin") and slot["skin"].get("season_label"):
+        label = str(slot["skin"]["season_label"])
     else:
-        label = (cfg.get("seasons") or {}).get(get_active_shop_season(today), "Saison")
+        label = (cfg.get("seasons") or {}).get(get_active_shop_season(today), "Limité")
+    day_txt = f"{days_left}j restant{'s' if days_left > 1 else ''}"
+    label = f"{label} ({day_txt})"
     live = get_live_events_now(today)
     if live:
         left = live[0].get("_days_left")
@@ -1323,14 +1312,15 @@ def draw_accessory_at(screen, acc_id, cx, cy, radius):
             (cx + radius, cy - radius // 3),
         ])
 
-def _star_points(cx, cy, outer_r, inner_r=None, rotation=0.0):
+def _star_points(cx, cy, outer_r, inner_r=None, rotation=0.0, points=5):
     if inner_r is None:
         inner_r = outer_r * 0.4
+    points = max(3, int(points))
     pts = []
-    for i in range(5):
-        a = rotation + (i * 2 * math.pi / 5) - math.pi / 2
+    for i in range(points):
+        a = rotation + (i * 2 * math.pi / points) - math.pi / 2
         pts.append((cx + int(outer_r * math.cos(a)), cy + int(outer_r * math.sin(a))))
-        a += math.pi / 5
+        a += math.pi / points
         pts.append((cx + int(inner_r * math.cos(a)), cy + int(inner_r * math.sin(a))))
     return pts
 
@@ -1341,8 +1331,602 @@ def _triangle_points(cx, cy, radius, rotation=0.0):
         pts.append((cx + int(radius * math.cos(a)), cy + int(radius * math.sin(a))))
     return pts
 
+def _mix_rgb(c1, c2, factor):
+    f = max(0.0, min(1.0, float(factor)))
+    return (
+        int(c1[0] + (c2[0] - c1[0]) * f),
+        int(c1[1] + (c2[1] - c1[1]) * f),
+        int(c1[2] + (c2[2] - c1[2]) * f),
+    )
+
+def _draw_glow(layer, ox, oy, radius, rgb, alpha=110, steps=4):
+    steps = max(1, int(steps))
+    for i in range(steps, 0, -1):
+        frac = i / steps
+        rad = max(2, int(radius * (0.55 + 0.65 * frac)))
+        a = max(6, int(alpha * (1.0 - frac * 0.72) / steps * 2.1))
+        pygame.draw.circle(layer, (rgb[0], rgb[1], rgb[2], min(255, a)), (ox, oy), rad)
+
+def _draw_sparkle(layer, sx, sy, size, rgb, alpha=235):
+    s = max(2, int(size))
+    col = (rgb[0], rgb[1], rgb[2], max(0, min(255, int(alpha))))
+    pts = [
+        (sx, sy - s),
+        (sx + max(1, s // 4), sy - max(1, s // 4)),
+        (sx + s, sy),
+        (sx + max(1, s // 4), sy + max(1, s // 4)),
+        (sx, sy + s),
+        (sx - max(1, s // 4), sy + max(1, s // 4)),
+        (sx - s, sy),
+        (sx - max(1, s // 4), sy - max(1, s // 4)),
+    ]
+    pygame.draw.polygon(layer, col, pts)
+
+def _draw_radial_sphere(layer, ox, oy, r, edge_col, mid_col, core_col, gloss=True):
+    steps = max(5, min(10, r // 2))
+    for i in range(steps, 0, -1):
+        frac = i / steps
+        rad = max(1, int(r * frac))
+        if frac > 0.55:
+            col = _mix_rgb(mid_col, edge_col, (frac - 0.55) / 0.45)
+        else:
+            col = _mix_rgb(core_col, mid_col, frac / 0.55)
+        shift = int((1.0 - frac) * r * 0.16)
+        pygame.draw.circle(layer, (*col, 255), (ox - shift, oy - shift), rad)
+    if gloss and r >= 8:
+        gx = ox - int(r * 0.30)
+        gy = oy - int(r * 0.32)
+        gw = max(3, int(r * 0.38))
+        gh = max(2, int(r * 0.22))
+        gloss_col = _mix_rgb(core_col, WHITE, 0.78)
+        pygame.draw.ellipse(layer, (*gloss_col, 255), (gx - gw // 2, gy - gh // 2, gw, gh))
+
+def _draw_limited_skin(screen, visual, skin_id, cx, cy, base_radius, color, t):
+    """Rendu haut de gamme, détaillé et toujours animé pour tous les skins limités."""
+    r = max(8, int(base_radius))
+    pad = max(12, int(r * 0.78))
+    size = (r + pad) * 2
+    layer = pygame.Surface((size, size), pygame.SRCALPHA)
+    ox = oy = r + pad
+    pulse = 0.5 + 0.5 * math.sin(t * 3.2)
+
+    if visual == "soleil" or skin_id == "skin_soleil":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.10 * pulse)), (255, 145, 20), alpha=150, steps=5)
+        rot = t * 1.15
+        for i in range(12):
+            a = rot + i * (math.pi / 6)
+            long_ray = (i % 2 == 0)
+            tip_len = r * (1.36 + 0.08 * math.sin(t * 5 + i) if long_ray else 1.20)
+            base_w = 0.20 if long_ray else 0.14
+            p1 = (ox + int(math.cos(a - base_w) * (r * 0.86)), oy + int(math.sin(a - base_w) * (r * 0.86)))
+            p2 = (ox + int(math.cos(a) * tip_len), oy + int(math.sin(a) * tip_len))
+            p3 = (ox + int(math.cos(a + base_w) * (r * 0.86)), oy + int(math.sin(a + base_w) * (r * 0.86)))
+            ray_col = (255, 215, 70, 235) if long_ray else (255, 125, 25, 210)
+            pygame.draw.polygon(layer, ray_col, (p1, p2, p3))
+        _draw_radial_sphere(layer, ox, oy, r, (220, 75, 10), color, (255, 250, 195), gloss=True)
+        pygame.draw.circle(layer, (255, 240, 160, 220), (ox, oy), r, max(1, r // 11))
+        for i in range(4):
+            a = -t * 2.1 + i * (math.pi / 2)
+            ex = ox + int(math.cos(a) * (r * 1.24))
+            ey = oy + int(math.sin(a) * (r * 1.24))
+            _draw_sparkle(layer, ex, ey, max(3, r // 5), (255, 240, 150), 220)
+
+    elif visual == "aurore" or skin_id == "skin_aurore":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (70, 255, 195), alpha=155, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (10, 18, 52), (18, 42, 92), (38, 95, 130), gloss=False)
+        # Rubans d'aurore boréale ondulants
+        ribbon_pal = (
+            (60, 255, 185, 185),
+            (95, 230, 255, 165),
+            (175, 110, 255, 155),
+            (255, 115, 220, 130),
+        )
+        for idx, rcol in enumerate(ribbon_pal):
+            pts_top = []
+            pts_bot = []
+            steps = 11
+            for s in range(steps):
+                u = (s / (steps - 1)) * 2.0 - 1.0
+                x = ox + int(u * r * 0.86)
+                wave = math.sin(u * 2.9 + t * (2.0 + idx * 0.35) + idx * 1.3) * r * 0.24
+                y_mid = oy + int((-0.34 + idx * 0.22) * r + wave)
+                half_h = max(2, int(r * 0.13))
+                # Clamp dans le disque
+                dx = x - ox
+                max_y = math.sqrt(max(0.0, (r * 0.92) ** 2 - dx * dx))
+                yt = max(oy - int(max_y), min(oy + int(max_y), y_mid - half_h))
+                yb = max(oy - int(max_y), min(oy + int(max_y), y_mid + half_h))
+                pts_top.append((x, yt))
+                pts_bot.append((x, yb))
+            poly = pts_top + list(reversed(pts_bot))
+            if len(poly) >= 3:
+                pygame.draw.polygon(layer, rcol, poly)
+        # Étoiles polaires internes
+        for i in range(5):
+            sa = i * 1.35 + 0.4
+            sx = ox + int(math.cos(sa) * r * 0.56)
+            sy = oy + int(math.sin(sa) * r * 0.52)
+            tw = 130 + int(120 * (0.5 + 0.5 * math.sin(t * 4.5 + i * 1.7)))
+            pygame.draw.circle(layer, (235, 255, 250, tw), (sx, sy), max(1, r // 13))
+        pygame.draw.circle(layer, (145, 255, 225, 235), (ox, oy), r, max(2, r // 10))
+        pygame.draw.circle(layer, (230, 255, 250, 190), (ox, oy), max(2, r - 2), 1)
+        for i in range(3):
+            a = t * 1.6 + i * (2 * math.pi / 3)
+            _draw_sparkle(layer, ox + int(math.cos(a) * r * 1.22), oy + int(math.sin(a) * r * 1.22), max(3, r // 5), (150, 255, 230), 230)
+
+    elif visual == "cavalier" or skin_id == "skin_cavalier":
+        _draw_glow(layer, ox, oy, int(r * (1.24 + 0.07 * pulse)), (215, 165, 55), alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (18, 16, 28), (42, 38, 62), (76, 66, 108), gloss=False)
+        # Damier subtil d'échiquier dans le médaillon
+        cell = max(4, r // 3)
+        for gx in range(-2, 3):
+            for gy in range(-2, 3):
+                if (gx + gy) % 2 == 0:
+                    rx = ox + gx * cell
+                    ry = oy + gy * cell
+                    if (rx - ox) ** 2 + (ry - oy) ** 2 < (r * 0.78) ** 2:
+                        pygame.draw.rect(layer, (255, 230, 165, 36), (rx - cell // 2, ry - cell // 2, cell, cell))
+        # Anneau royal doré
+        pygame.draw.circle(layer, (245, 198, 72, 245), (ox, oy), r, max(2, r // 9))
+        pygame.draw.circle(layer, (255, 242, 185, 200), (ox, oy), max(2, r - max(2, r // 9)), 1)
+        # Silhouette sculptée de cavalier d'échecs
+        knight_pts = [
+            (ox - int(r * 0.44), oy + int(r * 0.58)),
+            (ox + int(r * 0.44), oy + int(r * 0.58)),
+            (ox + int(r * 0.36), oy + int(r * 0.36)),
+            (ox + int(r * 0.24), oy + int(r * 0.08)),
+            (ox + int(r * 0.48), oy - int(r * 0.05)),
+            (ox + int(r * 0.46), oy - int(r * 0.28)),
+            (ox + int(r * 0.16), oy - int(r * 0.54)),
+            (ox + int(r * 0.08), oy - int(r * 0.72)),
+            (ox - int(r * 0.08), oy - int(r * 0.56)),
+            (ox - int(r * 0.36), oy - int(r * 0.30)),
+            (ox - int(r * 0.42), oy + int(r * 0.08)),
+            (ox - int(r * 0.28), oy + int(r * 0.36)),
+        ]
+        pygame.draw.polygon(layer, (238, 242, 250, 255), knight_pts)
+        pygame.draw.polygon(layer, (245, 198, 72, 255), knight_pts, max(1, r // 13))
+        # Crinière dorée + socle + œil brillant
+        mane = [
+            (ox - int(r * 0.08), oy - int(r * 0.52)),
+            (ox - int(r * 0.30), oy - int(r * 0.28)),
+            (ox - int(r * 0.34), oy + int(r * 0.06)),
+            (ox - int(r * 0.16), oy - int(r * 0.05)),
+            (ox - int(r * 0.18), oy - int(r * 0.28)),
+        ]
+        pygame.draw.polygon(layer, (245, 192, 62, 235), mane)
+        pygame.draw.rect(layer, (245, 198, 72, 255), (ox - int(r * 0.46), oy + int(r * 0.46), int(r * 0.92), max(3, int(r * 0.16))), border_radius=2)
+        eye_x, eye_y = ox + int(r * 0.18), oy - int(r * 0.26)
+        pygame.draw.circle(layer, (40, 230, 255, 255), (eye_x, eye_y), max(2, r // 9))
+        pygame.draw.circle(layer, (255, 255, 255, 255), (eye_x, eye_y), max(1, r // 18))
+        _draw_sparkle(layer, ox + int(r * 0.72), oy - int(r * 0.72), max(3, r // 4), (255, 232, 130), int(160 + 90 * pulse))
+
+    elif visual == "medaille" or skin_id == "skin_medaille":
+        _draw_glow(layer, ox, oy, int(r * (1.26 + 0.07 * pulse)), (255, 205, 55), alpha=150, steps=5)
+        # Ruban olympique tricolore au-dessus
+        rib_top = oy - int(r * 1.28)
+        rib_bot = oy - int(r * 0.65)
+        pygame.draw.polygon(layer, (220, 48, 58, 255), [(ox - int(r * 0.55), rib_top), (ox - int(r * 0.14), rib_top), (ox, rib_bot), (ox - int(r * 0.22), rib_bot)])
+        pygame.draw.polygon(layer, (38, 118, 235, 255), [(ox + int(r * 0.55), rib_top), (ox + int(r * 0.14), rib_top), (ox, rib_bot), (ox + int(r * 0.22), rib_bot)])
+        pygame.draw.polygon(layer, (248, 248, 255, 235), [(ox - int(r * 0.16), rib_top), (ox + int(r * 0.16), rib_top), (ox + int(r * 0.06), rib_bot), (ox - int(r * 0.06), rib_bot)])
+        # Disque or ciselé
+        _draw_radial_sphere(layer, ox, oy, r, (190, 120, 12), color, (255, 248, 175), gloss=False)
+        pygame.draw.circle(layer, (255, 240, 155, 250), (ox, oy), r, max(2, r // 9))
+        pygame.draw.circle(layer, (185, 118, 16, 220), (ox, oy), max(4, int(r * 0.76)), max(1, r // 13))
+        # Étoile centrale gravée
+        star = _star_points(ox, oy, int(r * 0.56), int(r * 0.25), -0.05 + 0.10 * math.sin(t * 2.2))
+        pygame.draw.polygon(layer, (255, 245, 185, 255), star)
+        pygame.draw.polygon(layer, (195, 130, 20, 235), star, 1)
+        # Reflet brillant qui balaye la médaille (sans tache grise SRCALPHA)
+        sweep = ((t * 0.9) % 2.2) - 1.1
+        sx = ox + int(sweep * r * 0.72)
+        if abs(sx - ox) < r * 0.70:
+            sheen = pygame.Surface((size, size), pygame.SRCALPHA)
+            pygame.draw.line(sheen, (255, 252, 225, 135), (sx - r // 4, oy - int(r * 0.58)), (sx + r // 4, oy + int(r * 0.58)), max(2, r // 6))
+            layer.blit(sheen, (0, 0))
+        _draw_sparkle(layer, ox - int(r * 0.75), oy - int(r * 0.65), max(3, r // 4), (255, 250, 190), int(150 + 100 * pulse))
+
+    elif visual == "fleur" or skin_id == "skin_fleur":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (255, 135, 205), alpha=145, steps=5)
+        rot = t * 0.75
+        # Feuilles émeraude derrière
+        for i in range(3):
+            a = -rot * 0.5 + i * (2 * math.pi / 3) + 0.4
+            lx = ox + int(math.cos(a) * r * 0.96)
+            ly = oy + int(math.sin(a) * r * 0.96)
+            pygame.draw.circle(layer, (45, 195, 105, 235), (lx, ly), max(3, int(r * 0.34)))
+            pygame.draw.circle(layer, (130, 245, 165, 200), (lx, ly), max(2, int(r * 0.20)))
+        # 6 grands pétales dégradés
+        for i in range(6):
+            a = rot + i * (math.pi / 3)
+            px = ox + int(math.cos(a) * r * 0.62)
+            py = oy + int(math.sin(a) * r * 0.62)
+            pr = max(4, int(r * 0.48))
+            pygame.draw.circle(layer, _mix_rgb(color, (215, 55, 140), 0.35), (px, py), pr)
+            pygame.draw.circle(layer, color, (px, py), max(3, int(pr * 0.80)))
+            pygame.draw.circle(layer, (255, 220, 242, 230), (ox + int(math.cos(a) * r * 0.46), oy + int(math.sin(a) * r * 0.46)), max(2, int(pr * 0.45)))
+        # Cœur doré radieux
+        _draw_radial_sphere(layer, ox, oy, max(4, int(r * 0.42)), (230, 150, 15), (255, 215, 55), (255, 252, 205), gloss=True)
+        for i in range(4):
+            a = -t * 1.4 + i * (math.pi / 2)
+            _draw_sparkle(layer, ox + int(math.cos(a) * r * 1.22), oy + int(math.sin(a) * r * 1.22), max(2, r // 5), (255, 235, 175), 220)
+
+    elif visual == "eclair" or skin_id == "skin_eclair":
+        _draw_glow(layer, ox, oy, int(r * (1.35 + 0.12 * pulse)), (100, 225, 255), alpha=155, steps=5)
+        _draw_radial_sphere(layer, ox, oy, int(r * 0.92), (16, 28, 72), (32, 72, 145), (90, 185, 255), gloss=False)
+        pygame.draw.circle(layer, (140, 240, 255, 220), (ox, oy), int(r * 0.94), max(1, r // 11))
+        # Arcs électriques crépitants autour
+        for i in range(4):
+            a0 = t * 3.8 + i * (math.pi / 2)
+            pts = []
+            for k in range(5):
+                ak = a0 + k * 0.24
+                jitter = (1.06 + 0.18 * math.sin(t * 18 + i * 3 + k * 2)) * r
+                pts.append((ox + int(math.cos(ak) * jitter), oy + int(math.sin(ak) * jitter)))
+            pygame.draw.lines(layer, (130, 245, 255, 220), False, pts, max(1, r // 12))
+        # Double éclair tranchant
+        bolt = [
+            (ox + int(r * 0.12), oy - int(r * 1.06)),
+            (ox - int(r * 0.48), oy + int(r * 0.05)),
+            (ox - int(r * 0.04), oy + int(r * 0.05)),
+            (ox - int(r * 0.20), oy + int(r * 1.06)),
+            (ox + int(r * 0.52), oy - int(r * 0.12)),
+            (ox + int(r * 0.06), oy - int(r * 0.12)),
+        ]
+        pygame.draw.polygon(layer, (255, 175, 20, 245), [(x + 1, y + 1) for x, y in bolt])
+        pygame.draw.polygon(layer, (255, 238, 95, 255), bolt)
+        pygame.draw.polygon(layer, (255, 255, 245, 255), bolt, max(1, r // 13))
+        _draw_sparkle(layer, ox + int(r * 0.65), oy - int(r * 0.78), max(3, r // 4), (255, 255, 190), 240)
+
+    elif visual == "bouclier" or skin_id == "skin_bouclier":
+        _draw_glow(layer, ox, oy, int(r * (1.25 + 0.08 * pulse)), (110, 195, 255), alpha=145, steps=5)
+        shield = [
+            (ox, oy - int(r * 1.06)),
+            (ox + int(r * 0.90), oy - int(r * 0.64)),
+            (ox + int(r * 0.76), oy + int(r * 0.34)),
+            (ox, oy + int(r * 1.08)),
+            (ox - int(r * 0.76), oy + int(r * 0.34)),
+            (ox - int(r * 0.90), oy - int(r * 0.64)),
+        ]
+        left_half = [shield[0], shield[3], shield[4], shield[5]]
+        right_half = [shield[0], shield[1], shield[2], shield[3]]
+        pygame.draw.polygon(layer, _mix_rgb(color, (215, 230, 250), 0.35), left_half)
+        pygame.draw.polygon(layer, _mix_rgb(color, (24, 30, 48), 0.42), right_half)
+        pygame.draw.polygon(layer, (245, 200, 75, 255), shield, max(2, r // 8))
+        # Emblème gemme énergétique au centre
+        gem = [
+            (ox, oy - int(r * 0.44)),
+            (ox + int(r * 0.30), oy),
+            (ox, oy + int(r * 0.44)),
+            (ox - int(r * 0.30), oy),
+        ]
+        pygame.draw.polygon(layer, (55, 210, 255, 255), gem)
+        pygame.draw.polygon(layer, (220, 252, 255, 255), [(ox, oy - int(r * 0.24)), (ox + int(r * 0.14), oy), (ox, oy + int(r * 0.24)), (ox - int(r * 0.14), oy)])
+        pygame.draw.polygon(layer, (255, 245, 200, 230), gem, 1)
+        _draw_sparkle(layer, ox - int(r * 0.58), oy - int(r * 0.52), max(3, r // 4), (210, 245, 255), int(160 + 90 * pulse))
+
+    elif visual == "anneaux" or skin_id == "skin_anneaux":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (70, 175, 255), alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (18, 52, 118), (38, 108, 195), (210, 240, 255), gloss=False)
+        pygame.draw.circle(layer, (255, 215, 70, 250), (ox, oy), r, max(2, r // 9))
+        # Les 5 anneaux olympiques
+        ring_r = max(3, int(r * 0.30))
+        thick = max(2, r // 11)
+        dx = int(r * 0.46)
+        dy_top = -int(r * 0.14)
+        dy_bot = int(r * 0.18)
+        rings = (
+            (ox - dx, oy + dy_top, (30, 145, 255)),
+            (ox, oy + dy_top, (25, 28, 38)),
+            (ox + dx, oy + dy_top, (235, 55, 65)),
+            (ox - dx // 2, oy + dy_bot, (255, 210, 40)),
+            (ox + dx // 2, oy + dy_bot, (45, 205, 95)),
+        )
+        for rx, ry, rcol in rings:
+            pygame.draw.circle(layer, (255, 255, 255, 190), (rx, ry), ring_r + 1, thick + 1)
+            pygame.draw.circle(layer, (*rcol, 255), (rx, ry), ring_r, thick)
+        for i in range(4):
+            a = t * 1.7 + i * (math.pi / 2)
+            _draw_sparkle(layer, ox + int(math.cos(a) * r * 1.18), oy + int(math.sin(a) * r * 1.18), max(2, r // 5), (255, 228, 95), 235)
+
+    elif visual == "vague" or skin_id == "skin_vague":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (45, 210, 255), alpha=150, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (10, 42, 96), (22, 118, 198), (110, 235, 255), gloss=True)
+        # 3 strates de vagues animées + écume brillante
+        for i, (y_off, wcol, amp) in enumerate((
+            (-0.18, (130, 240, 255, 225), 0.14),
+            (0.10, (215, 250, 255, 240), 0.16),
+            (0.38, (255, 255, 255, 245), 0.13),
+        )):
+            pts = []
+            for s in range(11):
+                u = (s / 10.0) * 2.0 - 1.0
+                x = ox + int(u * r * 0.86)
+                y = oy + int(y_off * r + math.sin(u * 4.2 - t * (3.6 + i * 0.7) + i) * r * amp)
+                dx = x - ox
+                max_y = math.sqrt(max(0.0, (r * 0.90) ** 2 - dx * dx))
+                y = max(oy - int(max_y), min(oy + int(max_y), y))
+                pts.append((x, y))
+            if len(pts) > 1:
+                pygame.draw.lines(layer, wcol, False, pts, max(2, r // 10))
+        pygame.draw.circle(layer, (180, 248, 255, 235), (ox, oy), r, max(2, r // 11))
+        for i in range(3):
+            a = t * 2.2 + i * 2.1
+            gx = ox + int(math.cos(a) * r * 1.18)
+            gy = oy + int(math.sin(a) * r * 1.18)
+            pygame.draw.circle(layer, (195, 250, 255, 220), (gx, gy), max(2, r // 9))
+
+    elif visual in ("flocon", "flocon_noir") or skin_id in ("skin_flocon", "skin_flocon_noir"):
+        is_dark = (visual == "flocon_noir" or skin_id == "skin_flocon_noir")
+        glow_col = (165, 85, 255) if is_dark else (130, 225, 255)
+        arm_col = (48, 42, 72) if is_dark else (170, 232, 255)
+        edge_col = (210, 150, 255) if is_dark else (255, 255, 255)
+        core_col = (225, 130, 255) if is_dark else (235, 252, 255)
+        _draw_glow(layer, ox, oy, int(r * (1.30 + 0.08 * pulse)), glow_col, alpha=165, steps=5)
+        rot = t * (0.9 if is_dark else 0.75)
+        thick = max(2, r // 7)
+        sub_thick = max(1, r // 10)
+        for i in range(6):
+            a = rot + i * (math.pi / 3)
+            x2 = ox + int(math.cos(a) * r * 1.12)
+            y2 = oy + int(math.sin(a) * r * 1.12)
+            pygame.draw.line(layer, (*arm_col, 255), (ox, oy), (x2, y2), thick + 2)
+            pygame.draw.line(layer, (*edge_col, 245), (ox, oy), (x2, y2), max(1, thick - 1))
+            for frac, br_len in ((0.46, 0.34), (0.76, 0.28)):
+                bx = ox + int(math.cos(a) * r * frac)
+                by = oy + int(math.sin(a) * r * frac)
+                for side in (-0.75, 0.75):
+                    tx = bx + int(math.cos(a + side) * r * br_len)
+                    ty = by + int(math.sin(a + side) * r * br_len)
+                    pygame.draw.line(layer, (*arm_col, 255), (bx, by), (tx, ty), sub_thick + 1)
+                    pygame.draw.line(layer, (*edge_col, 240), (bx, by), (tx, ty), sub_thick)
+            pygame.draw.circle(layer, (*edge_col, 255), (x2, y2), max(2, r // 10))
+        # Cristal hexagonal central
+        hex_pts = [(ox + int(math.cos(rot + i * math.pi / 3) * r * 0.36), oy + int(math.sin(rot + i * math.pi / 3) * r * 0.36)) for i in range(6)]
+        pygame.draw.polygon(layer, (*core_col, 255), hex_pts)
+        pygame.draw.polygon(layer, (*edge_col, 255), hex_pts, max(1, r // 12))
+        for i in range(3):
+            a = -t * 1.5 + i * (2 * math.pi / 3)
+            _draw_sparkle(layer, ox + int(math.cos(a) * r * 1.24), oy + int(math.sin(a) * r * 1.24), max(2, r // 5), edge_col, 230)
+
+    elif visual == "eclipse" or skin_id == "skin_eclipse":
+        _draw_glow(layer, ox, oy, int(r * (1.42 + 0.10 * pulse)), (255, 145, 35), alpha=170, steps=6)
+        # Rayons coronaux solaires qui ondulent
+        rot = t * 0.65
+        for i in range(16):
+            a = rot + i * (math.pi / 8)
+            length = r * (1.18 + 0.26 * (0.5 + 0.5 * math.sin(t * 4.0 + i * 1.3)))
+            x1 = ox + int(math.cos(a) * r * 0.85)
+            y1 = oy + int(math.sin(a) * r * 0.85)
+            x2 = ox + int(math.cos(a) * length)
+            y2 = oy + int(math.sin(a) * length)
+            pygame.draw.line(layer, (255, 195, 70, 210), (x1, y1), (x2, y2), max(1, r // 10))
+        # Anneau de feu solaire
+        pygame.draw.circle(layer, (255, 225, 120, 255), (ox, oy), r + max(1, r // 11))
+        pygame.draw.circle(layer, (255, 150, 30, 255), (ox, oy), r)
+        # Disque lunaire noir profond
+        _draw_radial_sphere(layer, ox + max(1, r // 14), oy, max(4, int(r * 0.88)), (10, 10, 18), (22, 20, 34), (44, 40, 62), gloss=False)
+        # Effet bague de diamant éblouissant sur le bord gauche
+        da = -0.65 + 0.15 * math.sin(t * 2.0)
+        dx = ox + int(math.cos(da) * r * 0.96)
+        dy = oy + int(math.sin(da) * r * 0.96)
+        _draw_sparkle(layer, dx, dy, max(5, int(r * 0.44)), (255, 252, 220), 255)
+
+    elif visual == "pixel" or skin_id == "skin_pixel":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (185, 75, 255), alpha=160, steps=5)
+        # Matrice 5x5 cyber-gemme pixel art avec scintillement néon
+        grid = (
+            (0, 1, 2, 1, 0),
+            (1, 2, 3, 2, 1),
+            (2, 3, 4, 3, 2),
+            (1, 2, 3, 2, 1),
+            (0, 1, 2, 1, 0),
+        )
+        pal = {
+            1: (110, 40, 210),
+            2: (185, 75, 255),
+            3: (65, 235, 255),
+            4: (255, 255, 255),
+        }
+        cell = max(3, int(r * 0.39))
+        start = -2.5 * cell
+        phase = int(t * 6.0)
+        for gy in range(5):
+            for gx in range(5):
+                val = grid[gy][gx]
+                if not val:
+                    continue
+                px = int(ox + start + gx * cell)
+                py = int(oy + start + gy * cell)
+                c = pal[val]
+                if val == 2 and ((gx + gy + phase) % 5 == 0):
+                    c = (255, 110, 235)
+                pygame.draw.rect(layer, (*c, 255), (px, py, cell - 1, cell - 1))
+                pygame.draw.rect(layer, (255, 255, 255, 95), (px, py, cell - 1, max(1, cell // 4)))
+        # Coins néon cyber
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            bx = ox + int(sx * r * 0.98)
+            by = oy + int(sy * r * 0.98)
+            pygame.draw.rect(layer, (80, 245, 255, 235), (bx - 2, by - 2, 4, 4))
+
+    elif visual == "feuille" or skin_id == "skin_feuille":
+        _draw_glow(layer, ox, oy, int(r * (1.24 + 0.08 * pulse)), (245, 145, 40), alpha=145, steps=5)
+        rot = 0.22 * math.sin(t * 2.4)
+        cos_r, sin_r = math.cos(rot), math.sin(rot)
+        def _rotp(px, py):
+            return (ox + int(px * cos_r - py * sin_r), oy + int(px * sin_r + py * cos_r))
+        # Feuille d'automne sculptée (érable/flamme)
+        leaf_raw = [
+            (0, -r * 1.05),
+            (r * 0.30, -r * 0.56),
+            (r * 0.78, -r * 0.50),
+            (r * 0.50, -r * 0.08),
+            (r * 0.88, r * 0.22),
+            (r * 0.34, r * 0.48),
+            (0, r * 0.72),
+            (-r * 0.34, r * 0.48),
+            (-r * 0.88, r * 0.22),
+            (-r * 0.50, -r * 0.08),
+            (-r * 0.78, -r * 0.50),
+            (-r * 0.30, -r * 0.56),
+        ]
+        pts = [_rotp(px, py) for px, py in leaf_raw]
+        pygame.draw.polygon(layer, (215, 78, 22, 255), pts)
+        inner_pts = [_rotp(px * 0.72, py * 0.72) for px, py in leaf_raw]
+        pygame.draw.polygon(layer, (255, 165, 45, 235), inner_pts)
+        pygame.draw.polygon(layer, (255, 232, 140, 235), pts, max(1, r // 11))
+        # Tige + nervures
+        pygame.draw.line(layer, (115, 58, 18, 255), _rotp(0, r * 0.65), _rotp(0, r * 1.10), max(2, r // 10))
+        pygame.draw.line(layer, (255, 238, 170, 220), _rotp(0, -r * 0.80), _rotp(0, r * 0.62), max(1, r // 12))
+        for side in (-1, 1):
+            pygame.draw.line(layer, (255, 230, 150, 180), _rotp(0, -r * 0.10), _rotp(side * r * 0.52, -r * 0.34), 1)
+            pygame.draw.line(layer, (255, 230, 150, 180), _rotp(0, r * 0.24), _rotp(side * r * 0.55, r * 0.14), 1)
+        # Grains de sable doré tourbillonnants
+        for i in range(4):
+            a = t * 2.3 + i * (math.pi / 2)
+            pygame.draw.circle(layer, (255, 225, 120, 220), (ox + int(math.cos(a) * r * 1.18), oy + int(math.sin(a) * r * 1.18)), max(2, r // 11))
+
+    elif visual == "globe" or skin_id == "skin_globe":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.07 * pulse)), (70, 185, 255), alpha=150, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (18, 65, 158), (45, 140, 235), (145, 225, 255), gloss=True)
+        # Continents émeraude/dorés animés
+        drift = math.sin(t * 1.1) * r * 0.22
+        continents = (
+            (ox - int(r * 0.28 - drift), oy - int(r * 0.22), int(r * 0.34), int(r * 0.24)),
+            (ox + int(r * 0.26 + drift * 0.8), oy - int(r * 0.10), int(r * 0.30), int(r * 0.34)),
+            (ox - int(r * 0.06 + drift * 0.6), oy + int(r * 0.32), int(r * 0.28), int(r * 0.22)),
+        )
+        for cx0, cy0, cw, ch in continents:
+            pygame.draw.ellipse(layer, (58, 205, 118, 235), (cx0 - cw, cy0 - ch, cw * 2, ch * 2))
+            pygame.draw.ellipse(layer, (145, 240, 160, 165), (cx0 - cw // 2, cy0 - ch // 2, cw, ch))
+        # Méridiens + équateur
+        pygame.draw.ellipse(layer, (235, 250, 255, 130), (ox - int(r * 0.45), oy - r, int(r * 0.90), r * 2), 1)
+        pygame.draw.ellipse(layer, (235, 250, 255, 130), (ox - r, oy - int(r * 0.32), r * 2, int(r * 0.64)), 1)
+        pygame.draw.circle(layer, (215, 245, 255, 240), (ox, oy), r, max(2, r // 11))
+        # Satellite doré en orbite
+        sat_a = t * 2.1
+        sx = ox + int(math.cos(sat_a) * r * 1.24)
+        sy = oy + int(math.sin(sat_a) * r * 0.72)
+        _draw_sparkle(layer, sx, sy, max(3, r // 4), (255, 238, 120), 255)
+
+    elif visual == "colombe" or skin_id == "skin_colombe":
+        _draw_glow(layer, ox, oy, int(r * (1.30 + 0.08 * pulse)), (175, 235, 255), alpha=155, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (55, 135, 215), (125, 200, 250), (235, 250, 255), gloss=False)
+        pygame.draw.circle(layer, (255, 245, 195, 235), (ox, oy), r, max(2, r // 11))
+        flap = math.sin(t * 5.2) * r * 0.16
+        # Aile arrière + aile avant qui battent
+        wing_back = [
+            (ox - int(r * 0.10), oy),
+            (ox - int(r * 0.55), oy - int(r * 0.72 - flap)),
+            (ox + int(r * 0.16), oy - int(r * 0.32)),
+        ]
+        wing_front = [
+            (ox - int(r * 0.18), oy + int(r * 0.08)),
+            (ox - int(r * 0.72), oy - int(r * 0.44 + flap)),
+            (ox + int(r * 0.08), oy - int(r * 0.14)),
+        ]
+        pygame.draw.polygon(layer, (220, 238, 255, 255), wing_back)
+        # Corps + queue
+        pygame.draw.polygon(layer, (240, 248, 255, 255), [(ox - int(r * 0.25), oy + int(r * 0.10)), (ox - int(r * 0.78), oy + int(r * 0.42)), (ox - int(r * 0.46), oy + int(r * 0.52))])
+        pygame.draw.ellipse(layer, (255, 255, 255, 255), (ox - int(r * 0.46), oy - int(r * 0.12), int(r * 0.96), int(r * 0.56)))
+        pygame.draw.circle(layer, (255, 255, 255, 255), (ox + int(r * 0.42), oy - int(r * 0.12)), max(3, int(r * 0.26)))
+        pygame.draw.polygon(layer, (255, 255, 255, 255), wing_front)
+        pygame.draw.polygon(layer, (185, 215, 245, 220), wing_front, 1)
+        # Bec doré + rameau d'olivier + œil
+        pygame.draw.polygon(layer, (255, 196, 55, 255), [(ox + int(r * 0.64), oy - int(r * 0.16)), (ox + int(r * 0.88), oy - int(r * 0.08)), (ox + int(r * 0.64), oy - int(r * 0.02))])
+        pygame.draw.line(layer, (55, 185, 85, 255), (ox + int(r * 0.78), oy - int(r * 0.08)), (ox + int(r * 1.04), oy + int(r * 0.18)), max(1, r // 13))
+        pygame.draw.circle(layer, (75, 225, 105, 255), (ox + int(r * 0.96), oy + int(r * 0.06)), max(2, r // 10))
+        pygame.draw.circle(layer, (30, 45, 70, 255), (ox + int(r * 0.50), oy - int(r * 0.16)), max(1, r // 13))
+
+    elif visual == "cactus":
+        _draw_glow(layer, ox, oy, int(r * (1.24 + 0.07 * pulse)), (90, 230, 120), alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (195, 120, 35), (245, 185, 80), (255, 238, 175), gloss=False)
+        pygame.draw.circle(layer, (255, 225, 130, 230), (ox, oy), r, max(2, r // 11))
+        w = max(5, int(r * 0.44))
+        pygame.draw.rect(layer, (38, 165, 72, 255), (ox - w // 2, oy - int(r * 0.66), w, int(r * 1.38)), border_radius=max(3, w // 2))
+        pygame.draw.rect(layer, (45, 190, 82, 255), (ox - int(r * 0.74), oy - int(r * 0.18), int(r * 0.55), max(4, int(r * 0.30))), border_radius=4)
+        pygame.draw.rect(layer, (45, 190, 82, 255), (ox - int(r * 0.74), oy - int(r * 0.46), max(4, int(r * 0.28)), int(r * 0.44)), border_radius=4)
+        pygame.draw.rect(layer, (45, 190, 82, 255), (ox + int(r * 0.18), oy + int(r * 0.04), int(r * 0.55), max(4, int(r * 0.30))), border_radius=4)
+        pygame.draw.rect(layer, (45, 190, 82, 255), (ox + int(r * 0.46), oy - int(r * 0.26), max(4, int(r * 0.28)), int(r * 0.46)), border_radius=4)
+        # Fleur rose au sommet
+        pygame.draw.circle(layer, (255, 95, 175, 255), (ox, oy - int(r * 0.70)), max(3, r // 5))
+        pygame.draw.circle(layer, (255, 235, 95, 255), (ox, oy - int(r * 0.70)), max(1, r // 10))
+
+    elif visual == "thermo":
+        _draw_glow(layer, ox, oy, int(r * (1.26 + 0.10 * pulse)), (255, 85, 45), alpha=155, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (85, 18, 22), (165, 42, 32), (245, 125, 55), gloss=False)
+        pygame.draw.circle(layer, (255, 210, 140, 235), (ox, oy), r, max(2, r // 11))
+        tw = max(5, int(r * 0.36))
+        pygame.draw.rect(layer, (240, 248, 255, 245), (ox - tw // 2, oy - int(r * 0.74), tw, int(r * 1.15)), border_radius=max(3, tw // 2))
+        fill_h = int(r * (0.45 + 0.40 * pulse))
+        pygame.draw.rect(layer, (255, 55, 40, 255), (ox - max(2, tw // 4), oy + int(r * 0.32) - fill_h, max(3, tw // 2), fill_h), border_radius=2)
+        pygame.draw.circle(layer, (240, 248, 255, 250), (ox, oy + int(r * 0.48)), max(5, int(r * 0.34)))
+        pygame.draw.circle(layer, (255, 65, 40, 255), (ox, oy + int(r * 0.48)), max(4, int(r * 0.25)))
+        pygame.draw.circle(layer, (255, 225, 195, 220), (ox - max(1, r // 10), oy + int(r * 0.42)), max(1, r // 11))
+
+    elif visual == "palmier":
+        _draw_glow(layer, ox, oy, int(r * (1.26 + 0.08 * pulse)), (255, 180, 65), alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (215, 92, 48), (255, 165, 68), (255, 240, 155), gloss=False)
+        pygame.draw.circle(layer, (255, 235, 160, 235), (ox, oy), r, max(2, r // 11))
+        sway = math.sin(t * 2.2) * r * 0.08
+        top_x = ox + int(sway)
+        top_y = oy - int(r * 0.32)
+        pygame.draw.line(layer, (130, 75, 32, 255), (ox - int(r * 0.10), oy + int(r * 0.78)), (top_x, top_y), max(3, r // 6))
+        for i in range(6):
+            a = -math.pi * 0.95 + i * (math.pi * 0.90 / 5.0) + sway * 0.03
+            ex = top_x + int(math.cos(a) * r * 0.76)
+            ey = top_y + int(math.sin(a) * r * 0.50) + int(r * 0.14)
+            pygame.draw.line(layer, (34, 175, 78, 255), (top_x, top_y), (ex, ey), max(2, r // 7))
+            pygame.draw.line(layer, (110, 235, 125, 220), (top_x, top_y), (ex, ey), max(1, r // 13))
+
+    elif visual == "mirage":
+        _draw_glow(layer, ox, oy, int(r * (1.28 + 0.08 * pulse)), (255, 200, 95), alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, (195, 115, 35), (250, 185, 85), (255, 245, 195), gloss=False)
+        pygame.draw.circle(layer, (255, 240, 170, 235), (ox, oy), r, max(2, r // 11))
+        # Double soleil réfracté + oasis turquoise ondulante
+        pygame.draw.circle(layer, (255, 250, 200, 235), (ox, oy - int(r * 0.32)), max(4, int(r * 0.34)))
+        pygame.draw.ellipse(layer, (55, 225, 235, 235), (ox - int(r * 0.74), oy + int(r * 0.06), int(r * 1.48), max(5, int(r * 0.42))))
+        for i in range(2):
+            yy = oy + int((0.18 + i * 0.16) * r)
+            pts = [(ox - int(r * 0.62) + j * int(r * 0.25), yy + int(math.sin(t * 4.5 + j + i) * max(1, r // 12))) for j in range(6)]
+            pygame.draw.lines(layer, (220, 255, 255, 220), False, pts, max(1, r // 13))
+
+    elif visual == "etoile":
+        _draw_glow(layer, ox, oy, int(r * (1.36 + 0.10 * pulse)), (255, 195, 65), alpha=165, steps=5)
+        rot = t * 1.15
+        outer = _star_points(ox, oy, int(r * 1.16), int(r * 0.48), rot, points=4)
+        inner = _star_points(ox, oy, int(r * 0.88), int(r * 0.36), rot + math.pi / 4, points=4)
+        pygame.draw.polygon(layer, (255, 155, 45, 245), inner)
+        pygame.draw.polygon(layer, color, outer)
+        pygame.draw.polygon(layer, (255, 252, 215, 250), outer, max(1, r // 11))
+        pygame.draw.circle(layer, (255, 255, 240, 255), (ox, oy), max(3, int(r * 0.30)))
+        for i in range(4):
+            a = -t * 1.9 + i * (math.pi / 2)
+            _draw_sparkle(layer, ox + int(math.cos(a) * r * 1.18), oy + int(math.sin(a) * r * 1.18), max(3, r // 5), (255, 235, 145), 240)
+
+    else:
+        _draw_glow(layer, ox, oy, int(r * (1.24 + 0.08 * pulse)), color, alpha=145, steps=5)
+        _draw_radial_sphere(layer, ox, oy, r, _mix_rgb(color, (15, 15, 30), 0.45), color, _mix_rgb(color, WHITE, 0.65), gloss=True)
+        pygame.draw.circle(layer, (255, 255, 255, 235), (ox, oy), r, max(2, r // 11))
+
+    screen.blit(layer, (cx - ox, cy - oy))
+
+
 def draw_shape_skin(screen, skin_id, cx, cy, base_radius, color, t=None, selected=False, animated=True):
-    """Dessine un skin géométrique (animé ou fixe)."""
+    """Dessine un skin géométrique (animé ou fixe) ou un skin limité haut de gamme."""
+    is_limited = skin_id.startswith("skin_") and skin_id not in (
+        "skin_cercle", "skin_etoile", "skin_carre", "skin_triangle", "skin_ovale"
+    )
+    if is_limited:
+        t_lim = t if t is not None else (pygame.time.get_ticks() / 1000.0)
+        if selected:
+            ring_r = int(base_radius + 8 + 1.5 * math.sin(t_lim * 5.0))
+            pygame.draw.circle(screen, (255, 224, 70), (cx, cy), ring_r, 3)
+            pygame.draw.circle(screen, (255, 248, 190), (cx, cy), ring_r + 2, 1)
+        visual = (SHAPE_SKIN_BY_ID.get(skin_id) or {}).get("visual") or skin_id
+        _draw_limited_skin(screen, visual, skin_id, cx, cy, base_radius, color, t_lim)
+        return
+
     if animated:
         if t is None:
             t = pygame.time.get_ticks() / 1000.0
@@ -1392,133 +1976,5 @@ def draw_shape_skin(screen, skin_id, cx, cy, base_radius, color, t=None, selecte
         rect = pygame.Rect(cx - rx, cy - ry, rx * 2, ry * 2)
         pygame.draw.ellipse(screen, color, rect)
         pygame.draw.ellipse(screen, WHITE, rect, 2)
-    elif skin_id.startswith("skin_") and skin_id not in (
-        "skin_cercle", "skin_etoile", "skin_carre", "skin_triangle", "skin_ovale"
-    ):
-        visual = (SHAPE_SKIN_BY_ID.get(skin_id) or {}).get("visual") or skin_id
-        if visual == "soleil" or skin_id == "skin_soleil":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            pygame.draw.circle(screen, (255, 230, 120), (cx, cy), max(4, base_radius - 8))
-            rot = t * 1.8 if animated else 0.0
-            for i in range(8):
-                a = rot + i * (math.pi / 4)
-                x1 = cx + int(math.cos(a) * (base_radius + 2))
-                y1 = cy + int(math.sin(a) * (base_radius + 2))
-                x2 = cx + int(math.cos(a) * (base_radius + 12))
-                y2 = cy + int(math.sin(a) * (base_radius + 12))
-                pygame.draw.line(screen, color, (x1, y1), (x2, y2), 3)
-            pygame.draw.circle(screen, WHITE, (cx, cy), base_radius, 2)
-        elif visual == "feuille" or skin_id == "skin_feuille":
-            rot = 0.25 * math.sin(t * 2.5) if animated else 0.0
-            pts = []
-            for ang, rad in (
-                (-math.pi / 2, 1.0),
-                (-math.pi / 2 + 0.7, 0.55),
-                (math.pi / 2, 0.35),
-                (-math.pi / 2 - 0.7, 0.55),
-            ):
-                a = ang + rot
-                pts.append((cx + int(math.cos(a) * base_radius * rad), cy + int(math.sin(a) * base_radius * rad)))
-            pygame.draw.polygon(screen, color, pts)
-            pygame.draw.polygon(screen, WHITE, pts, 2)
-            pygame.draw.line(screen, (120, 70, 30), (cx, cy - base_radius + 4), (cx, cy + base_radius // 3), 2)
-        elif visual in ("flocon", "flocon_noir") or skin_id in ("skin_flocon", "skin_flocon_noir"):
-            pygame.draw.circle(screen, color, (cx, cy), max(4, base_radius // 3))
-            rot = t * 1.2 if animated else 0.0
-            for i in range(6):
-                a = rot + i * (math.pi / 3)
-                x2 = cx + int(math.cos(a) * base_radius)
-                y2 = cy + int(math.sin(a) * base_radius)
-                pygame.draw.line(screen, color, (cx, cy), (x2, y2), 3)
-                bx = cx + int(math.cos(a) * base_radius * 0.55)
-                by = cy + int(math.sin(a) * base_radius * 0.55)
-                pygame.draw.line(screen, color, (bx, by), (bx + int(math.cos(a + 0.8) * 6), by + int(math.sin(a + 0.8) * 6)), 2)
-                pygame.draw.line(screen, color, (bx, by), (bx + int(math.cos(a - 0.8) * 6), by + int(math.sin(a - 0.8) * 6)), 2)
-        elif visual == "fleur" or skin_id == "skin_fleur":
-            rot = t * 1.5 if animated else 0.0
-            for i in range(5):
-                a = rot + i * (2 * math.pi / 5)
-                px = cx + int(math.cos(a) * (base_radius - 4))
-                py = cy + int(math.sin(a) * (base_radius - 4))
-                pygame.draw.circle(screen, color, (px, py), max(6, base_radius // 3))
-            pygame.draw.circle(screen, (255, 220, 60), (cx, cy), max(5, base_radius // 4))
-        elif visual == "medaille":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            pygame.draw.circle(screen, (255, 230, 120), (cx, cy), max(6, base_radius - 8))
-            pygame.draw.circle(screen, WHITE, (cx, cy), base_radius, 2)
-            pygame.draw.polygon(screen, (220, 40, 40), [(cx - 6, cy - base_radius - 2), (cx, cy - base_radius + 10), (cx + 6, cy - base_radius - 2)])
-        elif visual == "cavalier":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            pygame.draw.rect(screen, (220, 220, 230), (cx - 6, cy - 10, 12, 18), border_radius=3)
-            pygame.draw.polygon(screen, (220, 220, 230), [(cx - 2, cy - 10), (cx + 10, cy - 16), (cx + 4, cy - 4)])
-            pygame.draw.circle(screen, BLACK, (cx + 6, cy - 12), 2)
-        elif visual == "eclair":
-            pts = [
-                (cx - 4, cy - base_radius), (cx + 6, cy - 4), (cx - 2, cy - 4),
-                (cx + 4, cy + base_radius), (cx - 6, cy + 2), (cx + 2, cy + 2),
-            ]
-            pygame.draw.polygon(screen, color, pts)
-            pygame.draw.polygon(screen, WHITE, pts, 2)
-        elif visual == "bouclier":
-            pts = [(cx, cy - base_radius), (cx + base_radius - 2, cy - 4), (cx, cy + base_radius), (cx - base_radius + 2, cy - 4)]
-            pygame.draw.polygon(screen, color, pts)
-            pygame.draw.polygon(screen, WHITE, pts, 2)
-            pygame.draw.circle(screen, (200, 200, 210), (cx, cy), max(4, base_radius // 4))
-        elif visual == "aurore":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            for i in range(5):
-                a = (t if animated else 0) + i * 0.8
-                pygame.draw.arc(screen, (120, 255, 200), (cx - base_radius + i * 2, cy - base_radius + i, (base_radius - i) * 2, (base_radius - i) * 2), a, a + 1.2, 2)
-        elif visual == "anneaux":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius, 3)
-            pygame.draw.circle(screen, (220, 60, 60), (cx - 8, cy), max(8, base_radius // 2), 2)
-            pygame.draw.circle(screen, (40, 40, 40), (cx, cy), max(8, base_radius // 2), 2)
-            pygame.draw.circle(screen, (40, 140, 220), (cx + 8, cy), max(8, base_radius // 2), 2)
-        elif visual == "vague":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            for i in range(3):
-                y = cy - 6 + i * 8
-                pts = [(cx - base_radius + 4 + j * 8, y + int(4 * math.sin(j + (t if animated else 0)))) for j in range(7)]
-                if len(pts) > 1:
-                    pygame.draw.lines(screen, WHITE, False, pts, 2)
-        elif visual == "eclipse":
-            pygame.draw.circle(screen, (255, 200, 80), (cx, cy), base_radius)
-            pygame.draw.circle(screen, color, (cx + 4, cy), max(8, base_radius - 4))
-        elif visual == "pixel":
-            s = max(6, base_radius // 2)
-            for dx, dy in ((-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)):
-                pygame.draw.rect(screen, color if (dx + dy) % 2 == 0 else (255, 255, 255), (cx + dx * s - s // 2, cy + dy * s - s // 2, s - 1, s - 1))
-        elif visual == "globe":
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            pygame.draw.ellipse(screen, WHITE, (cx - 4, cy - base_radius, 8, base_radius * 2), 1)
-            pygame.draw.ellipse(screen, WHITE, (cx - base_radius, cy - 4, base_radius * 2, 8), 1)
-            pygame.draw.circle(screen, WHITE, (cx, cy), base_radius, 2)
-        elif visual == "colombe":
-            pygame.draw.ellipse(screen, color, (cx - base_radius + 2, cy - 6, base_radius * 2 - 4, 14))
-            pygame.draw.polygon(screen, color, [(cx + base_radius - 4, cy), (cx + base_radius + 8, cy - 4), (cx + base_radius - 2, cy + 4)])
-            pygame.draw.circle(screen, BLACK, (cx + base_radius - 8, cy - 2), 2)
-        elif visual == "cactus":
-            pygame.draw.rect(screen, color, (cx - 6, cy - base_radius + 4, 12, base_radius * 2 - 6), border_radius=6)
-            pygame.draw.rect(screen, color, (cx - 16, cy - 4, 10, 8), border_radius=4)
-            pygame.draw.rect(screen, color, (cx + 6, cy + 2, 10, 8), border_radius=4)
-        elif visual == "thermo":
-            pygame.draw.rect(screen, color, (cx - 4, cy - base_radius, 8, base_radius + 8), border_radius=3)
-            pygame.draw.circle(screen, color, (cx, cy + base_radius // 2), 10)
-            pygame.draw.rect(screen, WHITE, (cx - 2, cy - base_radius + 4, 4, base_radius - 2))
-        elif visual == "palmier":
-            pygame.draw.rect(screen, (140, 90, 40), (cx - 3, cy - 4, 6, base_radius + 4), border_radius=2)
-            for i in range(5):
-                a = -math.pi / 2 + (i - 2) * 0.45
-                pygame.draw.line(screen, color, (cx, cy - 6), (cx + int(math.cos(a) * base_radius), cy - 6 + int(math.sin(a) * 10)), 3)
-        elif visual == "mirage":
-            pygame.draw.ellipse(screen, color, (cx - base_radius, cy, base_radius * 2, 10))
-            pygame.draw.circle(screen, (255, 230, 140), (cx, cy - 8), max(6, base_radius // 2), 2)
-        elif visual == "etoile":
-            pts = _star_points(cx, cy, base_radius + 4, base_radius * 0.42, t * 1.5 if animated else 0.0)
-            pygame.draw.polygon(screen, color, pts)
-            pygame.draw.polygon(screen, WHITE, pts, 2)
-        else:
-            pygame.draw.circle(screen, color, (cx, cy), base_radius)
-            pygame.draw.circle(screen, WHITE, (cx, cy), base_radius, 2)
     else:
         pygame.draw.circle(screen, color, (cx, cy), base_radius)

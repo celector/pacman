@@ -10,6 +10,7 @@ from game.catalog import (
     SHAPE_SKINS,
     draw_accessory_icon,
     draw_shape_skin,
+    get_active_shop_event_days_left,
     get_active_shop_event_label,
     get_shape_skin_price,
     is_shop_item_available,
@@ -98,43 +99,56 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
                 selected = selected_skin == skin_id
                 owned = skin_id in owned_skins
                 available = is_shop_item_available(skin)
-                draw_shape_skin(screen, skin["id"], cx, y, radius, skin["color"], t=t, selected=selected, animated=animated_row)
-                label = font_name.render(skin["name"], True, BLACK)
-                screen.blit(label, label.get_rect(center=(cx, y + radius + 14)))
+                if seasonal_row:
+                    card_rect = pygame.Rect(cx - 52, y - 40, 104, 108)
+                    pygame.draw.rect(screen, (28, 34, 58), card_rect, border_radius=12)
+                    card_border = (255, 224, 70) if selected else ((80, 220, 140) if owned else (215, 165, 65))
+                    pygame.draw.rect(screen, card_border, card_rect, 2, border_radius=12)
+                draw_shape_skin(screen, skin["id"], cx, y, radius, skin["color"], t=t, selected=selected, animated=(animated_row or seasonal_row))
+                name_col = WHITE if seasonal_row else BLACK
+                label = font_name.render(skin["name"], True, name_col)
+                screen.blit(label, label.get_rect(center=(cx, y + radius + (19 if seasonal_row else 15))))
                 if owned:
-                    status = font_price.render("Possédé", True, (0, 140, 40))
+                    status = font_price.render("Possédé", True, (90, 240, 145) if seasonal_row else (0, 140, 40))
                 elif seasonal_row and not available:
-                    status = font_price.render("Hors saison", True, (150, 80, 40))
+                    status = font_price.render("Limité expiré", True, (220, 165, 105))
                 else:
                     price = get_shape_skin_price(skin_id)
                     pacoins, crowns, gems = price
-                    status = font_price.render(f"{pacoins}p {crowns}c {gems}g", True, (160, 40, 40) if seasonal_row else (120, 60, 60))
-                screen.blit(status, status.get_rect(center=(cx, y + radius + 30)))
-                hit = pygame.Rect(cx - radius - 10, y - radius - 8, (radius + 10) * 2, (radius + 10) * 2 + 36)
+                    status = font_price.render(f"{pacoins}p {crowns}c {gems}g", True, (255, 215, 110) if seasonal_row else (120, 60, 60))
+                screen.blit(status, status.get_rect(center=(cx, y + radius + (34 if seasonal_row else 30))))
+                hit = pygame.Rect(cx - radius - 14, y - radius - 10, (radius + 14) * 2, (radius + 10) * 2 + 38)
                 skin_rects.append((skin_id, hit))
 
         row1 = font_row.render("Sans animation", True, (60, 60, 60))
-        screen.blit(row1, row1.get_rect(center=(WINDOW_WIDTH // 2, content_top + 36)))
-        _draw_skin_row(SHAPE_SKINS, content_top + 78, False)
+        screen.blit(row1, row1.get_rect(center=(WINDOW_WIDTH // 2, content_top + 34)))
+        _draw_skin_row(SHAPE_SKINS, content_top + 74, False)
 
         row2 = font_row.render("Animés", True, (60, 60, 60))
-        screen.blit(row2, row2.get_rect(center=(WINDOW_WIDTH // 2, content_top + 175)))
-        _draw_skin_row(SHAPE_SKINS, content_top + 218, True)
+        screen.blit(row2, row2.get_rect(center=(WINDOW_WIDTH // 2, content_top + 166)))
+        _draw_skin_row(SHAPE_SKINS, content_top + 206, True)
 
-        # Section limitée — événement de la saison en cours
-        season_y = content_top + 300
-        row3 = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
+        # Section limitée — panneau premium sombre/doré (rotation 1 à 2 semaines)
+        panel_rect = pygame.Rect(14, content_top + 282, WINDOW_WIDTH - 28, WINDOW_HEIGHT - (content_top + 290))
+        pygame.draw.rect(screen, (16, 20, 38), panel_rect, border_radius=16)
+        pygame.draw.rect(screen, (245, 192, 65), panel_rect, 2, border_radius=16)
+        season_y = panel_rect.y + 18
+        days_left = get_active_shop_event_days_left()
+        title_txt = f"LIMITÉ — {get_active_shop_event_label()}"
+        row3 = font_season.render(title_txt, True, (255, 218, 95))
         screen.blit(row3, row3.get_rect(center=(WINDOW_WIDTH // 2, season_y)))
+        sub_txt = font_price.render(f"Change toutes les 1 à 2 semaines · Reste {days_left} jour{'s' if days_left > 1 else ''}", True, (175, 205, 240))
+        screen.blit(sub_txt, sub_txt.get_rect(center=(WINDOW_WIDTH // 2, season_y + 16)))
         seasonal_row_skins = seasonal_skins_for_display(owned_skins, seen_cosmetics)
         if seasonal_row_skins:
             first = seasonal_row_skins[:5]
-            rest = seasonal_row_skins[5:]
-            _draw_skin_row(first, season_y + 48, False, seasonal_row=True)
+            rest = seasonal_row_skins[5:10]
+            _draw_skin_row(first, season_y + 68, False, seasonal_row=True)
             if rest:
-                _draw_skin_row(rest, season_y + 148, False, seasonal_row=True)
+                _draw_skin_row(rest, season_y + 174, False, seasonal_row=True)
         else:
-            empty = font_season.render("Aucun skin pour cet événement", True, (120, 120, 120))
-            screen.blit(empty, empty.get_rect(center=(WINDOW_WIDTH // 2, season_y + 60)))
+            empty = font_season.render("Aucun skin limité pour le moment", True, (160, 170, 190))
+            screen.blit(empty, empty.get_rect(center=(WINDOW_WIDTH // 2, season_y + 72)))
     elif active_tab == "accessoire":
         bal = pygame.font.Font(None, 22)
         bal_text = bal.render(f"OrbeCoins {jeton_poche}  |  Couronnes {crown_poche}  |  Gemmes {gemme_poche}", True, BLACK)
