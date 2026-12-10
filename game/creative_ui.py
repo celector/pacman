@@ -47,7 +47,6 @@ from game.creative_data import (
     _creative_account_key,
     count_creator_subscribers,
     filter_published_maps,
-    downloaded_published_ids,
     find_creative_spawn,
     get_community_follows,
     get_community_likes,
@@ -81,13 +80,11 @@ def draw_creative_menu(screen):
     button_width = 340
     button_height = 58
     cx = WINDOW_WIDTH // 2 - button_width // 2
-    editeur_button = pygame.Rect(cx, 210, button_width, button_height)
-    download_button = pygame.Rect(cx, 290, button_width, button_height)
-    play_button = pygame.Rect(cx, 370, button_width, button_height)
+    editeur_button = pygame.Rect(cx, 230, button_width, button_height)
+    play_button = pygame.Rect(cx, 320, button_width, button_height)
 
     for rect, label, color in (
         (editeur_button, "ÉDITER NIVEAU", (0, 180, 140)),
-        (download_button, "TÉLÉCHARGER UNE MAP", (60, 120, 220)),
         (play_button, "MAPS DE LA COMMUNAUTÉ", (255, 150, 60)),
     ):
         pygame.draw.rect(screen, color, rect, border_radius=10)
@@ -98,24 +95,8 @@ def draw_creative_menu(screen):
     return {
         "retour": retour_button,
         "editeur": editeur_button,
-        "telecharger": download_button,
         "jouer": play_button,
     }
-
-def _draw_download_icon(screen, cx, cy, color=(100, 200, 255)):
-    """Petit logo télécharger (flèche vers le bas + plateau)."""
-    pygame.draw.line(screen, color, (cx, cy - 10), (cx, cy + 4), 3)
-    pygame.draw.polygon(screen, color, [
-        (cx, cy + 10),
-        (cx - 7, cy + 2),
-        (cx + 7, cy + 2),
-    ])
-    pygame.draw.lines(screen, color, False, [
-        (cx - 10, cy + 8),
-        (cx - 10, cy + 14),
-        (cx + 10, cy + 14),
-        (cx + 10, cy + 8),
-    ], 3)
 
 def _draw_star_icon(screen, cx, cy, size=9, color=WHITE):
     """Étoile 5 branches (évite le glyphe ★ → rectangle)."""
@@ -133,6 +114,12 @@ def _draw_plus_icon(screen, cx, cy, size=8, color=WHITE):
     pygame.draw.line(screen, color, (cx - size, cy), (cx + size, cy), 3)
     pygame.draw.line(screen, color, (cx, cy - size), (cx, cy + size), 3)
 
+def _draw_dislike_icon(screen, cx, cy, color=WHITE):
+    """Pouce vers le bas."""
+    pygame.draw.circle(screen, color, (int(cx), int(cy) - 6), 5)
+    pygame.draw.line(screen, color, (cx, cy - 1), (cx, cy + 8), 3)
+    pygame.draw.line(screen, color, (cx, cy + 8), (cx + 7, cy + 4), 3)
+
 def draw_creative_download_page(
     screen, status_message="", published_maps=None, scroll_offset=0,
     account_index=None, filter_author=None, search_text="", search_focus=False,
@@ -143,7 +130,7 @@ def draw_creative_download_page(
     _draw_page_background(screen, "creative")
     retour_button = draw_retour_button(screen)
 
-    title = get_game_font(42).render("TÉLÉCHARGER UNE MAP", True, (100, 180, 255))
+    title = get_game_font(36).render("MAPS DE LA COMMUNAUTÉ", True, (255, 180, 80))
     screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 42)))
 
     # Barre des créateurs suivis
@@ -214,6 +201,7 @@ def draw_creative_download_page(
 
     map_buttons = []
     like_buttons = []
+    dislike_buttons = []
     follow_buttons = []
     y = list_top - scroll_offset
     my_likes = set(get_community_likes(account_index))
@@ -229,45 +217,51 @@ def draw_creative_download_page(
         screen.blit(empty, empty.get_rect(center=(WINDOW_WIDTH // 2, list_top + 50)))
     font_name = get_game_font(28)
     font_meta = get_game_font(18)
-    font_btn = get_game_font(20)
-    downloaded_ids = downloaded_published_ids(account_index)
     followed_ids = set(get_community_follows(account_index))
+    action = 36
     for entry in published_maps:
         rect = pygame.Rect(left_x, y, col_w, btn_h)
-        downloaded = entry["id"] in downloaded_ids
         liked = entry["id"] in my_likes or my_key in (entry.get("likes") or [])
-        following = str(entry.get("author_account") or "") in followed_ids
-        # Boutons à droite
+        disliked = my_key in (entry.get("dislikes") or [])
+        author_key = str(entry.get("author_account") or "")
+        following = author_key in followed_ids
         x_right = rect.right - 8
-        dl_rect = pygame.Rect(x_right - 40, rect.y + 12, 40, 40)
-        x_right = dl_rect.left - 6
-        like_rect = None
         follow_rect = None
-        if downloaded:
-            like_rect = pygame.Rect(x_right - 40, rect.y + 12, 40, 40)
-            x_right = like_rect.left - 6
-            if entry.get("author_account") and entry.get("author_account") != my_key:
-                follow_rect = pygame.Rect(x_right - 40, rect.y + 12, 40, 40)
-        map_buttons.append((dl_rect, entry["id"]))
-        if like_rect:
+        if author_key and author_key != my_key:
+            follow_rect = pygame.Rect(x_right - action, rect.y + 14, action, action)
+            x_right = follow_rect.left - 6
+        dislike_rect = pygame.Rect(x_right - action, rect.y + 14, action, action)
+        x_right = dislike_rect.left - 6
+        like_rect = pygame.Rect(x_right - action, rect.y + 14, action, action)
+        visible = rect.bottom >= list_top and rect.top <= list_top + clip_h
+        if visible:
+            map_buttons.append((rect, entry["id"]))
             like_buttons.append((like_rect, entry["id"]))
-        if follow_rect:
-            follow_buttons.append((follow_rect, entry.get("author_account")))
-        if rect.bottom >= list_top and rect.top <= list_top + clip_h:
-            pygame.draw.rect(screen, (35, 55, 90), rect, border_radius=10)
-            pygame.draw.rect(screen, (100, 180, 255), rect, 2, border_radius=10)
+            dislike_buttons.append((dislike_rect, entry["id"]))
+            if follow_rect:
+                follow_buttons.append((follow_rect, author_key))
+            pygame.draw.rect(screen, (48, 36, 24), rect, border_radius=10)
+            pygame.draw.rect(screen, (255, 170, 80), rect, 2, border_radius=10)
             preview = render_creative_maze_preview(entry.get("floors"), preview_size)
             screen.blit(preview, (rect.x + 6, rect.y + (btn_h - preview_size) // 2))
             text_x = rect.x + 6 + preview_size + 10
-            name_surf = font_name.render(entry["name"], True, WHITE)
+            label = entry["name"]
+            max_name_w = like_rect.left - text_x - 8
+            if max_name_w > 8 and font_name.size(label)[0] > max_name_w:
+                cut = label
+                while cut and font_name.size(cut + "…")[0] > max_name_w:
+                    cut = cut[:-1]
+                label = (cut or label[:1]) + "…"
+            name_surf = font_name.render(label, True, WHITE)
             screen.blit(name_surf, (text_x, rect.y + 8))
-            meta_left = f"par {entry.get('author') or 'Anonyme'}  •  "
-            meta_surf = font_meta.render(meta_left, True, (170, 200, 230))
+            meta_left = f"par {entry.get('author') or 'Anonyme'}"
+            meta_surf = font_meta.render(meta_left, True, (230, 200, 160))
             screen.blit(meta_surf, (text_x, rect.y + 36))
-            heart_x = text_x + meta_surf.get_width() + 7
-            draw_heart(screen, heart_x, rect.y + 44, size=10, color=(255, 120, 160))
-            count_surf = font_meta.render(str(entry.get("like_count", 0)), True, (170, 200, 230))
-            screen.blit(count_surf, (heart_x + 10, rect.y + 36))
+            heart_x = text_x + meta_surf.get_width() + 8
+            if heart_x + 36 < like_rect.left:
+                draw_heart(screen, heart_x, rect.y + 44, size=9, color=(255, 120, 160))
+                count_surf = font_meta.render(str(entry.get("like_count", 0)), True, (230, 200, 160))
+                screen.blit(count_surf, (heart_x + 10, rect.y + 36))
             if follow_rect:
                 pygame.draw.rect(
                     screen, (140, 80, 30) if following else (50, 70, 90),
@@ -275,36 +269,34 @@ def draw_creative_download_page(
                 )
                 pygame.draw.rect(screen, (255, 180, 80), follow_rect, 2, border_radius=8)
                 if following:
-                    _draw_star_icon(screen, follow_rect.centerx, follow_rect.centery, size=9, color=(255, 220, 100))
+                    _draw_star_icon(screen, follow_rect.centerx, follow_rect.centery, size=8, color=(255, 220, 100))
                 else:
-                    _draw_plus_icon(screen, follow_rect.centerx, follow_rect.centery, size=8, color=WHITE)
-            if like_rect:
-                pygame.draw.rect(
-                    screen, (160, 50, 80) if liked else (50, 70, 90),
-                    like_rect, border_radius=8,
-                )
-                pygame.draw.rect(screen, (255, 120, 160) if liked else (180, 180, 200), like_rect, 2, border_radius=8)
-                draw_heart(
-                    screen, like_rect.centerx, like_rect.centery,
-                    size=14, color=WHITE if liked else (200, 200, 210),
-                )
+                    _draw_plus_icon(screen, follow_rect.centerx, follow_rect.centery, size=7, color=WHITE)
             pygame.draw.rect(
-                screen, (25, 90, 50) if downloaded else (25, 70, 120),
-                dl_rect, border_radius=8,
+                screen, (160, 50, 80) if liked else (50, 70, 90),
+                like_rect, border_radius=8,
             )
-            pygame.draw.rect(screen, (120, 210, 255), dl_rect, 2, border_radius=8)
-            if downloaded:
-                ok_s = font_btn.render("OK", True, (160, 255, 180))
-                screen.blit(ok_s, ok_s.get_rect(center=dl_rect.center))
-            else:
-                _draw_download_icon(screen, dl_rect.centerx, dl_rect.centery, (160, 230, 255))
+            pygame.draw.rect(screen, (255, 120, 160) if liked else (180, 180, 200), like_rect, 2, border_radius=8)
+            draw_heart(
+                screen, like_rect.centerx, like_rect.centery,
+                size=12, color=WHITE if liked else (200, 200, 210),
+            )
+            pygame.draw.rect(
+                screen, (70, 80, 110) if disliked else (50, 70, 90),
+                dislike_rect, border_radius=8,
+            )
+            pygame.draw.rect(screen, (160, 180, 220) if disliked else (180, 180, 200), dislike_rect, 2, border_radius=8)
+            _draw_dislike_icon(
+                screen, dislike_rect.centerx, dislike_rect.centery,
+                WHITE if disliked else (190, 200, 220),
+            )
         y += btn_h + gap
     screen.set_clip(prev_clip)
     content_height = max(0, y + scroll_offset - list_top)
 
     if status_message:
         low = status_message.lower()
-        ok = any(w in low for w in ("ajoutée", "téléchargée", "likée", "abonné", "communauté"))
+        ok = any(w in low for w in ("ajoutée", "téléchargée", "likée", "dislikée", "abonné", "communauté", "lancée"))
         color = (80, 230, 140) if ok else (255, 120, 120)
         status = get_game_font(24).render(status_message, True, color)
         screen.blit(status, status.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 28)))
@@ -313,6 +305,7 @@ def draw_creative_download_page(
         "retour": retour_button,
         "maps": map_buttons,
         "likes": like_buttons,
+        "dislikes": dislike_buttons,
         "follows": follow_buttons,
         "creators": creator_buttons,
         "search": search_rect,

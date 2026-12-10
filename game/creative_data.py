@@ -737,6 +737,10 @@ def list_published_creative_maps():
         if not isinstance(likes, list):
             likes = []
         like_keys = [str(k) for k in likes if k is not None and str(k)]
+        dislikes = raw.get("dislikes")
+        if not isinstance(dislikes, list):
+            dislikes = []
+        dislike_keys = [str(k) for k in dislikes if k is not None and str(k)]
         entries.append({
             "id": str(raw.get("id") or f"{name}_{raw.get('published_at', '')}"),
             "name": name,
@@ -746,6 +750,8 @@ def list_published_creative_maps():
             "floors": floors,
             "likes": like_keys,
             "like_count": len(like_keys),
+            "dislikes": dislike_keys,
+            "dislike_count": len(dislike_keys),
             "payload": raw,
         })
     entries.sort(key=lambda e: e.get("published_at") or "", reverse=True)
@@ -855,8 +861,6 @@ def toggle_like_published_map(published_id, account_index=None):
     published_id = str(published_id or "")
     if not published_id:
         return False, False, 0, "Map invalide"
-    if not has_downloaded_published_map(published_id, account_index):
-        return False, False, 0, "Télécharge la map avant de liker"
     account_key = _creative_account_key(account_index)
     pub = _read_creative_published_file()
     maps = pub.get("maps")
@@ -877,15 +881,21 @@ def toggle_like_published_map(published_id, account_index=None):
     if not isinstance(likes, list):
         likes = []
     likes = [str(k) for k in likes if k is not None and str(k)]
+    dislikes = target.get("dislikes")
+    if not isinstance(dislikes, list):
+        dislikes = []
+    dislikes = [str(k) for k in dislikes if k is not None and str(k)]
     if account_key in likes:
         likes = [k for k in likes if k != account_key]
         liked = False
         msg = "Like retiré"
     else:
         likes.append(account_key)
+        dislikes = [k for k in dislikes if k != account_key]
         liked = True
         msg = "Map likée"
     target["likes"] = likes
+    target["dislikes"] = dislikes
     try:
         _write_creative_published_file(pub)
     except OSError:
@@ -897,6 +907,11 @@ def toggle_like_published_map(published_id, account_index=None):
     else:
         my_likes = [x for x in my_likes if x != published_id]
     entry["community_likes"] = my_likes
+    my_dislikes = entry.get("community_dislikes")
+    if not isinstance(my_dislikes, list):
+        my_dislikes = []
+    if published_id in my_dislikes:
+        entry["community_dislikes"] = [x for x in my_dislikes if x != published_id]
     data[key] = entry
     try:
         with open(CREATIVE_LEVEL_FILE, "w", encoding="utf-8") as f:
@@ -904,6 +919,72 @@ def toggle_like_published_map(published_id, account_index=None):
     except OSError:
         pass
     return True, liked, len(likes), msg
+
+
+def toggle_dislike_published_map(published_id, account_index=None):
+    """Dislike / retire le dislike. Un dislike enlève le like. Retourne (ok, disliked, count, message)."""
+    published_id = str(published_id or "")
+    if not published_id:
+        return False, False, 0, "Map invalide"
+    account_key = _creative_account_key(account_index)
+    pub = _read_creative_published_file()
+    maps = pub.get("maps")
+    if not isinstance(maps, list):
+        return False, False, 0, "Map introuvable"
+    target = None
+    for raw in maps:
+        if not isinstance(raw, dict):
+            continue
+        name = sanitize_creative_level_name(raw.get("name") or raw.get("level_name"))
+        entry_id = str(raw.get("id") or f"{name}_{raw.get('published_at', '')}")
+        if entry_id == published_id:
+            target = raw
+            break
+    if target is None:
+        return False, False, 0, "Map introuvable"
+    likes = target.get("likes")
+    dislikes = target.get("dislikes")
+    if not isinstance(likes, list):
+        likes = []
+    if not isinstance(dislikes, list):
+        dislikes = []
+    likes = [str(k) for k in likes if k is not None and str(k)]
+    dislikes = [str(k) for k in dislikes if k is not None and str(k)]
+    if account_key in dislikes:
+        dislikes = [k for k in dislikes if k != account_key]
+        disliked = False
+        msg = "Dislike retiré"
+    else:
+        dislikes.append(account_key)
+        likes = [k for k in likes if k != account_key]
+        disliked = True
+        msg = "Map dislikée"
+    target["likes"] = likes
+    target["dislikes"] = dislikes
+    try:
+        _write_creative_published_file(pub)
+    except OSError:
+        return False, not disliked, len(dislikes), "Impossible de disliker"
+    data, key, entry, _follows, my_likes = _creative_social_lists(account_index)
+    my_likes = [x for x in my_likes if x != published_id]
+    entry["community_likes"] = my_likes
+    my_dislikes = entry.get("community_dislikes")
+    if not isinstance(my_dislikes, list):
+        my_dislikes = []
+    my_dislikes = [str(x) for x in my_dislikes if x]
+    if disliked:
+        if published_id not in my_dislikes:
+            my_dislikes.append(published_id)
+    else:
+        my_dislikes = [x for x in my_dislikes if x != published_id]
+    entry["community_dislikes"] = my_dislikes
+    data[key] = entry
+    try:
+        with open(CREATIVE_LEVEL_FILE, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+    except OSError:
+        pass
+    return True, disliked, len(dislikes), msg
 
 
 def add_published_map_like(published_id, account_index=None):

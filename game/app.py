@@ -248,6 +248,7 @@ from game.creative_data import (
     set_creative_ghost_custom_path,
     set_creative_ghost_mode,
     toggle_follow_creator,
+    toggle_dislike_published_map,
     toggle_like_published_map,
     unpublish_creative_map_from_catalog,
     validate_creative_gravity,
@@ -1053,7 +1054,9 @@ def main():
         nonlocal creative_game_return_state, creative_rewards_enabled, lives_lost_this_level
         creative_game_return_state = return_state or CREATIVE_EDITOR
         # Récompenses seulement pour les maps téléchargées (pas le test éditeur)
-        creative_rewards_enabled = creative_game_return_state == CREATIVE_PLAY_MAP_PAGE
+        creative_rewards_enabled = creative_game_return_state in (
+            CREATIVE_PLAY_MAP_PAGE, CREATIVE_DOWNLOAD_PAGE,
+        )
         sync_gravity_from_text()
         sync_player_gravity_from_text()
         sync_player_immortality_from_text()
@@ -2285,7 +2288,7 @@ def main():
                             creative_map_manage_mode = None
                             creative_map_manage_name = None
                             current_state = CREATIVE_EDIT_SELECT_PAGE
-                        elif ui.get("telecharger") and ui["telecharger"].collidepoint(mouse_pos):
+                        elif ui.get("jouer") and ui["jouer"].collidepoint(mouse_pos):
                             creative_download_status = ""
                             creative_download_scroll = 0
                             creative_download_filter_author = None
@@ -2293,11 +2296,6 @@ def main():
                             creative_download_search_focus = False
                             creative_published_maps = list_published_creative_maps()
                             current_state = CREATIVE_DOWNLOAD_PAGE
-                        elif ui.get("jouer") and ui["jouer"].collidepoint(mouse_pos):
-                            creative_play_map_entries = list_community_creative_level_entries(current_account_index)
-                            creative_play_map_names = [e["name"] for e in creative_play_map_entries]
-                            creative_play_map_scroll = 0
-                            current_state = CREATIVE_PLAY_MAP_PAGE
                     elif current_state == CREATIVE_EDIT_SELECT_PAGE:
                         if creative_map_manage_mode:
                             ui = creative_map_manage_ui_cache or {}
@@ -2425,6 +2423,18 @@ def main():
                                         handled = True
                                         break
                             if not handled:
+                                for rect, pub_id in ui.get("dislikes") or []:
+                                    if rect.collidepoint(mouse_pos):
+                                        ok, _disliked, _count, msg = toggle_dislike_published_map(
+                                            pub_id, current_account_index
+                                        )
+                                        creative_download_status = msg
+                                        creative_published_maps = list_published_creative_maps()
+                                        if apply_cosmetic_unlock_reconciliation(accounts):
+                                            save_accounts_data(accounts)
+                                        handled = True
+                                        break
+                            if not handled:
                                 for rect, pub_id in ui.get("likes") or []:
                                     if rect.collidepoint(mouse_pos):
                                         ok, _liked, _count, msg = toggle_like_published_map(
@@ -2439,20 +2449,46 @@ def main():
                             if not handled:
                                 for rect, pub_id in ui.get("maps") or []:
                                     if rect.collidepoint(mouse_pos):
-                                        if has_downloaded_published_map(pub_id, current_account_index):
-                                            creative_download_status = "Déjà téléchargée"
-                                        else:
-                                            ok, msg, _name = download_published_creative_map(
+                                        local_name = None
+                                        for saved in list_community_creative_level_entries(current_account_index):
+                                            if str(saved.get("published_id") or "") == str(pub_id):
+                                                local_name = saved.get("name")
+                                                break
+                                        if not local_name:
+                                            ok, msg, local_name = download_published_creative_map(
                                                 pub_id, current_account_index
                                             )
-                                            creative_download_status = msg
-                                            if ok:
-                                                creative_play_map_entries = list_community_creative_level_entries(
-                                                    current_account_index
-                                                )
-                                                creative_play_map_names = [
-                                                    e["name"] for e in creative_play_map_entries
-                                                ]
+                                            if not ok or not local_name:
+                                                creative_download_status = msg or "Impossible de lancer la map"
+                                                break
+                                        floors = load_named_creative_floors(local_name, current_account_index)
+                                        if not floors:
+                                            creative_download_status = "Impossible de lancer la map"
+                                            break
+                                        missing_collectible = False
+                                        for floor in floors:
+                                            parsed = parse_creative_level_payload(floor)
+                                            if not parsed or not creative_maze_has_collectible(parsed[0]):
+                                                missing_collectible = True
+                                                break
+                                        if missing_collectible:
+                                            notify_creative_collectible_required(
+                                                CREATIVE_ALL_FLOORS_COLLECTIBLE_MSG
+                                            )
+                                            break
+                                        save_creative_level(
+                                            creative_maze, creative_ghosts, current_account_index, creative_spawn,
+                                            creative_teleports, creative_gravity, creative_player_teleports,
+                                            creative_player_gravity, creative_player_immortality,
+                                        )
+                                        creative_partie_queue = []
+                                        creative_partie_index = 0
+                                        start_creative_gameplay(
+                                            local_name,
+                                            floors=floors,
+                                            start_floor=0,
+                                            return_state=CREATIVE_DOWNLOAD_PAGE,
+                                        )
                                         break
                     elif current_state == CREATIVE_PLAY_MAP_PAGE:
                         ui = creative_play_map_ui_cache or {}
