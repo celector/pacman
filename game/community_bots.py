@@ -11,15 +11,13 @@ from game.creative_data import (
     CREATIVE_TILE_PATH,
     CREATIVE_TILE_WALL,
     _creative_account_key,
-    download_published_creative_map,
+    add_published_map_like,
     get_community_follows,
-    has_downloaded_published_map,
     list_published_creative_maps,
     publish_creative_map_to_catalog,
     sanitize_creative_level_name,
     save_named_creative_level,
     toggle_follow_creator,
-    toggle_like_published_map,
 )
 from game.market_data import (
     enqueue_market_payment,
@@ -32,15 +30,61 @@ from game.market_data import (
 from game.unlocks import list_free_avatar_files, list_free_font_files
 from game.rewards_save import ensure_account_structure, save_accounts_data
 
-COMMUNITY_BOT_ROSTER = (
-    {"id": "nova", "name": "Nova"},
-    {"id": "kiro", "name": "Kiro"},
-    {"id": "mira", "name": "Mira"},
-    {"id": "nox", "name": "Nox"},
-    {"id": "sable", "name": "Sable"},
-    {"id": "bolt", "name": "Bolt"},
-    {"id": "luma", "name": "Luma"},
-    {"id": "orbe", "name": "Orbe"},
+COMMUNITY_BOT_ROSTER = tuple(
+    {"id": bot_id, "name": name}
+    for bot_id, name in (
+        ("darkbot", "DarkBot"),
+        ("noobmaster", "NoobMaster"),
+        ("botinator", "Botinator"),
+        ("zerk", "Zerk"),
+        ("pixel", "Pixel"),
+        ("shadow", "Shadow"),
+        ("toxic", "Toxic"),
+        ("glitch", "Glitch"),
+        ("neko", "Neko"),
+        ("frost", "Frost"),
+        ("phantom", "Phantom"),
+        ("kiro", "Kiro"),
+        ("zyno", "Zyno"),
+        ("vortex", "Vortex"),
+        ("bl4ck", "Bl4ck"),
+        ("ghost", "Ghost"),
+        ("lucky", "Lucky"),
+        ("speedy", "Speedy"),
+        ("robox", "RoboX"),
+        ("miniboss", "MiniBoss"),
+        ("kevin", "Kevin"),
+        ("jeanbot", "JeanBot"),
+        ("michel", "Michel"),
+        ("robert", "Robert"),
+        ("gerard", "Gérard"),
+        ("patrick", "Patrick"),
+        ("bernard", "Bernard"),
+        ("didier", "Didier"),
+        ("maurice", "Maurice"),
+        ("gilbert", "Gilbert"),
+        ("jean-michel", "Jean-Michel"),
+        ("roger", "Roger"),
+        ("raymond", "Raymond"),
+        ("norbert", "Norbert"),
+        ("marcel", "Marcel"),
+        ("hubert", "Hubert"),
+        ("rene", "René"),
+        ("francis", "Francis"),
+        ("claude", "Claude"),
+        ("bernardinho", "Bernardinho"),
+        ("poulet", "Poulet"),
+        ("patate", "Patate"),
+        ("cornichon", "Cornichon"),
+        ("baguette", "Baguette"),
+        ("croissant", "Croissant"),
+        ("pigeon", "Pigeon"),
+        ("grumeau", "Grumeau"),
+        ("fromage", "Fromage"),
+        ("chaussette", "Chaussette"),
+        ("bigorneau", "Bigorneau"),
+        ("bot1", "bot1"),
+    )
 )
 
 COMMUNITY_BOT_MAP_WORDS = (
@@ -56,7 +100,11 @@ COMMUNITY_BOT_TICK_MS = 28000
 
 _community_bot_next_ms = 0
 
-_COMMUNITY_BOT_BUSY = {"game", "ranked_arena", "local_concours_game", "ghost_mode", "local_concours_search"}
+_COMMUNITY_BOT_BUSY = {
+    "game", "ranked_arena", "local_concours_game", "ghost_mode", "local_concours_search",
+    "creative_menu", "creative_editor", "creative_save_name", "creative_partie_page",
+    "creative_download_page", "creative_play_map_page", "creative_edit_select_page",
+}
 
 def _community_bot_indexes(accounts):
     return [i for i, account in enumerate(accounts or []) if isinstance(account, dict) and account.get("is_bot")]
@@ -276,16 +324,13 @@ def _bot_follow(accounts, index):
 
 def _bot_like_map(accounts, index):
     me = _creative_account_key(index)
-    maps = [entry for entry in list_published_creative_maps() if entry.get("author_account") != me]
+    maps = [
+        entry for entry in list_published_creative_maps()
+        if entry.get("author_account") != me and me not in (entry.get("likes") or [])
+    ]
     if not maps:
         return False
-    entry = random.choice(maps)
-    if not has_downloaded_published_map(entry["id"], index):
-        download_published_creative_map(entry["id"], index)
-    if me in (entry.get("likes") or []):
-        return False
-    ok, liked, _count, _message = toggle_like_published_map(entry["id"], index)
-    return ok and liked
+    return add_published_map_like(random.choice(maps)["id"], index)
 
 def _collect_bot_payments(accounts):
     """Verse aux bots l'argent de leurs ventes, sans toucher aux paiements des joueurs."""
@@ -310,36 +355,44 @@ def _collect_bot_payments(accounts):
         save_accounts_data(accounts)
 
 def _seed_community_bot_world(accounts):
+    """Quelques ventes au départ. Publier une map reste facultatif."""
     indexes = _community_bot_indexes(accounts)
+    listings = load_marketplace()
+    listed_sellers = {listing.get("seller_index") for listing in listings}
+    added = 0
     for index in indexes:
-        author_key = _creative_account_key(index)
-        published = sum(
-            1 for entry in list_published_creative_maps()
-            if entry.get("author_account") == author_key
-        )
-        while published < 2:
-            if not _bot_publish_map(accounts, index):
-                break
-            published += 1
-        listings = load_marketplace()
-        if sum(1 for listing in listings if listing.get("seller_index") == index) < 1:
-            _bot_list_item(accounts, index)
-    for index in indexes:
-        follows = get_community_follows(index)
-        while len(follows) < 2:
-            if not _bot_follow(accounts, index):
-                break
-            follows = get_community_follows(index)
+        if index in listed_sellers or added >= 8:
+            continue
+        if _bot_list_item(accounts, index):
+            added += 1
     _collect_bot_payments(accounts)
 
 def ensure_community_bots(accounts):
-    """Crée les bots manquants, puis remplit maps, ventes et abonnements."""
+    """Crée les bots manquants. Ils vendent, achètent et s'abonnent, sans devoir publier."""
     if not isinstance(accounts, list):
         return False
-    present = {account.get("bot_id") for account in accounts if isinstance(account, dict)}
+    wanted_ids = {spec["id"] for spec in COMMUNITY_BOT_ROSTER}
+    present = {account.get("bot_id") for account in accounts if isinstance(account, dict) and account.get("is_bot")}
+    obsolete = [
+        account for account in accounts
+        if isinstance(account, dict) and account.get("is_bot") and account.get("bot_id") not in wanted_ids
+    ]
+    missing = [spec for spec in COMMUNITY_BOT_ROSTER if spec["id"] not in present]
+    changed = False
+    for account, spec in zip(obsolete, missing):
+        account["bot_id"] = spec["id"]
+        account["player_name"] = spec["name"]
+        present.add(spec["id"])
+        changed = True
+    for spec in COMMUNITY_BOT_ROSTER:
+        for account in accounts:
+            if isinstance(account, dict) and account.get("is_bot") and account.get("bot_id") == spec["id"]:
+                if account.get("player_name") != spec["name"]:
+                    account["player_name"] = spec["name"]
+                    changed = True
+                break
     fonts = list_free_font_files()
     avatars = list_free_avatar_files()
-    changed = False
     for offset, spec in enumerate(COMMUNITY_BOT_ROSTER):
         if spec["id"] in present:
             continue
@@ -394,7 +447,7 @@ def tick_community_bots(accounts, current_state):
         return
     _collect_bot_payments(accounts)
     index = random.choice(indexes)
-    action = random.choice((_bot_publish_map, _bot_list_item, _bot_buy_listing, _bot_follow, _bot_like_map))
+    action = random.choice((_bot_list_item, _bot_buy_listing, _bot_follow, _bot_like_map))
     try:
         action(accounts, index)
     except (OSError, TypeError, ValueError, KeyError):

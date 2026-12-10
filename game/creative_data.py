@@ -456,15 +456,36 @@ CREATIVE_LEVEL_NAME_MAX = 16
 def _creative_account_key(account_index=None):
     return str(account_index) if account_index is not None else 'default'
 
-def _read_creative_file():
-    if not os.path.exists(CREATIVE_LEVEL_FILE):
-        return {}
+_creative_file_cache = {"sig": None, "data": None}
+_published_file_cache = {"sig": None, "data": None}
+_published_list_cache = {"sig": None, "entries": None}
+
+
+def _json_file_sig(path):
     try:
-        with open(CREATIVE_LEVEL_FILE, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (json.JSONDecodeError, OSError, TypeError, ValueError):
-        return {}
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _read_creative_file():
+    sig = _json_file_sig(CREATIVE_LEVEL_FILE)
+    if _creative_file_cache["sig"] == sig and _creative_file_cache["data"] is not None:
+        return _creative_file_cache["data"]
+    if sig is None:
+        data = {}
+    else:
+        try:
+            with open(CREATIVE_LEVEL_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                data = {}
+        except (json.JSONDecodeError, OSError, TypeError, ValueError):
+            data = {}
+    _creative_file_cache["sig"] = sig
+    _creative_file_cache["data"] = data
+    return data
 
 def sanitize_creative_level_name(name):
     if not isinstance(name, str):
@@ -673,26 +694,36 @@ def rename_named_creative_level(old_name, new_name, account_index=None):
     return True
 
 def _read_creative_published_file():
-    if not os.path.exists(CREATIVE_PUBLISHED_FILE):
-        return {"maps": []}
-    try:
-        with open(CREATIVE_PUBLISHED_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return {"maps": []}
-        maps = data.get("maps")
-        if not isinstance(maps, list):
-            data["maps"] = []
-        return data
-    except (json.JSONDecodeError, OSError, TypeError, ValueError):
-        return {"maps": []}
+    sig = _json_file_sig(CREATIVE_PUBLISHED_FILE)
+    if _published_file_cache["sig"] == sig and _published_file_cache["data"] is not None:
+        return _published_file_cache["data"]
+    if sig is None:
+        data = {"maps": []}
+    else:
+        try:
+            with open(CREATIVE_PUBLISHED_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                data = {"maps": []}
+            elif not isinstance(data.get("maps"), list):
+                data["maps"] = []
+        except (json.JSONDecodeError, OSError, TypeError, ValueError):
+            data = {"maps": []}
+    _published_file_cache["sig"] = sig
+    _published_file_cache["data"] = data
+    return data
 
 def _write_creative_published_file(data):
     with open(CREATIVE_PUBLISHED_FILE, "w", encoding="utf-8") as f:
         json.dump(data if isinstance(data, dict) else {"maps": []}, f, ensure_ascii=False, indent=2)
+    _published_file_cache["sig"] = None
+    _published_list_cache["sig"] = None
 
 def list_published_creative_maps():
     """Liste des maps publiées (visibles par tous les comptes), plus récentes d'abord."""
+    sig = _json_file_sig(CREATIVE_PUBLISHED_FILE)
+    if _published_list_cache["sig"] == sig and _published_list_cache["entries"] is not None:
+        return _published_list_cache["entries"]
     data = _read_creative_published_file()
     entries = []
     for raw in data.get("maps") or []:
@@ -718,7 +749,21 @@ def list_published_creative_maps():
             "payload": raw,
         })
     entries.sort(key=lambda e: e.get("published_at") or "", reverse=True)
+    _published_list_cache["sig"] = sig
+    _published_list_cache["entries"] = entries
     return entries
+
+
+def downloaded_published_ids(account_index=None):
+    """Ids de maps communauté déjà téléchargées, lus une seule fois."""
+    ids = set()
+    for payload in get_named_creative_levels(account_index).values():
+        if not is_community_creative_level(payload):
+            continue
+        published_id = str(payload.get("community_published_id") or "")
+        if published_id:
+            ids.add(published_id)
+    return ids
 
 def _creative_social_lists(account_index=None):
     """Retourne (data, key, entry, follows, likes) pour le compte."""
@@ -860,6 +905,55 @@ def toggle_like_published_map(published_id, account_index=None):
         pass
     return True, liked, len(likes), msg
 
+
+def add_published_map_like(published_id, account_index=None):
+    """Ajoute un like sans copier la map. True si le like est nouveau."""
+    published_id = str(published_id or "")
+    if not published_id:
+        return False
+    account_key = _creative_account_key(account_index)
+    pub = _read_creative_published_file()
+    maps = pub.get("maps")
+    if not isinstance(maps, list):
+        return False
+    target = None
+    for raw in maps:
+        if not isinstance(raw, dict):
+            continue
+        name = sanitize_creative_level_name(raw.get("name") or raw.get("level_name"))
+        entry_id = str(raw.get("id") or f"{name}_{raw.get('published_at', '')}")
+        if entry_id == published_id:
+            target = raw
+            break
+    if target is None:
+        return False
+    if str(target.get("author_account") or "") == account_key:
+        return False
+    likes = target.get("likes")
+    if not isinstance(likes, list):
+        likes = []
+    likes = [str(item) for item in likes if item is not None and str(item)]
+    if account_key in likes:
+        return False
+    likes.append(account_key)
+    target["likes"] = likes
+    try:
+        _write_creative_published_file(pub)
+    except OSError:
+        return False
+    data, key, entry, _follows, my_likes = _creative_social_lists(account_index)
+    if published_id not in my_likes:
+        my_likes.append(published_id)
+        entry["community_likes"] = my_likes
+        data[key] = entry
+        try:
+            with open(CREATIVE_LEVEL_FILE, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False)
+        except OSError:
+            pass
+    return True
+
+
 def list_community_creative_level_entries(account_index=None):
     """Maps communauté locales avec métadonnées sociales."""
     named = get_named_creative_levels(account_index)
@@ -875,8 +969,15 @@ def list_community_creative_level_entries(account_index=None):
         })
     return entries
 
+_maze_preview_cache = {}
+
+
 def render_creative_maze_preview(floors_or_maze, size=52):
     """Mini aperçu d'une map créative (Surface)."""
+    cache_key = (id(floors_or_maze), size)
+    cached = _maze_preview_cache.get(cache_key)
+    if cached is not None:
+        return cached
     maze = None
     if isinstance(floors_or_maze, list) and floors_or_maze:
         if isinstance(floors_or_maze[0], list):
@@ -926,6 +1027,9 @@ def render_creative_maze_preview(floors_or_maze, size=52):
                     max(1, cell // 3),
                 )
     pygame.draw.rect(surf, (100, 180, 255), surf.get_rect(), 1)
+    if len(_maze_preview_cache) > 120:
+        _maze_preview_cache.clear()
+    _maze_preview_cache[cache_key] = surf
     return surf
 
 def get_published_map_stats(name, account_index=None):

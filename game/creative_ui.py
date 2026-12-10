@@ -47,12 +47,13 @@ from game.creative_data import (
     _creative_account_key,
     count_creator_subscribers,
     filter_published_maps,
+    downloaded_published_ids,
     find_creative_spawn,
+    get_community_follows,
     get_community_likes,
     get_default_creative_maze,
     get_published_map_stats,
     get_world_stats_map_layout,
-    has_downloaded_published_map,
     is_following_creator,
     list_followed_creators,
     list_published_creative_maps,
@@ -142,7 +143,7 @@ def draw_creative_download_page(
     _draw_page_background(screen, "creative")
     retour_button = draw_retour_button(screen)
 
-    title = pygame.font.Font(None, 42).render("TÉLÉCHARGER UNE MAP", True, (100, 180, 255))
+    title = get_game_font(42).render("TÉLÉCHARGER UNE MAP", True, (100, 180, 255))
     screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 42)))
 
     # Barre des créateurs suivis
@@ -151,32 +152,28 @@ def draw_creative_download_page(
     chip_y = 70
     chip_h = 26
     chip_x = 16
-    font_chip = pygame.font.Font(None, 22)
+    font_chip = get_game_font(22)
     tous_label = "Tous"
-    tous_w = max(56, font_chip.size(tous_label)[0] + 20)
+    tous_surf = font_chip.render(tous_label, True, WHITE)
+    tous_w = max(56, tous_surf.get_width() + 20)
     tous_rect = pygame.Rect(chip_x, chip_y, tous_w, chip_h)
     active_all = not filter_author
     pygame.draw.rect(screen, (50, 120, 200) if active_all else (40, 50, 70), tous_rect, border_radius=14)
     pygame.draw.rect(screen, WHITE if active_all else (120, 140, 170), tous_rect, 2, border_radius=14)
-    screen.blit(
-        font_chip.render(tous_label, True, WHITE),
-        font_chip.render(tous_label, True, WHITE).get_rect(center=tous_rect.center),
-    )
+    screen.blit(tous_surf, tous_surf.get_rect(center=tous_rect.center))
     creator_buttons.append((tous_rect, None))
     chip_x = tous_rect.right + 8
     for creator in followed:
         label = (creator.get("author") or "?")[:12]
-        w = max(60, font_chip.size(label)[0] + 20)
+        label_surf = font_chip.render(label, True, WHITE)
+        w = max(60, label_surf.get_width() + 20)
         if chip_x + w > WINDOW_WIDTH - 16:
             break
         rect = pygame.Rect(chip_x, chip_y, w, chip_h)
         active = filter_author == creator.get("author_account")
         pygame.draw.rect(screen, (180, 100, 40) if active else (55, 45, 35), rect, border_radius=14)
         pygame.draw.rect(screen, (255, 180, 80) if active else (160, 130, 90), rect, 2, border_radius=14)
-        screen.blit(
-            font_chip.render(label, True, WHITE),
-            font_chip.render(label, True, WHITE).get_rect(center=rect.center),
-        )
+        screen.blit(label_surf, label_surf.get_rect(center=rect.center))
         creator_buttons.append((rect, creator.get("author_account")))
         chip_x = rect.right + 8
 
@@ -187,7 +184,7 @@ def draw_creative_download_page(
     pygame.draw.rect(screen, border_col, search_rect, 2, border_radius=8)
     shown = search_text or ""
     placeholder = "Rechercher nom ou créateur…"
-    font_search = pygame.font.Font(None, 26)
+    font_search = get_game_font(26)
     if shown:
         search_surf = font_search.render(shown, True, BLACK)
     else:
@@ -228,16 +225,18 @@ def draw_creative_download_page(
             empty_msg = "Aucune map de ce créateur"
         else:
             empty_msg = "Aucune map publiée pour l'instant"
-        empty = pygame.font.Font(None, 26).render(empty_msg, True, (150, 150, 160))
+        empty = get_game_font(26).render(empty_msg, True, (150, 150, 160))
         screen.blit(empty, empty.get_rect(center=(WINDOW_WIDTH // 2, list_top + 50)))
-    font_name = pygame.font.Font(None, 28)
-    font_meta = pygame.font.Font(None, 18)
-    font_btn = pygame.font.Font(None, 20)
+    font_name = get_game_font(28)
+    font_meta = get_game_font(18)
+    font_btn = get_game_font(20)
+    downloaded_ids = downloaded_published_ids(account_index)
+    followed_ids = set(get_community_follows(account_index))
     for entry in published_maps:
         rect = pygame.Rect(left_x, y, col_w, btn_h)
-        downloaded = has_downloaded_published_map(entry["id"], account_index)
+        downloaded = entry["id"] in downloaded_ids
         liked = entry["id"] in my_likes or my_key in (entry.get("likes") or [])
-        following = is_following_creator(account_index, entry.get("author_account"))
+        following = str(entry.get("author_account") or "") in followed_ids
         # Boutons à droite
         x_right = rect.right - 8
         dl_rect = pygame.Rect(x_right - 40, rect.y + 12, 40, 40)
@@ -307,7 +306,7 @@ def draw_creative_download_page(
         low = status_message.lower()
         ok = any(w in low for w in ("ajoutée", "téléchargée", "likée", "abonné", "communauté"))
         color = (80, 230, 140) if ok else (255, 120, 120)
-        status = pygame.font.Font(None, 24).render(status_message, True, color)
+        status = get_game_font(24).render(status_message, True, color)
         screen.blit(status, status.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 28)))
 
     return {
@@ -762,33 +761,50 @@ def _draw_creative_toolbar_button(screen, rect, fill_color, label, selected=Fals
     else:
         screen.blit(label_surf, label_surf.get_rect(center=rect.center))
 
-def draw_creative_editor(
-    screen, maze, selected_tool, creative_ghosts, spawn=None,
-    tools_open=False, levels_open=False, floor_count=1, selected_floor=0, levels_scroll=0,
-):
-    """Dessine l'editeur avec panneaux étages (gauche) et outils (droite)."""
-    floor_count = max(1, int(floor_count or 1))
-    screen.fill(BLACK)
+_editor_board_cache = {"key": None, "surf": None}
+
+
+def _editor_board_key(maze, ghosts, spawn):
+    total = 0
+    for row in maze or []:
+        for cell in row:
+            total = (total * 5 + int(cell)) & 0xFFFFFFFF
+    ghost_key = tuple(
+        (
+            ghost.get("x"),
+            ghost.get("y"),
+            tuple(ghost.get("color") or ()),
+            tuple(tuple(point) for point in (ghost.get("custom_path") or ())),
+        )
+        for ghost in ghosts or []
+    )
+    return (id(maze), total, ghost_key, tuple(spawn) if spawn else None)
+
+
+def _creative_editor_board(maze, creative_ghosts, spawn):
+    key = _editor_board_key(maze, creative_ghosts, spawn)
+    if _editor_board_cache["key"] == key and _editor_board_cache["surf"] is not None:
+        return _editor_board_cache["surf"]
+    surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+    surf.fill(BLACK)
     for y in range(GRID_HEIGHT):
         for x in range(GRID_WIDTH):
             rect = pygame.Rect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE)
             tile = maze[y][x]
-            pygame.draw.rect(screen, CREATIVE_TILE_COLORS.get(tile, BLACK), rect)
+            pygame.draw.rect(surf, CREATIVE_TILE_COLORS.get(tile, BLACK), rect)
             if tile == CREATIVE_TILE_PATH:
-                pygame.draw.rect(screen, (50, 50, 60), rect, 1)
+                pygame.draw.rect(surf, (50, 50, 60), rect, 1)
             elif tile == CREATIVE_TILE_DOT:
                 center = (rect.centerx, rect.centery)
-                pygame.draw.circle(screen, YELLOW, center, 3)
+                pygame.draw.circle(surf, YELLOW, center, 3)
             elif tile == CREATIVE_TILE_PACGOMME:
                 center = (rect.centerx, rect.centery)
-                pygame.draw.circle(screen, YELLOW, center, 7)
-
+                pygame.draw.circle(surf, YELLOW, center, 7)
     for ghost in creative_ghosts:
         gx, gy = ghost['x'], ghost['y']
         center = (gx * CELL_SIZE + CELL_SIZE // 2, gy * CELL_SIZE + CELL_SIZE // 2)
         gcolor = hunter_display_color(normalize_ghost_color(ghost.get('color', BLUE)))
-        draw_hunter_body(screen, center[0], center[1], CELL_SIZE // 2 - 3, gcolor)
-        # Aperçu du chemin personnalisé (sauf rouge)
+        draw_hunter_body(surf, center[0], center[1], CELL_SIZE // 2 - 3, gcolor)
         if gcolor != RED:
             path = validate_ghost_custom_path(ghost.get('custom_path'))
             if path and len(path) >= 2:
@@ -796,14 +812,25 @@ def draw_creative_editor(
                     (px * CELL_SIZE + CELL_SIZE // 2, py * CELL_SIZE + CELL_SIZE // 2)
                     for px, py in path
                 ]
-                pygame.draw.lines(screen, gcolor, False, centers, 2)
-                pygame.draw.circle(screen, WHITE, centers[-1], 3)
-
+                pygame.draw.lines(surf, gcolor, False, centers, 2)
+                pygame.draw.circle(surf, WHITE, centers[-1], 3)
     sx, sy = find_creative_spawn(maze, creative_ghosts, spawn)
     sc = (sx * CELL_SIZE + CELL_SIZE // 2, sy * CELL_SIZE + CELL_SIZE // 2)
     sr = CELL_SIZE // 2 - 4
-    draw_muncher_body(screen, sc[0], sc[1], sr, MUNCHER_TEAL, (1, 0), True, BLACK)
-    pygame.draw.circle(screen, (255, 140, 0), sc, sr + 2, 2)
+    draw_muncher_body(surf, sc[0], sc[1], sr, MUNCHER_TEAL, (1, 0), True, BLACK)
+    pygame.draw.circle(surf, (255, 140, 0), sc, sr + 2, 2)
+    _editor_board_cache["key"] = key
+    _editor_board_cache["surf"] = surf
+    return surf
+
+
+def draw_creative_editor(
+    screen, maze, selected_tool, creative_ghosts, spawn=None,
+    tools_open=False, levels_open=False, floor_count=1, selected_floor=0, levels_scroll=0,
+):
+    """Dessine l'editeur avec panneaux étages (gauche) et outils (droite)."""
+    floor_count = max(1, int(floor_count or 1))
+    screen.blit(_creative_editor_board(maze, creative_ghosts, spawn), (0, 0))
 
     ui = get_creative_editor_ui_rects(tools_open, levels_open, floor_count, levels_scroll)
 
