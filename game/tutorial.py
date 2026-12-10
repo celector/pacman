@@ -3,7 +3,7 @@
 import math
 import pygame
 
-from game_settings import key_display_name
+from game.settings import key_display_name
 
 from game.account_ui import draw_tutorial_finger
 from game.assets import get_game_font
@@ -211,7 +211,7 @@ class GameplayTutorial:
         self.skip_rect = None
 
     def start_level1(self, controls=None):
-        """Démarre la partie guidée dans le Niveau 1 (3 pointages au doigt)."""
+        """Démarre la partie guidée dans le Niveau 1 (4 pointages au doigt au début)."""
         if controls is not None:
             self.controls = controls
         self.active = True
@@ -254,30 +254,24 @@ class GameplayTutorial:
             self.start_level1(controls)
 
     # --- Événements en jeu (Niveau 1) ---
+    # Les bases (Pacman, HUD/Jetons/Cœurs, Fantôme, Pac-gomme) sont expliquées
+    # une seule fois au début de la partie : on ne ré-interrompt plus pour les répéter.
 
     def on_dot_eaten(self):
         if not (self.active and self.phase == "game"):
             return
         self.dots_eaten += 1
-        if self.dots_eaten >= 6 and "hud" not in self.seen and self.current_tip is None:
-            self._open_tip("hud")
 
     def on_pacgomme_eaten(self, kills=0):
         if not (self.active and self.phase == "game"):
             return
         self.pacgommes_eaten += 1
-        if "pacgomme" not in self.seen:
-            self._open_tip("pacgomme", kills=kills)
 
     def on_player_died(self, lives_left, is_game_over=False):
         if not (self.active and self.phase == "game"):
             return
-        if is_game_over:
-            if "gameover" not in self.seen:
-                self._open_tip("gameover")
-        else:
-            if "death" not in self.seen:
-                self._open_tip("death", lives_left=max(0, int(lives_left)))
+        if is_game_over and "gameover" not in self.seen:
+            self._open_tip("gameover")
 
     def on_portal_appeared(self):
         if not (self.active and self.phase == "game"):
@@ -358,6 +352,9 @@ class GameplayTutorial:
             return None
         tid = self.current_tip["id"]
         if tid == "intro_player":
+            self._open_tip("intro_hud")
+            return "consumed"
+        if tid == "intro_hud":
             self._open_tip("intro_ghost")
             return "consumed"
         if tid == "intro_ghost":
@@ -367,7 +364,7 @@ class GameplayTutorial:
             self.current_tip = None
             return "consumed"
 
-        grant_grace = tid in ("hud", "pacgomme", "portal")
+        grant_grace = tid == "portal"
         self.current_tip = None
         return "consumed_grace" if grant_grace else "consumed"
 
@@ -494,23 +491,8 @@ class GameplayTutorial:
             return
 
         if self.current_tip is None:
-            # Petit rappel discret en bas + bouton Passer tuto sous RETOUR
+            # Bouton discret Passer tuto sous RETOUR (sans répéter d'explications)
             self.skip_rect = _draw_skip_pill(screen, pygame.mouse.get_pos(), y=58, left=False)
-            if self.portal_opened:
-                msg = "Fonce dans le portail lumineux pour finir le Niveau 1 !"
-            elif self.pacgommes_eaten == 0:
-                msg = "Mange les pastilles jaunes • Essaie une grosse pac-gomme !"
-            else:
-                msg = "Mange toutes les pastilles pour ouvrir le portail de sortie !"
-            font = pygame.font.Font(None, 26)
-            surf = font.render(msg, True, WHITE)
-            bar_w = min(WINDOW_WIDTH - 24, surf.get_width() + 26)
-            bar_rect = pygame.Rect((WINDOW_WIDTH - bar_w) // 2, WINDOW_HEIGHT - 34, bar_w, 28)
-            bg = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
-            bg.fill((14, 18, 32, 200))
-            screen.blit(bg, bar_rect.topleft)
-            pygame.draw.rect(screen, YELLOW, bar_rect, 2, border_radius=8)
-            screen.blit(surf, surf.get_rect(center=bar_rect.center))
             return
 
         tid = self.current_tip["id"]
@@ -521,7 +503,16 @@ class GameplayTutorial:
             self.skip_rect = _draw_finger_spotlight(
                 screen, target,
                 [f"C'est toi ! Déplace-toi avec {keys_label} pour manger les pastilles", "Les bords de la carte te téléportent de l'autre côté"],
-                pad=12, subhint="Clic ou Espace pour continuer", skip_y=58,
+                pad=12, subhint="Clic ou Espace pour continuer (1/4)", skip_y=58,
+            )
+            return
+
+        if tid == "intro_hud":
+            target = pygame.Rect(6, 6, 175, 148)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Pastilles = Jetons (100 = +1 cœur et mis en Poche)", "Cœurs rouges = tes vies (5 en Facile • Clic droit pour relancer vite)"],
+                pad=6, subhint="Clic ou Espace pour continuer (2/4)", skip_y=58,
             )
             return
 
@@ -530,8 +521,8 @@ class GameplayTutorial:
             target = _cell_rect(g.x, g.y) if g is not None else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
             self.skip_rect = _draw_finger_spotlight(
                 screen, target,
-                ["Attention au fantôme bleu !", "S'il te touche, tu perds un cœur"],
-                pad=12, subhint="Clic ou Espace pour continuer", skip_y=58,
+                ["Attention au fantôme bleu : s'il te touche, tu perds 1 cœur", "Tu clignotes 3 s invincible au retour"],
+                pad=12, subhint="Clic ou Espace pour continuer (3/4)", skip_y=58,
             )
             return
 
@@ -541,42 +532,8 @@ class GameplayTutorial:
             target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(30, 30, 30, 30)
             self.skip_rect = _draw_finger_spotlight(
                 screen, target,
-                ["Voici une pac-gomme (gros point jaune)", "Elle déclenche une explosion qui élimine les fantômes proches !"],
-                pad=14, subhint="Clic ou Espace pour jouer !", skip_y=58,
-            )
-            return
-
-        if tid == "hud":
-            target = pygame.Rect(6, 6, 175, 148)
-            self.skip_rect = _draw_finger_spotlight(
-                screen, target,
-                ["Les pastilles donnent des Jetons (100 = +1 cœur et mis en Poche)", "Les cœurs rouges sont tes vies (5 en mode Facile)"],
-                pad=6, subhint="Clic ou Espace pour continuer", skip_y=58,
-            )
-            return
-
-        if tid == "pacgomme":
-            kills = int(self.current_tip.get("kills") or 0)
-            target = _cell_rect(pacman.x, pacman.y) if pacman is not None else pygame.Rect(6, 84, 175, 42)
-            second = (
-                f"Bravo ! {kills} fantôme(s) éliminé(s) : +{kills} Couronne (monnaie rare) !"
-                if kills > 0
-                else "Attire un fantôme dans la zone pour gagner +1 Couronne (Orbe+ agrandit le rayon)"
-            )
-            self.skip_rect = _draw_finger_spotlight(
-                screen, target,
-                ["Pac-gomme récupérée ! +5 Jetons et onde électrique !", second],
-                pad=22, subhint="Clic ou Espace pour continuer", skip_y=58,
-            )
-            return
-
-        if tid == "death":
-            lives_left = int(self.current_tip.get("lives_left") or 0)
-            target = pygame.Rect(6, 122, 145, 34)
-            self.skip_rect = _draw_finger_spotlight(
-                screen, target,
-                [f"Tu as perdu 1 cœur (il t'en reste {lives_left}) !", "Tu clignotes 3 s invincible au retour • Clic droit pour relancer vite"],
-                pad=8, subhint="Clic ou Espace pour continuer", skip_y=58,
+                ["Pac-gomme = +5 Jetons et onde qui élimine les fantômes proches", "+1 Couronne par fantôme éliminé (Orbe+ agrandit le rayon)"],
+                pad=14, subhint="Clic ou Espace pour jouer ! (4/4)", skip_y=58,
             )
             return
 
