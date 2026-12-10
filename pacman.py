@@ -1,9 +1,8 @@
 """Point d'entrée principal d'OrbeRush.
 
-Le code du jeu est découpé en modules thématiques dans le dossier `game/`.
-Ce fichier ré-exporte les symboles pour la compatibilité avec les modules
-annexes (`ghost_mode`, `ranked_arena`, `ranked_bot`, `local_concours`) et
-lance la boucle principale.
+Le code du jeu est organisé dans le package `game/` (et `game/modes/` pour les
+modes alternatifs). Ce fichier ré-exporte les symboles utiles pour la
+compatibilité et lance la boucle principale (`game.app.main`).
 """
 
 from game.constants import *  # noqa: F401,F403

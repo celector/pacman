@@ -1,13 +1,16 @@
 """Défis du jour / missions quotidiennes pour OrbeRush.
 
-3 petits objectifs renouvelés chaque jour à minuit (tirage déterministe par date),
-avec suivi automatique en partie, récompenses en pacoins / couronnes / gemmes
-et bonus 3/3 une fois les 3 missions accomplies.
+3 objectifs renouvelés chaque jour à minuit, personnalisés par compte ET par date
+(tirage déterministe par `(date, compte)`), avec suivi automatique en partie,
+récompenses en pacoins / couronnes / gemmes et bonus 3/3 une fois les 3 missions
+accomplies.
 """
 
 from datetime import datetime
+import hashlib
 import math
 import random
+
 import pygame
 
 
@@ -19,64 +22,91 @@ DAILY_QUEST_BONUS_REWARD = {
     "gemmes": 20,
 }
 
-# Pool de missions quotidiennes variées (catégories distinctes)
+# Pool de missions quotidiennes variées (8 catégories distinctes, 18 missions)
 DAILY_QUEST_POOL = (
     # Pastilles
     {
-        "id": "eat_dots_80",
+        "id": "eat_dots_60",
         "category": "dots",
         "event": "eat_dots",
-        "title": "Manger 80 pastilles",
-        "target": 80,
+        "title": "Manger 60 pastilles",
+        "target": 60,
         "reward_kind": "pacoins",
-        "reward_amount": 600,
+        "reward_amount": 500,
     },
     {
-        "id": "eat_dots_150",
+        "id": "eat_dots_110",
         "category": "dots",
         "event": "eat_dots",
-        "title": "Manger 150 pastilles",
-        "target": 150,
+        "title": "Manger 110 pastilles",
+        "target": 110,
         "reward_kind": "pacoins",
-        "reward_amount": 1000,
-    },
-    # Orbes
-    {
-        "id": "eat_orbs_6",
-        "category": "orbs",
-        "event": "eat_orbs",
-        "title": "Ramasser 6 orbes",
-        "target": 6,
-        "reward_kind": "couronnes",
-        "reward_amount": 15,
+        "reward_amount": 750,
     },
     {
-        "id": "eat_orbs_10",
-        "category": "orbs",
-        "event": "eat_orbs",
-        "title": "Ramasser 10 orbes",
-        "target": 10,
-        "reward_kind": "couronnes",
-        "reward_amount": 25,
-    },
-    # Fantômes
-    {
-        "id": "eat_ghosts_5",
-        "category": "ghosts",
-        "event": "eat_ghosts",
-        "title": "Manger 5 fantômes",
-        "target": 5,
+        "id": "eat_dots_160",
+        "category": "dots",
+        "event": "eat_dots",
+        "title": "Manger 160 pastilles",
+        "target": 160,
         "reward_kind": "couronnes",
         "reward_amount": 20,
     },
+    # Orbes
     {
-        "id": "eat_ghosts_10",
-        "category": "ghosts",
-        "event": "eat_ghosts",
-        "title": "Manger 10 fantômes",
-        "target": 10,
+        "id": "eat_orbs_5",
+        "category": "orbs",
+        "event": "eat_orbs",
+        "title": "Ramasser 5 orbes",
+        "target": 5,
+        "reward_kind": "pacoins",
+        "reward_amount": 550,
+    },
+    {
+        "id": "eat_orbs_8",
+        "category": "orbs",
+        "event": "eat_orbs",
+        "title": "Ramasser 8 orbes",
+        "target": 8,
+        "reward_kind": "couronnes",
+        "reward_amount": 18,
+    },
+    {
+        "id": "eat_orbs_12",
+        "category": "orbs",
+        "event": "eat_orbs",
+        "title": "Ramasser 12 orbes",
+        "target": 12,
         "reward_kind": "gemmes",
         "reward_amount": 12,
+    },
+    # Fantômes
+    {
+        "id": "eat_ghosts_4",
+        "category": "ghosts",
+        "event": "eat_ghosts",
+        "title": "Manger 4 fantômes",
+        "target": 4,
+        "reward_kind": "pacoins",
+        "reward_amount": 650,
+    },
+    {
+        "id": "eat_ghosts_8",
+        "category": "ghosts",
+        "event": "eat_ghosts",
+        "title": "Manger 8 fantômes",
+        "target": 8,
+        "reward_kind": "couronnes",
+        "reward_amount": 22,
+    },
+    {
+        "id": "eat_ghosts_12",
+        "category": "ghosts",
+        "event": "eat_ghosts",
+        "title": "Manger 12 fantômes",
+        "target": 12,
+        "reward_kind": "gemmes",
+        "reward_amount": 14,
     },
     # Niveaux terminés
     {
@@ -96,6 +126,15 @@ DAILY_QUEST_POOL = (
         "target": 2,
         "reward_kind": "couronnes",
         "reward_amount": 25,
+    },
+    {
+        "id": "win_level_3",
+        "category": "level",
+        "event": "win_level",
+        "title": "Terminer 3 niveaux",
+        "target": 3,
+        "reward_kind": "gemmes",
+        "reward_amount": 16,
     },
     # Sans perdre de vie
     {
@@ -117,6 +156,15 @@ DAILY_QUEST_POOL = (
         "reward_kind": "gemmes",
         "reward_amount": 10,
     },
+    {
+        "id": "play_creative_2",
+        "category": "creative",
+        "event": "play_creative",
+        "title": "Jouer 2 maps créatives",
+        "target": 2,
+        "reward_kind": "couronnes",
+        "reward_amount": 20,
+    },
     # Parties jouées
     {
         "id": "play_games_2",
@@ -134,17 +182,26 @@ DAILY_QUEST_POOL = (
         "title": "Jouer 3 parties",
         "target": 3,
         "reward_kind": "couronnes",
-        "reward_amount": 15,
+        "reward_amount": 18,
     },
     # Pacoins récoltés
     {
-        "id": "collect_pacoins_120",
+        "id": "collect_pacoins_100",
         "category": "pacoins",
         "event": "collect_pacoins",
-        "title": "Récolter 120 pacoins en partie",
-        "target": 120,
+        "title": "Récolter 100 pacoins en partie",
+        "target": 100,
         "reward_kind": "gemmes",
         "reward_amount": 10,
+    },
+    {
+        "id": "collect_pacoins_200",
+        "category": "pacoins",
+        "event": "collect_pacoins",
+        "title": "Récolter 200 pacoins en partie",
+        "target": 200,
+        "reward_kind": "couronnes",
+        "reward_amount": 24,
     },
 )
 
@@ -177,10 +234,37 @@ def _format_fr_date(date_str):
         return date_str or ""
 
 
-def generate_daily_quests_for_date(date_str=None):
-    """Tire 3 défis variés (catégories différentes, devises variées) pour une date donnée."""
+def get_daily_quest_account_key(account, account_index=None):
+    """Retourne un identifiant stable et unique par compte pour le tirage des défis."""
+    if isinstance(account, dict):
+        saved = account.get("daily_quests_id")
+        if isinstance(saved, str) and saved.strip():
+            return saved.strip()
+        name = str(account.get("player_name") or "").strip().lower()
+        if name and account_index is not None:
+            key = f"{name}#{account_index}"
+        elif name:
+            key = name
+        elif account_index is not None:
+            key = f"slot#{account_index}"
+        else:
+            key = "default"
+        if name or account_index is not None:
+            account["daily_quests_id"] = key
+        return key
+    if account_index is not None:
+        return f"slot#{account_index}"
+    return "default"
+
+
+def generate_daily_quests_for_date(date_str=None, account_key="default"):
+    """Tire 3 défis variés (catégories et devises distinctes) pour une date ET un compte donnés."""
     date_str = date_str or get_today_str()
-    rng = random.Random(f"orberush-daily-quests-{date_str}")
+    account_key = str(account_key or "default").strip() or "default"
+    seed_bytes = hashlib.sha256(
+        f"orberush-daily-quests::{date_str}::{account_key}".encode("utf-8")
+    ).digest()
+    rng = random.Random(int.from_bytes(seed_bytes, "big"))
 
     by_category = {}
     for tpl in DAILY_QUEST_POOL:
@@ -218,21 +302,27 @@ def generate_daily_quests_for_date(date_str=None):
 
     return {
         "date": date_str,
+        "account_key": account_key,
         "quests": quests,
         "bonus_claimed": False,
     }
 
 
-def ensure_daily_quests(account, today_str=None):
-    """S'assure que le compte possède les 3 défis du jour à jour. Retourne (state, changed)."""
+def ensure_daily_quests(account, today_str=None, account_index=None):
+    """S'assure que le compte possède ses 3 défis du jour (propres au compte et à la date).
+
+    Retourne (state, changed).
+    """
     today_str = today_str or get_today_str()
+    account_key = get_daily_quest_account_key(account, account_index=account_index)
     if not isinstance(account, dict):
-        return generate_daily_quests_for_date(today_str), False
+        return generate_daily_quests_for_date(today_str, account_key=account_key), False
 
     dq = account.get("daily_quests")
     if (
         isinstance(dq, dict)
         and dq.get("date") == today_str
+        and dq.get("account_key") == account_key
         and isinstance(dq.get("quests"), list)
         and len(dq["quests"]) == DAILY_QUEST_COUNT
     ):
@@ -242,12 +332,12 @@ def ensure_daily_quests(account, today_str=None):
             changed = True
         return dq, changed
 
-    dq = generate_daily_quests_for_date(today_str)
+    dq = generate_daily_quests_for_date(today_str, account_key=account_key)
     account["daily_quests"] = dq
     return dq, True
 
 
-def record_daily_quest_event(account, event_name, amount=1, today_str=None):
+def record_daily_quest_event(account, event_name, amount=1, today_str=None, account_index=None):
     """Incrémente les défis correspondant à `event_name`.
 
     Retourne (newly_completed_quests, changed).
@@ -256,7 +346,7 @@ def record_daily_quest_event(account, event_name, amount=1, today_str=None):
     if amount <= 0 or not isinstance(account, dict):
         return [], False
 
-    dq, changed = ensure_daily_quests(account, today_str)
+    dq, changed = ensure_daily_quests(account, today_str, account_index=account_index)
     newly_completed = []
     for q in dq["quests"]:
         if q.get("event") != event_name:
@@ -283,11 +373,11 @@ def all_daily_quests_completed(dq):
     return len(quests) >= DAILY_QUEST_COUNT and all(is_quest_completed(q) for q in quests)
 
 
-def count_claimable_daily_quests(account, today_str=None):
+def count_claimable_daily_quests(account, today_str=None, account_index=None):
     """Nombre de récompenses prêtes à réclamer (défis terminés + bonus 3/3)."""
     if not isinstance(account, dict):
         return 0
-    dq, _ = ensure_daily_quests(account, today_str)
+    dq, _ = ensure_daily_quests(account, today_str, account_index=account_index)
     ready = 0
     for q in dq["quests"]:
         if is_quest_completed(q) and not q.get("claimed"):
@@ -297,14 +387,14 @@ def count_claimable_daily_quests(account, today_str=None):
     return ready
 
 
-def claim_daily_quest(account, quest_index, today_str=None):
+def claim_daily_quest(account, quest_index, today_str=None, account_index=None):
     """Réclame la récompense d'un défi terminé.
 
     Retourne (ok, pacoins, crowns, gems, message).
     """
     if not isinstance(account, dict):
         return False, 0, 0, 0, ""
-    dq, _ = ensure_daily_quests(account, today_str)
+    dq, _ = ensure_daily_quests(account, today_str, account_index=account_index)
     quests = dq["quests"]
     if not (0 <= quest_index < len(quests)):
         return False, 0, 0, 0, ""
@@ -321,14 +411,14 @@ def claim_daily_quest(account, quest_index, today_str=None):
     return True, p, c, g, f"+{amt} {label} !"
 
 
-def claim_daily_quests_bonus(account, today_str=None):
+def claim_daily_quests_bonus(account, today_str=None, account_index=None):
     """Réclame le bonus 3/3 une fois les 3 défis terminés.
 
     Retourne (ok, pacoins, crowns, gems, message).
     """
     if not isinstance(account, dict):
         return False, 0, 0, 0, ""
-    dq, _ = ensure_daily_quests(account, today_str)
+    dq, _ = ensure_daily_quests(account, today_str, account_index=account_index)
     if not all_daily_quests_completed(dq) or dq.get("bonus_claimed"):
         return False, 0, 0, 0, ""
     dq["bonus_claimed"] = True
@@ -424,7 +514,7 @@ def draw_daily_quests_menu_button(screen, window_width, window_height, claimable
     return btn
 
 
-def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_str=None):
+def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_str=None, account_index=None):
     """Dessine l'écran DÉFIS DU JOUR.
 
     Retourne un dict : {"retour": Rect, "claim_buttons": [(index, Rect), ...], "bonus_button": Rect | None}.
@@ -432,15 +522,20 @@ def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_st
     w, h = screen.get_size()
     draw_bg_fn(screen, "rewards")
 
-    dq, _ = ensure_daily_quests(account, today_str)
+    dq, _ = ensure_daily_quests(account, today_str, account_index=account_index)
     quests = dq["quests"]
     done_count = sum(1 for q in quests if is_quest_completed(q))
 
-    # Titre + sous-titre
+    # Titre + sous-titre (nom du compte + date + progression)
     title = _get_font(52).render("DÉFIS DU JOUR", True, (255, 218, 70))
     screen.blit(title, title.get_rect(center=(w // 2, 42)))
 
-    sub_str = f"{_format_fr_date(dq['date'])}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
+    player_name = str((account or {}).get("player_name") or "").strip() if isinstance(account, dict) else ""
+    date_part = _format_fr_date(dq["date"])
+    if player_name:
+        sub_str = f"{player_name}  •  {date_part}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
+    else:
+        sub_str = f"{date_part}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
     sub = _get_font(24).render(sub_str, True, (200, 215, 240))
     screen.blit(sub, sub.get_rect(center=(w // 2, 74)))
 
@@ -491,7 +586,11 @@ def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_st
         kind = q.get("reward_kind", "pacoins")
         amt = int(q.get("reward_amount", 0))
         kind_label, kind_col = REWARD_STYLE.get(kind, (kind, (255, 255, 255)))
-        rew_txt = _get_font(22).render(f"Récompense : +{amt} {kind_label}", True, kind_col if not claimed else (130, 140, 145))
+        rew_txt = _get_font(22).render(
+            f"Récompense : +{amt} {kind_label}",
+            True,
+            kind_col if not claimed else (130, 140, 145),
+        )
         screen.blit(rew_txt, (card.x + 70, card.y + 45))
 
         # Barre de progression
@@ -563,13 +662,21 @@ def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_st
         pygame.draw.polygon(screen, (255, 215, 55) if lit else (58, 56, 78), pts)
         pygame.draw.polygon(screen, (255, 248, 200) if lit else (95, 95, 125), pts, 1)
 
-    b_head = _get_font(26).render("BONUS 3/3 DÉFIS", True, (255, 222, 85) if not bonus_claimed else (160, 165, 175))
+    b_head = _get_font(26).render(
+        "BONUS 3/3 DÉFIS",
+        True,
+        (255, 222, 85) if not bonus_claimed else (160, 165, 175),
+    )
     screen.blit(b_head, (bonus_card.x + 108, bonus_card.y + 18))
 
     bp = DAILY_QUEST_BONUS_REWARD["pacoins"]
     bc = DAILY_QUEST_BONUS_REWARD["couronnes"]
     bg = DAILY_QUEST_BONUS_REWARD["gemmes"]
-    b_sub = _get_font(20).render(f"+{bp} pacoins  •  +{bc} couronnes  •  +{bg} gemmes", True, (230, 235, 250) if not bonus_claimed else (130, 135, 145))
+    b_sub = _get_font(20).render(
+        f"+{bp} pacoins  •  +{bc} couronnes  •  +{bg} gemmes",
+        True,
+        (230, 235, 250) if not bonus_claimed else (130, 135, 145),
+    )
     screen.blit(b_sub, (bonus_card.x + 108, bonus_card.y + 52))
 
     bonus_button = None

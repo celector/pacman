@@ -5,9 +5,9 @@ import os
 import pygame
 from datetime import datetime
 
-from game_music import ALL_TRACKS, TRACK_LABELS
-from game_settings import CONTROL_LABELS, CONTROL_ORDER, key_display_name
-from ranked_bot import get_tier_info
+from game.music import ALL_TRACKS, TRACK_LABELS
+from game.settings import CONTROL_LABELS, CONTROL_ORDER, key_display_name
+from game.modes.ranked_bot import get_tier_info
 
 from game.constants import (
     BLACK,

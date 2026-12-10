@@ -54,26 +54,16 @@ def _font(size):
 def _muncher_drawer():
     global _DRAW_MUNCHER
     if _DRAW_MUNCHER is None:
-        import sys
-        mod = sys.modules.get("__main__")
-        if mod is not None and hasattr(mod, "draw_muncher_body"):
-            _DRAW_MUNCHER = mod.draw_muncher_body
-        else:
-            from pacman import draw_muncher_body
-            _DRAW_MUNCHER = draw_muncher_body
+        from game.entities import draw_muncher_body
+        _DRAW_MUNCHER = draw_muncher_body
     return _DRAW_MUNCHER
 
 
 def _hunter_drawer():
     global _DRAW_HUNTER
     if _DRAW_HUNTER is None:
-        import sys
-        mod = sys.modules.get("__main__")
-        if mod is not None and hasattr(mod, "draw_hunter_body"):
-            _DRAW_HUNTER = mod.draw_hunter_body
-        else:
-            from pacman import draw_hunter_body
-            _DRAW_HUNTER = draw_hunter_body
+        from game.entities import draw_hunter_body
+        _DRAW_HUNTER = draw_hunter_body
     return _DRAW_HUNTER
 
 

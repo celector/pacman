@@ -12,7 +12,8 @@ import pygame
 
 SAMPLE_RATE = 22050
 CACHE_VERSION = "rushwave-v2"
-_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".music_cache")
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CACHE_DIR = os.path.join(_ROOT_DIR, ".music_cache")
 
 _SINE_N = 2048
 _SINE_MASK = _SINE_N - 1

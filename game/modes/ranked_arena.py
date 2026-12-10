@@ -5,7 +5,7 @@ from collections import deque
 
 import pygame
 
-from ranked_bot import (
+from game.modes.ranked_bot import (
     get_tier_info,
     normalize_ranked_stats,
     difficulty_from_lp,
@@ -338,12 +338,12 @@ def break_walls_after_lava(maze, fallen_cells, fall_count=0, lp=0):
     if broken:
         # draw_maze met le labyrinthe en cache : rafraîchir les cases cassées
         try:
-            from pacman import update_maze_cell_display
+            from game.assets import update_maze_cell_display
             for x, y in broken:
                 update_maze_cell_display(maze, x, y)
         except Exception:
             try:
-                from pacman import invalidate_maze_layer_cache
+                from game.assets import invalidate_maze_layer_cache
                 invalidate_maze_layer_cache()
             except Exception:
                 pass
@@ -411,13 +411,8 @@ class ArenaFighter:
     def _draw_at(self, screen, offset_x, offset_y, cell):
         if not self.alive:
             return
-        import sys
-        mod = sys.modules.get("__main__")
-        if mod is not None and hasattr(mod, "draw_muncher_body"):
-            draw_muncher_body = mod.draw_muncher_body
-            hexagon_points = mod._hexagon_points
-        else:
-            from pacman import draw_muncher_body, _hexagon_points as hexagon_points
+        from game.constants import _hexagon_points as hexagon_points
+        from game.entities import draw_character_theme as draw_theme, draw_muncher_body
 
         cx = offset_x + self.x * cell + cell // 2
         cy = offset_y + self.y * cell + cell // 2
@@ -431,9 +426,6 @@ class ArenaFighter:
             screen, cx, cy, radius, self.color, direction, self.mouth_open, (0, 0, 0),
         )
         if self.is_player and self.theme and self.theme != "rien":
-            draw_theme = getattr(mod, "draw_character_theme", None) if mod is not None else None
-            if draw_theme is None:
-                from pacman import draw_character_theme as draw_theme
             draw_theme(screen, cx, cy, radius, self.theme)
 
     def draw(self, screen, offset_x, offset_y, cell):
@@ -661,12 +653,7 @@ class ArenaGhost:
         pygame.draw.polygon(screen, (255, 255, 255), flag, 1)
 
     def _draw_at(self, screen, offset_x, offset_y, cell):
-        import sys
-        mod = sys.modules.get("__main__")
-        if mod is not None and hasattr(mod, "draw_hunter_body"):
-            draw_hunter_body = mod.draw_hunter_body
-        else:
-            from pacman import draw_hunter_body
+        from game.entities import draw_hunter_body
 
         cx = offset_x + self.x * cell + cell // 2
         cy = offset_y + self.y * cell + cell // 2
@@ -1134,7 +1121,7 @@ def _draw_zones(screen, match, cell):
 
 
 def draw_arena_game(screen, match, window_width, window_height, colors):
-    from pacman import draw_maze
+    from game.entities import draw_maze
 
     screen.fill(colors["BLACK"])
     draw_maze(screen, match.maze)
@@ -1195,7 +1182,7 @@ def draw_arena_game(screen, match, window_width, window_height, colors):
 
 
 def draw_arena_result(screen, result, window_width, window_height, colors):
-    from pacman import _draw_page_background
+    from game.backgrounds import _draw_page_background
     _draw_page_background(screen, "ranked")
     font_title = pygame.font.Font(None, 64)
     font = pygame.font.Font(None, 36)

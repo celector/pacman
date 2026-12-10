@@ -1,12 +1,15 @@
 """Boucle principale du jeu (main)."""
 
+from datetime import datetime
 import hashlib
 import json
 import math
-import pygame
 import random
 import sys
-from daily_quests import (
+
+import pygame
+
+from game.daily_quests import (
     claim_daily_quest,
     claim_daily_quests_bonus,
     count_claimable_daily_quests,
@@ -14,10 +17,8 @@ from daily_quests import (
     ensure_daily_quests,
     record_daily_quest_event,
 )
-from datetime import datetime
-
-from game_music import JINGLE_TRACKS, MusicManager, preload_tracks_async, sync_music
-from game_settings import (
+from game.music import JINGLE_TRACKS, MusicManager, preload_tracks_async, sync_music
+from game.settings import (
     apply_control_preset,
     bind_control,
     can_bind_key,
@@ -26,16 +27,16 @@ from game_settings import (
     reset_controls,
     save_settings,
 )
-from ghost_mode import GhostHunt, draw_ghost_hunt
-from local_concours import (
+from game.modes.ghost_mode import GhostHunt, draw_ghost_hunt
+from game.modes.local_concours import (
     LocalConcoursSearcher,
     MODE_CONCOURS,
     MODE_EQUIPE,
     draw_local_concours_search,
     draw_local_match,
 )
-from ranked_arena import ArenaMatch, build_result_from_match, draw_arena_game
-from ranked_bot import (
+from game.modes.ranked_arena import ArenaMatch, build_result_from_match, draw_arena_game
+from game.modes.ranked_bot import (
     apply_match_result,
     draw_ranked_menu,
     draw_ranked_result,
@@ -1112,7 +1113,9 @@ def main():
         if current_account_index is None or not (0 <= current_account_index < len(accounts)):
             return
         acc = accounts[current_account_index]
-        newly_done, changed = record_daily_quest_event(acc, event_name, amount)
+        newly_done, changed = record_daily_quest_event(
+            acc, event_name, amount, account_index=current_account_index
+        )
         for q in newly_done:
             achievement_toasts.append({
                 "id": f"daily_quest_{q['id']}",
@@ -3192,7 +3195,10 @@ def main():
                             elif defis_button is not None and defis_button.collidepoint(mouse_pos):
                                 overflow_menu_open = False
                                 if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                                    _, dq_changed = ensure_daily_quests(accounts[current_account_index])
+                                    _, dq_changed = ensure_daily_quests(
+                                        accounts[current_account_index],
+                                        account_index=current_account_index,
+                                    )
                                     if dq_changed:
                                         save_accounts_data(accounts)
                                 current_state = DAILY_QUESTS_MENU
@@ -3823,7 +3829,9 @@ def main():
                             claimed_now = False
                             for q_idx, q_rect in ui.get("claim_buttons") or []:
                                 if q_rect.collidepoint(mouse_pos):
-                                    ok, dp, dc, dg, msg = claim_daily_quest(acc, q_idx)
+                                    ok, dp, dc, dg, msg = claim_daily_quest(
+                                        acc, q_idx, account_index=current_account_index
+                                    )
                                     if ok:
                                         jeton_poche = int(jeton_poche or 0) + dp
                                         crown_poche = int(crown_poche or 0) + dc
@@ -3850,7 +3858,9 @@ def main():
                                     break
                             bonus_btn = ui.get("bonus_button")
                             if not claimed_now and bonus_btn is not None and bonus_btn.collidepoint(mouse_pos):
-                                ok, dp, dc, dg, msg = claim_daily_quests_bonus(acc)
+                                ok, dp, dc, dg, msg = claim_daily_quests_bonus(
+                                    acc, account_index=current_account_index
+                                )
                                 if ok:
                                     jeton_poche = int(jeton_poche or 0) + dp
                                     crown_poche = int(crown_poche or 0) + dc
@@ -8633,7 +8643,10 @@ def main():
             draw_reward_animation(screen, reward_animations)
         elif current_state == MENU:
             _dq_ready = (
-                count_claimable_daily_quests(accounts[current_account_index])
+                count_claimable_daily_quests(
+                    accounts[current_account_index],
+                    account_index=current_account_index,
+                )
                 if current_account_index is not None and 0 <= current_account_index < len(accounts)
                 else 0
             )
@@ -8768,7 +8781,11 @@ def main():
                 else {}
             )
             daily_quests_ui_cache = draw_daily_quests_menu(
-                screen, _dq_acc, _draw_page_background, draw_retour_button,
+                screen,
+                _dq_acc,
+                _draw_page_background,
+                draw_retour_button,
+                account_index=current_account_index,
             )
             draw_reward_animation(screen, reward_animations)
         elif current_state == DAILY_REWARD_MENU:

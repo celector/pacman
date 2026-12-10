@@ -16,10 +16,11 @@ def _font(size):
 
 
 def _pacman_ui():
-    """Helpers pacman chargés une seule fois (évite l'import à chaque frame)."""
+    """Helpers UI chargés une seule fois (évite l'import à chaque frame)."""
     global _PACMAN_UI
     if _PACMAN_UI is None:
-        from pacman import _draw_page_background, draw_retour_button, _get_page_bg_gradient
+        from game.assets import draw_retour_button
+        from game.backgrounds import _draw_page_background, _get_page_bg_gradient
         _PACMAN_UI = {
             "bg": _draw_page_background,
             "retour": draw_retour_button,
@@ -472,7 +473,7 @@ def draw_ranked_menu(screen, stats, window_width, window_height, colors, show_ra
 def draw_ranked_result(screen, result, window_width, window_height, colors):
     """Écran de fin de match classé (solo ou arène via is_arena)."""
     if result.get("is_arena"):
-        from ranked_arena import draw_arena_result
+        from game.modes.ranked_arena import draw_arena_result
         return draw_arena_result(screen, result, window_width, window_height, colors)
     _pacman_ui()["bg"](screen, "ranked")
     font_title = _font(64)

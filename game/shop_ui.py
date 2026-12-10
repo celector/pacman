@@ -1,7 +1,7 @@
 """Menu principal, modes de jeu, passe de combat, magasins et difficulté."""
 
 import pygame
-from daily_quests import draw_daily_quests_menu_button
+from game.daily_quests import draw_daily_quests_menu_button
 
 from game.constants import (
     BLACK,

@@ -5,7 +5,7 @@ import pygame
 import random
 from collections import deque
 
-from ranked_bot import RANK_TIERS, get_tier_info, ghost_chase_direction
+from game.modes.ranked_bot import RANK_TIERS, get_tier_info, ghost_chase_direction
 
 from game.constants import (
     BASE_FPS,
