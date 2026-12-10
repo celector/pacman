@@ -7971,6 +7971,8 @@ def main():
                     # Si "givre" est équipé avec "glace", ralentissement plus fort (5 frames au lieu de 3)
                     ice_slowdown_threshold = 5 if (has_glace and has_givre) else 3
                     
+                    old_ghost_pos = (ghost.x, ghost.y)
+                    ghost_crossed_pacman = False
                     if is_on_ice:
                         # Ralentissement selon si "givre" est équipé avec "glace"
                         ghost.ice_slowdown += 1
@@ -7981,10 +7983,24 @@ def main():
                         # Déplacement normal
                         ghost.ice_slowdown = 0
                         ghost.update(maze, (pacman.x, pacman.y), pacman.direction, has_puenteur)
+                    if (
+                        old_ghost_pos == (pacman.x, pacman.y)
+                        and (ghost.x, ghost.y) == old_pacman_pos
+                        and old_pacman_pos != (pacman.x, pacman.y)
+                    ):
+                        dx_p = abs(old_pacman_pos[0] - pacman.x)
+                        dy_p = abs(old_pacman_pos[1] - pacman.y)
+                        if min(dx_p, GRID_WIDTH - dx_p) + min(dy_p, GRID_HEIGHT - dy_p) == 1:
+                            ghost_crossed_pacman = True
                     if is_ranked_mode and ranked_extra_ghost_updates > 0:
                         for _ in range(ranked_extra_ghost_updates):
                             if ghost.immobilized_timer <= 0:
+                                step_prev = (ghost.x, ghost.y)
                                 ghost.update(maze, (pacman.x, pacman.y), pacman.direction, has_puenteur)
+                                if (ghost.x, ghost.y) == (pacman.x, pacman.y) or (
+                                    step_prev == (pacman.x, pacman.y) and (ghost.x, ghost.y) == old_pacman_pos
+                                ):
+                                    ghost_crossed_pacman = True
                     
                     # Bonus "lunette" (toujours actif si acheté) avec longue vue
                     lunette_level = capacite_items.count("lunette") if capacite_items else 0
@@ -8059,14 +8075,14 @@ def main():
                     # Si longue vue est équipée et le fantôme est dans une direction adjacente (pas sur la même case), on est protégé
                     # Pour la double longue vue, protection dans les 4 directions adjacentes même sans pacgomme
                     # Mais si le fantôme arrive directement sur la case de Pacman, on perd une vie
-                    if has_longue_vue and len(directions) > 0:
+                    if has_longue_vue and len(directions) > 0 and not ghost_crossed_pacman:
                         ghost_in_range = (ghost.x, ghost.y) in directions
                         if ghost_in_range:
                             # Le fantôme est dans une direction adjacente couverte, on est protégé, pas de collision
                             continue
                     
-                    # Collision uniquement si le fantôme est sur la même case
-                    collision = ghost.x == pacman.x and ghost.y == pacman.y
+                    # Collision si le fantôme est sur la même case ou s'ils se croisent face à face
+                    collision = (ghost.x == pacman.x and ghost.y == pacman.y) or ghost_crossed_pacman
                     
                     player_invulnerable = (
                         super_vie_active

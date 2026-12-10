@@ -851,13 +851,23 @@ class ArenaMatch:
             self.zone_phase = ZONE_PHASE_IDLE
             self.zone_timer = ZONE_IDLE_FRAMES
 
-    def _check_collisions(self):
+    def _check_collisions(self, old_fighter_pos=None, ghost_paths=None):
         # Uniquement le fantôme assigné tue sa cible (pas les autres rouges)
         for ghost in self.ghosts:
             f = ghost.target_fighter
             if f is None or not f.alive or f.invincible_timer > 0:
                 continue
-            if f.x == ghost.x and f.y == ghost.y:
+            f_pos = (f.x, f.y)
+            hit = f.x == ghost.x and f.y == ghost.y
+            if not hit and ghost_paths is not None:
+                path = ghost_paths.get(id(ghost), ())
+                old_f = old_fighter_pos.get(id(f)) if old_fighter_pos else None
+                for i in range(len(path) - 1):
+                    g_prev, g_next = path[i], path[i + 1]
+                    if g_next == f_pos or (old_f is not None and g_prev == f_pos and g_next == old_f):
+                        hit = True
+                        break
+            if hit:
                 f.eliminate()
         # Lave : accessible (pas de collision mur) mais mort instantanée
         if self.zone_phase == ZONE_PHASE_FALL:
@@ -872,6 +882,9 @@ class ArenaMatch:
         self._tick_zones()
         blocked = self._blocked()
 
+        old_fighter_pos = {id(f): (f.x, f.y) for f in self.fighters}
+        ghost_paths = {id(g): [(g.x, g.y)] for g in self.ghosts}
+
         # Fantômes : plus vite avec les LP du joueur
         self._ghost_move_accum += self.diff["ghost_speed"]
         ghost_steps = int(self._ghost_move_accum)
@@ -879,6 +892,7 @@ class ArenaMatch:
         for _ in range(ghost_steps):
             for g in self.ghosts:
                 g.update(self.maze, blocked)
+                ghost_paths[id(g)].append((g.x, g.y))
 
         for f in self.fighters:
             if f.is_bot and f.alive:
@@ -891,7 +905,7 @@ class ArenaMatch:
                 f.update(self.maze, blocked)
                 f.score += SURVIVAL_POINTS_PER_FRAME
 
-        self._check_collisions()
+        self._check_collisions(old_fighter_pos=old_fighter_pos, ghost_paths=ghost_paths)
         self._reassign_orphaned_ghosts()
 
         living = self._living_fighters()

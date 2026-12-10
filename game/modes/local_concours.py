@@ -381,7 +381,9 @@ class LocalConcoursMatch:
                 p["dx"] = p["dy"] = 0
                 p["invuln_until"] = now + INVULN_SECONDS
                 p["dead_until"] = 0.0
+            old_p_pos = (p["x"], p["y"])
             _move_actor(p, self.maze)
+            p["_prev_pos"] = old_p_pos
             cell = self.maze[p["y"]][p["x"]]
             if cell == 2 or cell == 3:
                 self.maze[p["y"]][p["x"]] = 0
@@ -394,6 +396,7 @@ class LocalConcoursMatch:
         living = [p for p in self.players if p["lives"] > 0 and now >= p["dead_until"]]
         vuln = now < self.vulnerable_until
         for g in self.ghosts:
+            old_g_pos = (g["x"], g["y"])
             target = _nearest(g, living) if living else None
             if vuln and target:
                 _flee_ghost(g, self.maze, target)
@@ -402,7 +405,9 @@ class LocalConcoursMatch:
             for p in living:
                 if p["lives"] <= 0 or now < p["dead_until"]:
                     continue
-                if g["x"] == p["x"] and g["y"] == p["y"]:
+                same = g["x"] == p["x"] and g["y"] == p["y"]
+                swapped = (p["x"], p["y"]) == old_g_pos and (g["x"], g["y"]) == p.get("_prev_pos")
+                if same or swapped:
                     if now < p["invuln_until"]:
                         continue
                     if vuln:
