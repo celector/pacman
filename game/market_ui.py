@@ -153,48 +153,59 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
         bal = pygame.font.Font(None, 22)
         bal_text = bal.render(f"OrbeCoins {jeton_poche}  |  Couronnes {crown_poche}  |  Gemmes {gemme_poche}", True, BLACK)
         screen.blit(bal_text, bal_text.get_rect(center=(WINDOW_WIDTH // 2, content_top + 14)))
-        font_row = pygame.font.Font(None, 26)
+        font_row = pygame.font.Font(None, 22)
         font_name = pygame.font.Font(None, 18)
         font_price = pygame.font.Font(None, 15)
-        font_season = pygame.font.Font(None, 16)
+        font_season = pygame.font.Font(None, 18)
         type_labels = {
             "lunette": "Lunettes",
             "casquette": "Casquettes",
             "pistolet": "Pistolets",
         }
-        row_y = content_top + 36
+        row_y = content_top + 28
         for acc_type in ACCESSORY_TYPES_PERMANENT:
             items = [a for a in ACCESSORIES_PERMANENT if a["type"] == acc_type]
-            title = font_row.render(type_labels.get(acc_type, acc_type), True, (50, 50, 50))
-            screen.blit(title, (20, row_y))
+            title = font_row.render(type_labels.get(acc_type, acc_type), True, (45, 52, 68))
+            screen.blit(title, (14, row_y + 22))
             n = max(1, len(items))
             spacing = WINDOW_WIDTH // (n + 1)
-            icon_y = row_y + 42
+            icon_y = row_y + 38
             for i, acc in enumerate(items):
                 cx = spacing * (i + 1)
                 equipped = equipped_accessories.get(acc_type) == acc["id"]
                 owned = acc["id"] in owned_accessories
-                draw_accessory_icon(screen, acc["id"], cx, icon_y, scale=1.05, selected=equipped)
+                card_r = pygame.Rect(cx - 56, icon_y - 28, 112, 78)
+                pygame.draw.rect(screen, (244, 247, 253), card_r, border_radius=10)
+                pygame.draw.rect(screen, (245, 195, 45) if equipped else ((70, 190, 120) if owned else (210, 218, 232)), card_r, 2 if equipped else 1, border_radius=10)
+                draw_accessory_icon(screen, acc["id"], cx, icon_y - 2, scale=0.92, selected=equipped)
                 short = acc["name"].split()[-1].capitalize()
                 short_surf = font_name.render(short, True, BLACK)
-                screen.blit(short_surf, short_surf.get_rect(center=(cx, icon_y + 34)))
+                screen.blit(short_surf, short_surf.get_rect(center=(cx, icon_y + 27)))
                 if owned:
                     status = font_price.render("Équipé" if equipped else "Possédé", True, (0, 140, 40) if equipped else (0, 120, 80))
                 else:
                     p, c, g = acc["price"]
                     status = font_price.render(f"{p}p {c}c {g}g", True, (120, 60, 60))
-                screen.blit(status, status.get_rect(center=(cx, icon_y + 48)))
-                hit = pygame.Rect(cx - 34, icon_y - 34, 68, 88)
+                screen.blit(status, status.get_rect(center=(cx, icon_y + 41)))
+                hit = pygame.Rect(cx - 56, icon_y - 28, 112, 78)
                 accessory_rects.append((acc["id"], hit))
-            row_y += 100
+            row_y += 92
 
-        # Rangée événement (plusieurs accessoires auto)
+        # Section limitée — panneau premium sombre/doré (rotation 1 à 2 semaines)
+        panel_top = max(row_y + 4, content_top + 306)
+        panel_rect = pygame.Rect(14, panel_top, WINDOW_WIDTH - 28, WINDOW_HEIGHT - panel_top - 8)
+        pygame.draw.rect(screen, (16, 20, 38), panel_rect, border_radius=16)
+        pygame.draw.rect(screen, (245, 192, 65), panel_rect, 2, border_radius=16)
+        days_left = get_active_shop_event_days_left()
+        title = font_season.render(f"LIMITÉ — {get_active_shop_event_label()}", True, (255, 218, 95))
+        screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, panel_rect.y + 18)))
+        sub_txt = font_price.render(f"Change toutes les 1 à 2 semaines · Reste {days_left} jour{'s' if days_left > 1 else ''}", True, (175, 205, 240))
+        screen.blit(sub_txt, sub_txt.get_rect(center=(WINDOW_WIDTH // 2, panel_rect.y + 34)))
+
         seasonal_items = seasonal_accessories_for_display(owned_accessories, seen_cosmetics)
-        title = font_row.render(f"Événement — {get_active_shop_event_label()}", True, (200, 100, 20))
-        screen.blit(title, (20, row_y))
-        icon_y = row_y + 44
+        icon_y = panel_rect.y + 94
         if seasonal_items:
-            rows = [seasonal_items[i:i + 5] for i in range(0, len(seasonal_items), 5)]
+            rows = [seasonal_items[i:i + 5] for i in range(0, min(10, len(seasonal_items)), 5)]
             for row_items in rows:
                 n = len(row_items)
                 spacing = WINDOW_WIDTH // (n + 1)
@@ -203,28 +214,30 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
                     equipped = equipped_accessories.get("saisonnier") == acc["id"]
                     owned = acc["id"] in owned_accessories
                     available = is_shop_item_available(acc)
-                    draw_accessory_icon(screen, acc["id"], cx, icon_y, scale=1.05, selected=equipped)
+                    card_rect = pygame.Rect(cx - 54, icon_y - 42, 108, 108)
+                    pygame.draw.rect(screen, (28, 34, 58), card_rect, border_radius=12)
+                    card_border = (255, 224, 70) if equipped else ((80, 220, 140) if owned else (215, 165, 65))
+                    pygame.draw.rect(screen, card_border, card_rect, 2, border_radius=12)
+                    draw_accessory_icon(screen, acc["id"], cx, icon_y - 4, scale=1.0, selected=equipped)
                     short = acc["name"]
-                    if len(short) > 14:
-                        short = short[:13] + "…"
-                    short_surf = font_name.render(short, True, BLACK)
-                    screen.blit(short_surf, short_surf.get_rect(center=(cx, icon_y + 34)))
+                    if len(short) > 13:
+                        short = short[:12] + "…"
+                    short_surf = font_name.render(short, True, WHITE)
+                    screen.blit(short_surf, short_surf.get_rect(center=(cx, icon_y + 36)))
                     if owned:
-                        status = font_price.render("Équipé" if equipped else "Possédé", True, (0, 140, 40) if equipped else (0, 120, 80))
+                        status = font_price.render("Équipé" if equipped else "Possédé", True, (90, 240, 145))
                     elif not available:
-                        status = font_price.render("Hors événement", True, (150, 80, 40))
+                        status = font_price.render("Limité expiré", True, (220, 165, 105))
                     else:
                         p, c, g = acc["price"]
-                        status = font_price.render(f"{p}p {c}c {g}g", True, (160, 40, 40))
-                    screen.blit(status, status.get_rect(center=(cx, icon_y + 48)))
-                    hit = pygame.Rect(cx - 34, icon_y - 34, 68, 86)
+                        status = font_price.render(f"{p}p {c}c {g}g", True, (255, 215, 110))
+                    screen.blit(status, status.get_rect(center=(cx, icon_y + 51)))
+                    hit = pygame.Rect(cx - 54, icon_y - 42, 108, 108)
                     accessory_rects.append((acc["id"], hit))
-                icon_y += 100
+                icon_y += 112
         else:
-            empty = font_season.render("Aucun accessoire pour cet événement", True, (120, 120, 120))
-            screen.blit(empty, (20, icon_y))
-            icon_y += 40
-        row_y = icon_y + 8
+            empty = font_season.render("Aucun accessoire limité pour le moment", True, (160, 170, 190))
+            screen.blit(empty, empty.get_rect(center=(WINDOW_WIDTH // 2, icon_y)))
     elif active_tab == "vente":
         search_q = (market_search or "").strip().lower()
         mid_x = WINDOW_WIDTH // 2
