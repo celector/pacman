@@ -37,11 +37,8 @@ from game.entities import (
     strip_capacites_from_inventaire,
 )
 from game.trophies import (
-    donate_is_ready,
-    donate_recap_label,
     equipment_trophy_progress,
     get_hector_bonus_rects,
-    match_account_names,
     secret_trophies_from_account,
 )
 from game.unlocks import apply_cosmetic_unlock_reconciliation
@@ -433,19 +430,6 @@ STREAK_ROW_H = 40
 
 STREAK_START_Y = 210
 
-def get_xp_donate_rects():
-    btn_y = WINDOW_HEIGHT - 98
-    y = btn_y - 40
-    gap = 6
-    field_w = 78
-    name_w = WINDOW_WIDTH - 24 - 3 * (field_w + gap)
-    name_rect = pygame.Rect(12, y, name_w, 34)
-    p_rect = pygame.Rect(name_rect.right + gap, y, field_w, 34)
-    c_rect = pygame.Rect(p_rect.right + gap, y, field_w, 34)
-    g_rect = pygame.Rect(c_rect.right + gap, y, field_w, 34)
-    btn_rect = pygame.Rect(12, btn_y, WINDOW_WIDTH - 24, 34)
-    return {"name": name_rect, "p": p_rect, "c": c_rect, "g": g_rect, "btn": btn_rect}
-
 def _reward_card_rects(page=0):
     """Grille des 8 jours consécutifs de la page (J1..J8, J9..J16, ...)."""
     days = streak_days_for_page(page)
@@ -460,8 +444,7 @@ def _reward_card_rects(page=0):
     return rects
 
 def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked=False,
-                     accounts=None, current_account_index=None, donate_name="", donate_p="", donate_c="", donate_g="",
-                     donate_focus=None, streak_page=None):
+                     accounts=None, current_account_index=None, streak_page=None):
     """Coffre du jour et route de série (1 récompense par jour : J1, J2, J3, ...)."""
     _draw_page_background(screen, "rewards")
     if streak_claimed_milestones is None:
@@ -570,50 +553,11 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
             pygame.draw.rect(screen, WHITE, rect, 2, border_radius=6)
             text = font_bonus.render(label, True, WHITE)
             screen.blit(text, text.get_rect(center=rect.center))
-    rects = get_xp_donate_rects()
-    name_rect, p_rect, c_rect, g_rect = rects["name"], rects["p"], rects["c"], rects["g"]
-    font_donate = pygame.font.Font(None, 20)
-    pygame.draw.rect(screen, (30, 35, 50), name_rect, border_radius=4)
-    pygame.draw.rect(screen, YELLOW if donate_focus == "name" else WHITE, name_rect, 2, border_radius=4)
-    name_label = donate_name or "Nom du compte..."
-    name_color = WHITE if donate_name else (140, 140, 150)
-    screen.blit(font_donate.render(name_label[:18], True, name_color), (name_rect.x + 6, name_rect.y + 8))
-    for key, rect, value, placeholder, color in (
-        ("p", p_rect, donate_p, "X p", YELLOW),
-        ("c", c_rect, donate_c, "Y c", (255, 215, 0)),
-        ("g", g_rect, donate_g, "Z g", (0, 220, 220)),
-    ):
-        pygame.draw.rect(screen, (30, 35, 50), rect, border_radius=4)
-        pygame.draw.rect(screen, YELLOW if donate_focus == key else WHITE, rect, 2, border_radius=4)
-        shown = value if value != "" else placeholder
-        shown_color = color if value != "" else (140, 140, 150)
-        screen.blit(font_donate.render(str(shown)[:6], True, shown_color), (rect.x + 6, rect.y + 8))
-    btn_rect = rects["btn"]
-    recap = donate_recap_label(donate_name, donate_p, donate_c, donate_g)
-    ready = donate_is_ready(donate_name, donate_p, donate_c, donate_g)
-    pygame.draw.rect(screen, (0, 160, 90) if ready else (70, 70, 80), btn_rect, border_radius=4)
-    pygame.draw.rect(screen, WHITE if ready else (120, 120, 120), btn_rect, 2, border_radius=4)
-    recap_color = WHITE if ready else (160, 160, 160)
-    recap_surf = font_donate.render(recap[:42], True, recap_color)
-    screen.blit(recap_surf, recap_surf.get_rect(center=btn_rect.center))
-    suggestion_rects = []
-    name_query = (donate_name or "").strip()
-    if donate_focus == "name" and name_query:
-        matches = match_account_names(accounts, donate_name, current_account_index)
-        font_sug = pygame.font.Font(None, 22)
-        for i, (_idx, sug_name) in enumerate(matches):
-            sug_rect = pygame.Rect(name_rect.x, name_rect.y - (i + 1) * 28, name_rect.width, 28)
-            pygame.draw.rect(screen, (45, 50, 70), sug_rect)
-            pygame.draw.rect(screen, (120, 130, 170), sug_rect, 1)
-            screen.blit(font_sug.render(sug_name, True, WHITE), (sug_rect.x + 8, sug_rect.y + 5))
-            suggestion_rects.append((sug_rect, sug_name))
     return (
         retour_button,
         claim_button if claimable else None,
         milestone_rects,
         bonus_rects,
-        rects,
-        suggestion_rects,
     )
 
 def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None, streak_page=None):

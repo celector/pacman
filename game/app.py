@@ -90,7 +90,6 @@ from game.constants import (
     TROPHY_SECRET_COQ,
     TROPHY_SECRET_CREATEUR,
     TROPHY_SECRET_CTRLZ,
-    TROPHY_SECRET_DON_HECTOR,
     TROPHY_SECRET_FANTOME_AMI,
     TROPHY_SECRET_FAUCHE,
     TROPHY_SECRET_GLOBE,
@@ -298,9 +297,7 @@ from game.items_ui import (
 from game.market_ui import draw_skin_menu
 from game.trophies import (
     HECTOR_BONUS_AMOUNT,
-    apply_donate_from_fields,
     campaign_win_level,
-    donate_is_ready,
     equipment_trophy_progress,
     feed_hector_secret,
     get_hector_bonus_rects,
@@ -309,7 +306,6 @@ from game.trophies import (
     is_campaign_win,
     is_erased_creative_level,
     is_year_old_exclusive_skin,
-    match_account_names,
     record_creative_test,
     record_game_in_two_days,
     record_globe_mode,
@@ -346,7 +342,6 @@ from game.rewards_save import (
     get_claimable_streak_milestones,
     get_streak_nav_rects,
     get_today_date_str,
-    get_xp_donate_rects,
     grant_account_trophy,
     load_accounts_data,
     load_game_data_for_account,
@@ -582,12 +577,6 @@ def main():
     ghost_friend_touching = set()
     ctrlz_erased = False
     ctrlz_saved = False
-    xp_donate_name = ""
-    xp_donate_p = ""
-    xp_donate_c = ""
-    xp_donate_g = ""
-    xp_donate_focus = None
-    xp_donate_target_index = None
     first_level_success_unlocked = False  # Succès "Premier niveau" déjà débloqué
     achievement_toasts = []
     is_adventure_mode = False  # Mode aventure activé ou non
@@ -3221,8 +3210,6 @@ def main():
                                     )
                                 current_state = DAILY_REWARD_MENU
                                 rewards_streak_page = None
-                                xp_donate_focus = None
-                                xp_donate_target_index = None
                     elif current_state == PLAY_MODE_MENU:
                         ui = play_mode_ui_cache or {}
 
@@ -3891,64 +3878,9 @@ def main():
                         claimable = can_claim_daily_reward(last_daily_reward_date)
                         daily_claim_button = REWARDS_DAILY_CLAIM if claimable else None
                         bonus_rects = get_hector_bonus_rects() if hector_bonus_unlocked else {}
-                        donate_rects = get_xp_donate_rects()
-                        donate_name_rect = donate_rects["name"]
-                        donate_suggestions = (
-                            match_account_names(accounts, xp_donate_name, current_account_index)
-                            if xp_donate_focus == "name" and (xp_donate_name or "").strip()
-                            else []
-                        )
-                        clicked_suggestion = False
-                        for i, (sug_idx, sug_name) in enumerate(donate_suggestions):
-                            sug_rect = pygame.Rect(donate_name_rect.x, donate_name_rect.y - (i + 1) * 28, donate_name_rect.width, 28)
-                            if sug_rect.collidepoint(mouse_pos):
-                                xp_donate_name = sug_name
-                                xp_donate_target_index = sug_idx
-                                xp_donate_focus = "p"
-                                clicked_suggestion = True
-                                break
-                        if clicked_suggestion:
-                            pass
-                        elif donate_rects["btn"].collidepoint(mouse_pos):
-                            xp_donate_focus = None
-                            jeton_poche, crown_poche, gemme_poche, ok, msg, birthday = apply_donate_from_fields(
-                                accounts, current_account_index, xp_donate_name,
-                                xp_donate_p, xp_donate_c, xp_donate_g,
-                                jeton_poche, crown_poche, gemme_poche,
-                                stored_index=xp_donate_target_index,
-                            )
-                            reward_animations.append({
-                                'text': msg,
-                                'x': WINDOW_WIDTH // 2, 'y': WINDOW_HEIGHT // 2,
-                                'color': (80, 200, 120) if ok else (220, 60, 60),
-                                'timer': 0,
-                            })
-                            if ok:
-                                xp_donate_p = ""
-                                xp_donate_c = ""
-                                xp_donate_g = ""
-                                if birthday:
-                                    unlock_trophy(TROPHY_SECRET_DON_HECTOR, "Anniversaire")
-                                auto_save_account_data(
-                                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
-                                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
-                                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
-                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
-                                )
-                        elif donate_name_rect.collidepoint(mouse_pos):
-                            xp_donate_focus = "name"
-                        elif donate_rects["p"].collidepoint(mouse_pos):
-                            xp_donate_focus = "p"
-                        elif donate_rects["c"].collidepoint(mouse_pos):
-                            xp_donate_focus = "c"
-                        elif donate_rects["g"].collidepoint(mouse_pos):
-                            xp_donate_focus = "g"
-                        elif daily_retour_button.collidepoint(mouse_pos):
-                            xp_donate_focus = None
+                        if daily_retour_button.collidepoint(mouse_pos):
                             current_state = MENU
                         elif daily_claim_button is not None and daily_claim_button.collidepoint(mouse_pos):
-                            xp_donate_focus = None
                             daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
                             jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
                                 daily_kind, jeton_poche, crown_poche, gemme_poche,
@@ -3966,7 +3898,6 @@ def main():
                             if current_account_index is not None:
                                 auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
                         else:
-                            xp_donate_focus = None
                             bonus_clicked = False
                             for reward_type, rect in bonus_rects.items():
                                 if rect.collidepoint(mouse_pos):
@@ -6191,68 +6122,7 @@ def main():
                     if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
                         gameplay_tuto.handle_menu_tour_advance()
                     continue
-                if current_state == DAILY_REWARD_MENU and xp_donate_focus:
-                    if event.key == pygame.K_TAB:
-                        order = ("name", "p", "c", "g")
-                        idx = order.index(xp_donate_focus) if xp_donate_focus in order else 0
-                        xp_donate_focus = order[(idx + 1) % len(order)]
-                    elif event.key == pygame.K_RETURN:
-                        if xp_donate_focus == "name":
-                            matches = match_account_names(accounts, xp_donate_name, current_account_index, limit=1)
-                            if matches:
-                                xp_donate_target_index = matches[0][0]
-                                xp_donate_name = matches[0][1]
-                                xp_donate_focus = "p"
-                        elif donate_is_ready(xp_donate_name, xp_donate_p, xp_donate_c, xp_donate_g):
-                            jeton_poche, crown_poche, gemme_poche, ok, msg, birthday = apply_donate_from_fields(
-                                accounts, current_account_index, xp_donate_name,
-                                xp_donate_p, xp_donate_c, xp_donate_g,
-                                jeton_poche, crown_poche, gemme_poche,
-                                stored_index=xp_donate_target_index,
-                            )
-                            reward_animations.append({
-                                'text': msg,
-                                'x': WINDOW_WIDTH // 2, 'y': WINDOW_HEIGHT // 2,
-                                'color': (80, 200, 120) if ok else (220, 60, 60),
-                                'timer': 0,
-                            })
-                            if ok:
-                                xp_donate_p = ""
-                                xp_donate_c = ""
-                                xp_donate_g = ""
-                                if birthday:
-                                    unlock_trophy(TROPHY_SECRET_DON_HECTOR, "Anniversaire")
-                                auto_save_account_data(
-                                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
-                                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
-                                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
-                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
-                                )
-                    elif event.key == pygame.K_BACKSPACE:
-                        if xp_donate_focus == "name":
-                            xp_donate_name = xp_donate_name[:-1]
-                            xp_donate_target_index = None
-                        elif xp_donate_focus == "p":
-                            xp_donate_p = xp_donate_p[:-1]
-                        elif xp_donate_focus == "c":
-                            xp_donate_c = xp_donate_c[:-1]
-                        elif xp_donate_focus == "g":
-                            xp_donate_g = xp_donate_g[:-1]
-                    elif event.key == pygame.K_ESCAPE:
-                        xp_donate_focus = None
-                    elif event.unicode and event.unicode.isprintable():
-                        if xp_donate_focus == "name" and len(xp_donate_name) < PLAYER_NAME_MAX:
-                            xp_donate_name += event.unicode
-                            xp_donate_target_index = None
-                        elif xp_donate_focus in ("p", "c", "g") and event.unicode.isdigit():
-                            if xp_donate_focus == "p" and len(xp_donate_p) < 8:
-                                xp_donate_p += event.unicode
-                            elif xp_donate_focus == "c" and len(xp_donate_c) < 8:
-                                xp_donate_c += event.unicode
-                            elif xp_donate_focus == "g" and len(xp_donate_g) < 8:
-                                xp_donate_g += event.unicode
-                elif current_state in (MENU, CREATIVE_MENU) and event.unicode:
+                if current_state in (MENU, CREATIVE_MENU) and event.unicode:
                     hector_code_buffer, hector_done = feed_hector_secret(hector_code_buffer, event.unicode)
                     if hector_done:
                         if current_state == MENU:
@@ -8902,9 +8772,9 @@ def main():
             )
             draw_reward_animation(screen, reward_animations)
         elif current_state == DAILY_REWARD_MENU:
-            daily_retour_button, daily_claim_button, _, _, donate_rects, donate_suggestions = draw_rewards_menu(
+            daily_retour_button, daily_claim_button, _, _ = draw_rewards_menu(
                 screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked,
-                accounts, current_account_index, xp_donate_name, xp_donate_p, xp_donate_c, xp_donate_g, xp_donate_focus,
+                accounts, current_account_index,
                 streak_page=rewards_streak_page,
             )
             draw_reward_animation(screen, reward_animations)
