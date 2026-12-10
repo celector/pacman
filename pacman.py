@@ -134,7 +134,7 @@ from game.creative_data import (  # noqa: F401
 from game.creative_ui import *  # noqa: F401,F403
 from game.creative_ui import (  # noqa: F401
     _draw_creative_toolbar_button,
-    _draw_download_icon,
+    _draw_dislike_icon,
     _draw_plus_icon,
     _draw_star_icon,
 )
