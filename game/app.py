@@ -3964,7 +3964,7 @@ def main():
                                 unlock_trophy(TROPHY_SECRET_SIECL, "Un siècle")
                             push_starr_reward(reward_animations, prize_text, prize_color)
                             if current_account_index is not None:
-                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
+                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
                         else:
                             xp_donate_focus = None
                             bonus_clicked = False
@@ -4008,7 +4008,7 @@ def main():
                                             streak_claimed_milestones.append(day_req)
                                             push_starr_reward(reward_animations, prize_text, prize_color)
                                             if current_account_index is not None:
-                                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
+                                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
                                             break
                     elif current_state == PASSE_MENU:
                         passe_retour_button = pygame.Rect(10, 10, 100, 40)

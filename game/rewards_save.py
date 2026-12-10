@@ -24,7 +24,13 @@ from game.constants import (
 )
 from game.assets import draw_retour_button
 from game.backgrounds import _draw_page_background
-from game.catalog import SHAPE_SKINS, SHAPE_SKIN_BY_ID, remember_cosmetic
+from game.catalog import (
+    SEASONAL_SKINS,
+    SHAPE_SKINS,
+    SHAPE_SKIN_BY_ID,
+    get_previous_seasonal_skin,
+    remember_cosmetic,
+)
 from game.entities import (
     migrate_legacy_inventaire_items,
     migrate_legacy_item_list,
@@ -180,9 +186,19 @@ def pacoins_to_battle_pass_xp(pacoin_bank, pacoins_earned):
 DAILY_REWARD_PACOINS = 500
 
 STREAK_PAGE_SIZE = 8
+STREAK_DAY_100 = 100
 STREAK_MILESTONES = [(day, 'pacoins', 500) for day in range(1, 31)]
 
 REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
+_SEASONAL_SKIN_IDS = {s["id"] for s in SEASONAL_SKINS}
+
+
+def streak_day_100_reward_kind(today=None):
+    """Récompense spéciale du jour 100 : le skin limité précédent (pas l'actuel)."""
+    skin = get_previous_seasonal_skin(today=today)
+    if skin and skin.get("id"):
+        return "skin:" + skin["id"]
+    return "pacoins"
 
 
 def has_claimable_streak_reward(login_streak, streak_claimed_milestones):
@@ -257,7 +273,10 @@ def _reward_kind_ok(kind):
 def ensure_reward_rolls(accounts, account_index, days=None):
     """Tire une récompense stable par compte et par jour (1 par jour : J1, J2, J3, ...)."""
     target_days = list(days) if days is not None else streak_days_for_page(0)
-    fallback_days = {str(day): "pacoins" for day in target_days}
+    fallback_days = {
+        str(day): (streak_day_100_reward_kind() if int(day) == STREAK_DAY_100 else "pacoins")
+        for day in target_days
+    }
     if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
         return "pacoins", fallback_days
     account = accounts[account_index]
@@ -272,10 +291,22 @@ def ensure_reward_rolls(accounts, account_index, days=None):
     if not isinstance(rolls, dict):
         rolls = {}
         gd["streak_reward_rolls"] = rolls
+    claimed_days = set(gd.get("streak_claimed_milestones") or [])
     for day in target_days:
-        key = str(day)
+        day_int = int(day)
+        key = str(day_int)
+        if day_int == STREAK_DAY_100:
+            existing = rolls.get(key)
+            existing_is_seasonal = (
+                isinstance(existing, str)
+                and existing.startswith("skin:")
+                and existing.split(":", 1)[1] in _SEASONAL_SKIN_IDS
+            )
+            if not (day_int in claimed_days and existing_is_seasonal):
+                rolls[key] = streak_day_100_reward_kind()
+            continue
         if key not in rolls or not _reward_kind_ok(rolls.get(key)):
-            rng = random.Random(seed + int(day) * 97 + 91)
+            rng = random.Random(seed + day_int * 97 + 91)
             rolls[key] = _roll_reward_kind(rng)
     kind = gd.get("daily_reward_kind")
     if not _reward_kind_ok(kind):
@@ -488,27 +519,36 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
     screen.blit(next_lbl, next_lbl.get_rect(center=nav["next"].center))
 
     font_row = pygame.font.Font(None, 20)
+    font_row_sm = pygame.font.Font(None, 18)
+    font_row_xs = pygame.font.Font(None, 16)
     milestone_rects = []
     for day_req, row_rect in _reward_card_rects(page):
         kind = streak_rolls.get(str(day_req), "pacoins")
         label, color = reward_kind_text(kind)
         claimed = day_req in streak_claimed_milestones
         unlocked = login_streak >= day_req
+        is_day_100 = day_req == STREAK_DAY_100
         if claimed:
             row_color = (40, 42, 48)
             border_c = (80, 80, 90)
         elif unlocked:
-            row_color = (18, 70, 48)
-            border_c = (80, 220, 120)
+            row_color = (26, 74, 48) if is_day_100 else (18, 70, 48)
+            border_c = (255, 210, 70) if is_day_100 else (80, 220, 120)
         else:
-            row_color = (28, 30, 42)
-            border_c = (70, 74, 90)
+            row_color = (44, 34, 56) if is_day_100 else (28, 30, 42)
+            border_c = (210, 165, 60) if is_day_100 else (70, 74, 90)
         pygame.draw.rect(screen, row_color, row_rect, border_radius=12)
         pygame.draw.rect(screen, border_c, row_rect, 2, border_radius=12)
         draw_prize_star(screen, row_rect.x + 22, row_rect.centery, 12, color if not claimed else (90, 90, 100))
-        day_surf = font_row.render(f"J{day_req}", True, WHITE)
+        day_surf = font_row.render(f"J{day_req}", True, (255, 220, 90) if (is_day_100 and not claimed) else WHITE)
         screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
-        prize_surf = font_row.render(label, True, color if not claimed else (120, 120, 130))
+        prize_col = color if not claimed else (120, 120, 130)
+        max_w = row_rect.width - 44
+        prize_surf = font_row.render(label, True, prize_col)
+        if prize_surf.get_width() > max_w:
+            prize_surf = font_row_sm.render(label, True, prize_col)
+        if prize_surf.get_width() > max_w:
+            prize_surf = font_row_xs.render(label, True, prize_col)
         screen.blit(prize_surf, (row_rect.x + 40, row_rect.y + 30))
         if unlocked and not claimed:
             milestone_rects.append((row_rect, day_req, kind))

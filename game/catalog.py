@@ -141,6 +141,80 @@ def catalog_event_for_date(today=None):
             best = eid
     return best
 
+_SEASON_ORDER = {"hiver": 0, "printemps": 1, "ete": 2, "automne": 3}
+_PREV_SEASON = {
+    "hiver": ("automne", -1),
+    "printemps": ("hiver", 0),
+    "ete": ("printemps", 0),
+    "automne": ("ete", 0),
+}
+
+def _catalog_event_for_season_year(season, year, events, exclude=None):
+    """Trouve l'événement du catalogue le plus proche pour (season, year)."""
+    best = None
+    best_dist = None
+    for eid, info in (events or {}).items():
+        if eid == exclude:
+            continue
+        if not isinstance(info, dict) or str(info.get("season") or "") != season:
+            continue
+        try:
+            ev_year = int(info.get("year") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ev_year == year:
+            return eid
+        dist = abs(ev_year - year)
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best = eid
+    return best
+
+def get_previous_shop_event(today=None):
+    """Retourne l'événement saisonnier limité précédant l'événement actuel."""
+    today = today or get_shop_reference_date()
+    current_event = catalog_event_for_date(today)
+    season = _season_for_month(today.month)
+    year = today.year + (1 if season == "hiver" and today.month == 12 else 0)
+    cfg = load_shop_season_config()
+    events = cfg.get("events") or {}
+
+    prev_season, year_delta = _PREV_SEASON.get(season, ("automne", -1))
+    prev_year = year + year_delta
+    prev_event = _catalog_event_for_season_year(prev_season, prev_year, events, exclude=current_event)
+    if prev_event:
+        return prev_event
+
+    # Repli chronologique sur tous les événements de SEASONAL_SKINS
+    ordered = []
+    for skin in SEASONAL_SKINS:
+        eid = skin.get("event")
+        info = events.get(eid) if isinstance(events, dict) else None
+        ev_year = int(info.get("year") or 0) if isinstance(info, dict) else 0
+        ev_season = str((info or {}).get("season") or skin.get("season") or "")
+        ordered.append(((ev_year, _SEASON_ORDER.get(ev_season, 0)), eid))
+    ordered.sort(key=lambda item: item[0])
+    eids = [eid for _, eid in ordered if eid]
+    if not eids:
+        return None
+    if current_event in eids:
+        idx = eids.index(current_event)
+        return eids[(idx - 1) % len(eids)]
+    return eids[-1]
+
+def get_previous_seasonal_skin(today=None):
+    """Retourne le skin limité (saisonnier) de l'événement précédent, jamais l'actuel."""
+    current_event = catalog_event_for_date(today)
+    prev_event = get_previous_shop_event(today)
+    if prev_event:
+        for skin in SEASONAL_SKINS:
+            if skin.get("event") == prev_event:
+                return skin
+    for skin in SEASONAL_SKINS:
+        if skin.get("event") != current_event:
+            return skin
+    return SEASONAL_SKINS[0] if SEASONAL_SKINS else None
+
 def resolve_shape_skin(skin_id):
     """Retourne (id_base, animé) pour un skin géométrique (catalogue + live)."""
     if not skin_id:
