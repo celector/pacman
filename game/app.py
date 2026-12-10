@@ -323,6 +323,8 @@ from game.unlocks import (
     cleanup_account_social_data_after_delete,
     is_avatar_unlocked,
     is_font_unlocked,
+    sync_owned_avatars_for_account,
+    sync_owned_fonts_for_account,
 )
 from game.rewards_save import (
     BATTLE_PASS_XP_PER_GHOST,
@@ -769,6 +771,10 @@ def main():
     start_menu_total_height = 0
     font_valider_button = None
     avatar_valider_button = None
+    font_unlock_all_button = None
+    avatar_unlock_all_button = None
+    pending_all_fonts_unlocked = False
+    pending_all_avatars_unlocked = False
     sprite_scroll_offset = 0
     sprite_content_height = 0
     sprite_content_clip_h = 300
@@ -1922,7 +1928,7 @@ def main():
                 max_scroll = max(0, right_count * 54 - visible_h)
                 market_scroll_right = max(0, min(market_scroll_right + wheel_delta * scroll_speed, max_scroll))
         elif current_state == PASSE_MENU:
-            rewards_start_y = 120 + 40 + 30
+            rewards_start_y = 104 + 36 + 46
             num_rows = (30 + 10 - 1) // 10
             total_height = rewards_start_y + num_rows * 55
             max_scroll = max(0, total_height - (WINDOW_HEIGHT - 60) + rewards_start_y)
@@ -2046,6 +2052,8 @@ def main():
                             selected_font = None
                             pending_font = None
                             pending_avatar = None
+                            pending_all_fonts_unlocked = False
+                            pending_all_avatars_unlocked = False
                             current_state = CUSTOMIZATION_MENU
                     elif (current_state == START_MENU or current_state == MENU) and delete_confirmation_step > 0:
                         # Gérer les clics sur les boutons de confirmation
@@ -2971,6 +2979,8 @@ def main():
                                     'trophies': [],
                                     'owned_fonts': [],
                                     'owned_avatars': [],
+                                    'all_fonts_unlocked': bool(pending_all_fonts_unlocked),
+                                    'all_avatars_unlocked': bool(pending_all_avatars_unlocked),
                                     'game_data': {
                                         'pouvoir_items': [],
                                         'gadget_items': [],
@@ -2992,6 +3002,10 @@ def main():
                                 }
                                 accounts.append(new_account)
                                 current_account_index = len(accounts) - 1
+                                sync_owned_fonts_for_account(new_account, current_account_index)
+                                sync_owned_avatars_for_account(new_account, current_account_index)
+                                pending_all_fonts_unlocked = False
+                                pending_all_avatars_unlocked = False
                                 touch_account_last_used(accounts, current_account_index)
                                 # Charger les données de jeu du nouveau compte
                                 pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items_loaded, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones = load_game_data_for_account(current_account_index, accounts)
@@ -3048,8 +3062,20 @@ def main():
                         font_files = get_available_font_images()
                         font_rects = build_font_option_rects(font_files)
                         owned_fonts = []
-                        if current_account_index is not None and 0 <= current_account_index < len(accounts):
+                        all_fonts_unlocked = bool(pending_all_fonts_unlocked) if creating_new_account else False
+                        if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
                             owned_fonts = accounts[current_account_index].get('owned_fonts') or []
+                            all_fonts_unlocked = bool(accounts[current_account_index].get('all_fonts_unlocked'))
+
+                        if font_unlock_all_button is not None and font_unlock_all_button.collidepoint(mouse_pos):
+                            if creating_new_account:
+                                pending_all_fonts_unlocked = True
+                            elif current_account_index is not None and 0 <= current_account_index < len(accounts):
+                                accounts[current_account_index]['all_fonts_unlocked'] = True
+                                sync_owned_fonts_for_account(accounts[current_account_index], current_account_index)
+                                save_accounts_data(accounts)
+                            continue
+
                         if account_tuto_on and creating_new_account and not selected_font and not pending_font:
                             if not any(rect.collidepoint(mouse_pos) for rect, _font_file in font_rects):
                                 continue
@@ -3059,7 +3085,7 @@ def main():
                             pending_font = None  # Réinitialiser la sélection temporaire
                         elif font_valider_button is not None and font_valider_button.collidepoint(mouse_pos):
                             # Valider la sélection temporaire
-                            if pending_font is not None and is_font_unlocked(pending_font, owned_fonts, current_account_index):
+                            if pending_font is not None and is_font_unlocked(pending_font, owned_fonts, current_account_index, all_unlocked=all_fonts_unlocked):
                                 selected_font = pending_font
                                 # Uniquement en édition de profil — pas pendant la création d'un nouveau compte
                                 if (
@@ -3075,15 +3101,27 @@ def main():
                         else:
                             for rect, font_file in font_rects:
                                 if rect.collidepoint(mouse_pos):
-                                    if is_font_unlocked(font_file, owned_fonts, current_account_index):
+                                    if is_font_unlocked(font_file, owned_fonts, current_account_index, all_unlocked=all_fonts_unlocked):
                                         pending_font = font_file
                                     break
                     elif current_state == AVATAR_MENU:
                         avatar_retour_button = pygame.Rect(10, 10, 100, 40)
                         avatar_rects = get_avatar_menu_rects()
                         owned_avatars = []
-                        if current_account_index is not None and 0 <= current_account_index < len(accounts):
+                        all_avatars_unlocked = bool(pending_all_avatars_unlocked) if creating_new_account else False
+                        if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
                             owned_avatars = accounts[current_account_index].get('owned_avatars') or []
+                            all_avatars_unlocked = bool(accounts[current_account_index].get('all_avatars_unlocked'))
+
+                        if avatar_unlock_all_button is not None and avatar_unlock_all_button.collidepoint(mouse_pos):
+                            if creating_new_account:
+                                pending_all_avatars_unlocked = True
+                            elif current_account_index is not None and 0 <= current_account_index < len(accounts):
+                                accounts[current_account_index]['all_avatars_unlocked'] = True
+                                sync_owned_avatars_for_account(accounts[current_account_index], current_account_index)
+                                save_accounts_data(accounts)
+                            continue
+
                         if account_tuto_on and creating_new_account and not selected_avatar and not pending_avatar:
                             if not any(rect.collidepoint(mouse_pos) for rect in avatar_rects.values()):
                                 continue
@@ -3093,7 +3131,7 @@ def main():
                             pending_avatar = None  # Réinitialiser la sélection temporaire
                         elif avatar_valider_button is not None and avatar_valider_button.collidepoint(mouse_pos):
                             # Valider la sélection temporaire
-                            if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, current_account_index):
+                            if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, current_account_index, all_unlocked=all_avatars_unlocked):
                                 selected_avatar = pending_avatar
                                 # Uniquement en édition de profil — pas pendant la création d'un nouveau compte
                                 if (
@@ -3109,7 +3147,7 @@ def main():
                         else:
                             for avatar_id, rect in avatar_rects.items():
                                 if rect.collidepoint(mouse_pos):
-                                    if is_avatar_unlocked(avatar_id, owned_avatars, current_account_index):
+                                    if is_avatar_unlocked(avatar_id, owned_avatars, current_account_index, all_unlocked=all_avatars_unlocked):
                                         pending_avatar = avatar_id
                                     break
                     elif current_state == MENU:
@@ -8514,19 +8552,27 @@ def main():
                 draw_name_field_guide(screen, player_name, name_input_active)
         elif current_state == FONT_MENU:
             _owned_fonts = []
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
+            _all_fonts = bool(pending_all_fonts_unlocked) if creating_new_account else False
+            if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
                 if apply_cosmetic_unlock_reconciliation(accounts):
                     save_accounts_data(accounts)
                     # Resync session si la font équipée a été remplacée
                     selected_font = accounts[current_account_index].get('selected_font', selected_font)
                     selected_avatar = accounts[current_account_index].get('selected_avatar', selected_avatar)
-                    if pending_font is not None and not is_font_unlocked(pending_font, None, current_account_index):
+                    if pending_font is not None and not is_font_unlocked(
+                        pending_font,
+                        accounts[current_account_index].get('owned_fonts'),
+                        current_account_index,
+                        all_unlocked=bool(accounts[current_account_index].get('all_fonts_unlocked')),
+                    ):
                         pending_font = None
                 _owned_fonts = accounts[current_account_index].get('owned_fonts') or []
-            font_retour_button, font_rects, font_valider_button = draw_font_menu(
+                _all_fonts = bool(accounts[current_account_index].get('all_fonts_unlocked'))
+            font_retour_button, font_rects, font_valider_button, font_unlock_all_button = draw_font_menu(
                 screen, selected_font, pending_font,
                 owned_fonts=_owned_fonts,
                 account_index=current_account_index,
+                all_unlocked=_all_fonts,
             )
             if account_tuto_on and creating_new_account and not selected_font and font_rects:
                 draw_font_tile_guide(
@@ -8534,20 +8580,28 @@ def main():
                 )
         elif current_state == AVATAR_MENU:
             _owned_avatars = []
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
+            _all_avatars = bool(pending_all_avatars_unlocked) if creating_new_account else False
+            if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
                 if apply_cosmetic_unlock_reconciliation(accounts):
                     save_accounts_data(accounts)
                     selected_font = accounts[current_account_index].get('selected_font', selected_font)
                     selected_avatar = accounts[current_account_index].get('selected_avatar', selected_avatar)
-                    if pending_avatar is not None and not is_avatar_unlocked(pending_avatar, None, current_account_index):
+                    if pending_avatar is not None and not is_avatar_unlocked(
+                        pending_avatar,
+                        accounts[current_account_index].get('owned_avatars'),
+                        current_account_index,
+                        all_unlocked=bool(accounts[current_account_index].get('all_avatars_unlocked')),
+                    ):
                         pending_avatar = None
                 _owned_avatars = accounts[current_account_index].get('owned_avatars') or []
-            avatar_retour_button, avatar_rects, avatar_valider_button = draw_avatar_menu(
+                _all_avatars = bool(accounts[current_account_index].get('all_avatars_unlocked'))
+            avatar_retour_button, avatar_rects, avatar_valider_button, avatar_unlock_all_button = draw_avatar_menu(
                 screen,
                 pending_avatar if pending_avatar is not None else selected_avatar,
                 pending_avatar,
                 owned_avatars=_owned_avatars,
                 account_index=current_account_index,
+                all_unlocked=_all_avatars,
             )
             if account_tuto_on and creating_new_account and not selected_avatar and avatar_rects:
                 draw_avatar_tile_guide(

@@ -1,5 +1,7 @@
 """Menu principal, modes de jeu, passe de combat, magasins et difficulté."""
 
+import math
+
 import pygame
 from game.daily_quests import draw_daily_quests_menu_button
 
@@ -280,6 +282,55 @@ def draw_pass_reward_checkmark(screen, rect):
     ]
     pygame.draw.lines(screen, (40, 220, 80), False, points, 4)
 
+
+def _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, center_y):
+    """Bandeau lisible des monnaies au-dessus des récompenses du passe (sans chevauchement)."""
+    bar_rect = pygame.Rect(50, center_y - 15, WINDOW_WIDTH - 100, 30)
+    pygame.draw.rect(screen, (26, 18, 12), bar_rect, border_radius=8)
+    pygame.draw.rect(screen, (195, 130, 45), bar_rect, 2, border_radius=8)
+
+    items = (
+        (f"OrbeCoins: {jeton_poche}", YELLOW),
+        (f"Couronnes: {crown_poche}", (255, 215, 0)),
+        (f"Gemmes: {gemme_poche}", (0, 255, 255)),
+    )
+    max_inner_w = bar_rect.width - 24
+    min_gap = 18
+    surfaces = None
+    for size in (26, 24, 22, 20, 18):
+        font = get_game_font(size)
+        cand = [font.render(txt, True, col) for txt, col in items]
+        total_w = sum(s.get_width() for s in cand) + min_gap * (len(cand) - 1)
+        surfaces = cand
+        if total_w <= max_inner_w:
+            break
+
+    total_text_w = sum(s.get_width() for s in surfaces)
+    gap = max(min_gap, (max_inner_w - total_text_w) // (len(surfaces) + 1))
+    row_w = total_text_w + gap * (len(surfaces) - 1)
+    x = bar_rect.centerx - row_w // 2
+    for surf in surfaces:
+        screen.blit(surf, surf.get_rect(midleft=(x, bar_rect.centery)))
+        x += surf.get_width() + gap
+
+
+def _draw_pass_star(screen, reward_rect, reward_state, is_final=False, locked_dim=False):
+    """Dessine une étoile du passe avec le même design brillant/animé que dans Récompenses."""
+    cx, cy = reward_rect.centerx, reward_rect.centery
+    base_radius = reward_rect.width // 2 - 5
+    if reward_state == "claimable":
+        now = pygame.time.get_ticks()
+        pulse = 1.0 + 0.06 * math.sin(now / 220.0)
+        fill = (255, 214, 50) if is_final else (255, 196, 40)
+        edge = (255, 248, 190)
+        draw_prize_star(screen, cx, cy, int(base_radius * pulse), fill, edge=edge, spin=now / 900.0)
+    elif reward_state == "claimed":
+        draw_prize_star(screen, cx, cy, base_radius - 1, (90, 90, 100), edge=(145, 145, 160))
+    else:
+        fill = (70, 70, 82) if locked_dim else (110, 110, 122)
+        edge = (120, 120, 136) if locked_dim else (175, 175, 190)
+        draw_prize_star(screen, cx, cy, base_radius - 1, fill, edge=edge)
+
 def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_xp_needed=100, claimed_rewards=None, jeton_poche=0, crown_poche=0, gemme_poche=0, used_stars=None, scroll_offset=0):
     """Dessine le menu de la passe de combat (style Brawl Stars)"""
     if claimed_rewards is None:
@@ -301,23 +352,23 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
     }
     _draw_page_background(screen, "pass")
     
-    # Titre
-    font_title = pygame.font.Font(None, 72)
+    # Titre (calibré pour ne pas toucher le bouton RETOUR)
+    font_title = pygame.font.Font(None, 52)
     title_text = font_title.render("PASSE DE COMBAT", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 50))
+    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2 + 36, 44))
     screen.blit(title_text, title_rect)
     season_text = get_game_font(24).render(
         f"Saison {battle_pass_season_label()} — reset le 1er du mois", True, (200, 180, 120)
     )
-    screen.blit(season_text, season_text.get_rect(center=(WINDOW_WIDTH // 2, 82)))
+    screen.blit(season_text, season_text.get_rect(center=(WINDOW_WIDTH // 2, 78)))
     
     # Bouton retour
     retour_button = draw_retour_button(screen)
     
     # Barre de progression (style Brawl Stars)
-    progress_y = 120
+    progress_y = 104
     progress_width = WINDOW_WIDTH - 100
-    progress_height = 40
+    progress_height = 36
     progress_x = (WINDOW_WIDTH - progress_width) // 2
     
     # Fond de la barre de progression (gris)
@@ -339,22 +390,11 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
     progress_text_rect = progress_text_surface.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height//2))
     screen.blit(progress_text_surface, progress_text_rect)
     
-    # Afficher les pacoins, couronnes et gemmes disponibles
-    font_currency = pygame.font.Font(None, 28)
-    pacoins_text = font_currency.render(f"OrbeCoins: {jeton_poche}", True, YELLOW)
-    pacoins_rect = pacoins_text.get_rect(center=(WINDOW_WIDTH//2 - 150, progress_y + progress_height + 25))
-    screen.blit(pacoins_text, pacoins_rect)
-    
-    crowns_text = font_currency.render(f"Couronnes: {crown_poche}", True, (255, 215, 0))
-    crowns_rect = crowns_text.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height + 25))
-    screen.blit(crowns_text, crowns_rect)
-    
-    gems_text = font_currency.render(f"Gemmes: {gemme_poche}", True, (0, 255, 255))
-    gems_rect = gems_text.get_rect(center=(WINDOW_WIDTH//2 + 150, progress_y + progress_height + 25))
-    screen.blit(gems_text, gems_rect)
+    # Afficher les OrbeCoins, couronnes et gemmes disponibles au-dessus de la grille
+    _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, progress_y + progress_height + 22)
     
     # Zone des récompenses (niveaux de la passe)
-    rewards_start_y = progress_y + progress_height + 30
+    rewards_start_y = progress_y + progress_height + 46
     rewards_area_height = WINDOW_HEIGHT - rewards_start_y - 60
     rewards_area = pygame.Rect(50, rewards_start_y, WINDOW_WIDTH - 100, rewards_area_height)
     pygame.draw.rect(screen, (30, 30, 30), rewards_area)
@@ -363,9 +403,9 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
     # Afficher quelques niveaux de récompenses (style Brawl Stars)
     font_reward = pygame.font.Font(None, 20)
     reward_item_size = 45
-    reward_spacing = 55
+    reward_spacing = 52
     rewards_per_row = 10
-    start_reward_x = rewards_area.x + 10
+    start_reward_x = rewards_area.x + (rewards_area.width - ((rewards_per_row - 1) * reward_spacing + reward_item_size)) // 2
     start_reward_y = rewards_area.y + 10
     
     # Calculer le niveau effectif (boucle après le niveau 30)
@@ -445,18 +485,8 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
         star_rect = None
         STAR_LEVELS = [4, 8, 10, 14, 16, 19, 23, 24, 30]
         if level in STAR_LEVELS:
-            # Dessiner une grande étoile qui remplit toute la case
-            star_rect = reward_rect  # L'étoile remplit toute la case
-            star_size = reward_item_size  # Utiliser la taille de la case
-            
-            center_x, center_y = reward_rect.centerx, reward_rect.centery
-            if reward_state == "claimed":
-                star_fill = (90, 90, 100)
-            elif reward_state == "claimable":
-                star_fill = (255, 210, 40) if level == 30 else (255, 170, 40)
-            else:
-                star_fill = (110, 110, 120)
-            draw_prize_star(screen, center_x, center_y, star_size // 2 - 6, star_fill)
+            star_rect = reward_rect
+            _draw_pass_star(screen, reward_rect, reward_state, is_final=(level == 30))
 
         if reward_state == "claimed":
             draw_pass_reward_checkmark(screen, reward_rect)
@@ -507,23 +537,23 @@ def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_p
     }
     _draw_page_background(screen, "pass")
     
-    # Titre
-    font_title = pygame.font.Font(None, 72)
+    # Titre (calibré pour ne pas toucher le bouton RETOUR)
+    font_title = pygame.font.Font(None, 50)
     title_text = font_title.render("PASSE DE COMBAT +", True, (255, 215, 0))  # Or
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 50))
+    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2 + 38, 44))
     screen.blit(title_text, title_rect)
     season_text = get_game_font(24).render(
         f"Saison {battle_pass_season_label()} — reset le 1er du mois", True, (200, 180, 120)
     )
-    screen.blit(season_text, season_text.get_rect(center=(WINDOW_WIDTH // 2, 82)))
+    screen.blit(season_text, season_text.get_rect(center=(WINDOW_WIDTH // 2, 78)))
     
     # Bouton retour
     retour_button = draw_retour_button(screen)
     
     # Barre de progression (style Brawl Stars)
-    progress_y = 120
+    progress_y = 104
     progress_width = WINDOW_WIDTH - 100
-    progress_height = 40
+    progress_height = 36
     progress_x = (WINDOW_WIDTH - progress_width) // 2
     
     # Fond de la barre de progression (gris)
@@ -545,22 +575,11 @@ def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_p
     progress_text_rect = progress_text_surface.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height//2))
     screen.blit(progress_text_surface, progress_text_rect)
     
-    # Afficher les pacoins, couronnes et gemmes disponibles
-    font_currency = pygame.font.Font(None, 28)
-    pacoins_text = font_currency.render(f"OrbeCoins: {jeton_poche}", True, YELLOW)
-    pacoins_rect = pacoins_text.get_rect(center=(WINDOW_WIDTH//2 - 150, progress_y + progress_height + 25))
-    screen.blit(pacoins_text, pacoins_rect)
-    
-    crowns_text = font_currency.render(f"Couronnes: {crown_poche}", True, (255, 215, 0))
-    crowns_rect = crowns_text.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height + 25))
-    screen.blit(crowns_text, crowns_rect)
-    
-    gems_text = font_currency.render(f"Gemmes: {gemme_poche}", True, (0, 255, 255))
-    gems_rect = gems_text.get_rect(center=(WINDOW_WIDTH//2 + 150, progress_y + progress_height + 25))
-    screen.blit(gems_text, gems_rect)
+    # Afficher les OrbeCoins, couronnes et gemmes disponibles au-dessus de la grille
+    _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, progress_y + progress_height + 22)
     
     # Zone des récompenses (niveaux de la passe)
-    rewards_start_y = progress_y + progress_height + 30
+    rewards_start_y = progress_y + progress_height + 46
     rewards_area_height = WINDOW_HEIGHT - rewards_start_y - 60
     rewards_area = pygame.Rect(50, rewards_start_y, WINDOW_WIDTH - 100, rewards_area_height)
     pygame.draw.rect(screen, (30, 30, 30), rewards_area)
@@ -569,9 +588,9 @@ def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_p
     # Afficher quelques niveaux de récompenses (style Brawl Stars)
     font_reward = pygame.font.Font(None, 20)
     reward_item_size = 45
-    reward_spacing = 55
+    reward_spacing = 52
     rewards_per_row = 10
-    start_reward_x = rewards_area.x + 10
+    start_reward_x = rewards_area.x + (rewards_area.width - ((rewards_per_row - 1) * reward_spacing + reward_item_size)) // 2
     start_reward_y = rewards_area.y + 10
     
     # Calculer le niveau effectif (boucle après le niveau 30)
@@ -653,42 +672,14 @@ def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_p
         star_rect = None
         STAR_LEVELS = [4, 8, 10, 14, 16, 19, 23, 24, 30]
         if level in STAR_LEVELS:
-            # Dessiner une grande étoile qui remplit toute la case
-            star_rect = reward_rect  # L'étoile remplit toute la case
-            star_size = reward_item_size  # Utiliser la taille de la case
-            
-            # Dessiner une étoile simple avec des lignes (5 branches) qui remplit la case
-            import math
-            star_points = []
-            center_x, center_y = reward_rect.centerx, reward_rect.centery
-            outer_radius = star_size // 2 - 5  # Laisser un peu de marge
-            inner_radius = outer_radius * 0.4  # Ratio pour l'étoile
-            
-            for i in range(10):  # 10 points pour 5 branches
-                angle = (i * math.pi / 5) - (math.pi / 2)
-                if i % 2 == 0:
-                    # Point extérieur
-                    radius = outer_radius
-                else:
-                    # Point intérieur
-                    radius = inner_radius
-                x = center_x + radius * math.cos(angle)
-                y = center_y + radius * math.sin(angle)
-                star_points.append((int(x), int(y)))
-            
-            if reward_state == "claimed":
-                pygame.draw.polygon(screen, (70, 70, 80), star_points)
-                pygame.draw.polygon(screen, (120, 120, 130), star_points, 2)
-            elif reward_state == "claimable":
-                if level == 30:
-                    pygame.draw.polygon(screen, (255, 215, 0), star_points)
-                    pygame.draw.polygon(screen, (255, 255, 0), star_points, 2)
-                else:
-                    pygame.draw.polygon(screen, (255, 180, 40), star_points)
-                    pygame.draw.polygon(screen, (255, 220, 100), star_points, 2)
-            else:
-                pygame.draw.polygon(screen, (50, 50, 50) if not pass_plus_purchased else (100, 100, 100), star_points)
-                pygame.draw.polygon(screen, (100, 100, 100) if not pass_plus_purchased else (150, 150, 150), star_points, 2)
+            star_rect = reward_rect
+            _draw_pass_star(
+                screen,
+                reward_rect,
+                reward_state,
+                is_final=(level == 30),
+                locked_dim=(not pass_plus_purchased),
+            )
 
         if reward_state == "claimed":
             draw_pass_reward_checkmark(screen, reward_rect)
