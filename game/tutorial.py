@@ -6,7 +6,6 @@ import pygame
 from game.settings import key_display_name
 
 from game.account_ui import draw_tutorial_finger
-from game.assets import get_game_font
 from game.constants import (
     CELL_SIZE,
     EXIT_PORTAL_CELL,
@@ -14,7 +13,6 @@ from game.constants import (
     WHITE,
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
-    YELLOW,
 )
 
 
@@ -97,23 +95,7 @@ def _draw_guide_caption(screen, lines, *, at_top=False, subhint=None):
         screen.blit(ssurf, srect)
 
 
-def _draw_skip_pill(screen, mouse_pos, *, y=12, left=False):
-    """Petit bouton discret pour quitter le tutoriel à tout moment."""
-    font = get_game_font(22)
-    surf = font.render("Passer tuto", True, (230, 234, 245))
-    w = surf.get_width() + 18
-    x = 12 if left else (WINDOW_WIDTH - w - 10)
-    rect = pygame.Rect(x, y, w, 28)
-    hov = rect.collidepoint(mouse_pos)
-    bg = pygame.Surface(rect.size, pygame.SRCALPHA)
-    bg.fill((28, 34, 56, 225 if hov else 180))
-    screen.blit(bg, rect.topleft)
-    pygame.draw.rect(screen, YELLOW if hov else (130, 145, 180), rect, 2, border_radius=8)
-    screen.blit(surf, surf.get_rect(center=rect.center))
-    return rect
-
-
-def _draw_finger_spotlight(screen, target_rect, lines, *, pad=6, shade_alpha=170, subhint=None, skip_left=False, skip_y=12):
+def _draw_finger_spotlight(screen, target_rect, lines, *, pad=6, shade_alpha=170, subhint=None):
     """Grise tout l'écran sauf target_rect, pose le doigt animé et affiche la légende."""
     orig = screen.copy()
 
@@ -143,9 +125,6 @@ def _draw_finger_spotlight(screen, target_rect, lines, *, pad=6, shade_alpha=170
             at_top = True
 
     _draw_guide_caption(screen, lines, at_top=at_top, subhint=subhint)
-    pill_y = (WINDOW_HEIGHT - 38) if at_top else skip_y
-    skip_rect = _draw_skip_pill(screen, pygame.mouse.get_pos(), y=pill_y, left=skip_left)
-    return skip_rect
 
 
 def _find_nearest_cell(maze, target_value, ref_x, ref_y):
@@ -402,10 +381,9 @@ class GameplayTutorial:
             return
 
         if self.phase == "menu_jeu":
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, jeu_button,
                 ["Clique sur JEU pour lancer le Niveau 1"],
-                skip_left=False, skip_y=56,
             )
             return
 
@@ -453,13 +431,7 @@ class GameplayTutorial:
             if self.phase == "tour_done"
             else f"Clic ou Espace pour la suite ({idx}/{len(MENU_TOUR_STEPS)})"
         )
-        # Placer le bouton Passer tuto loin du bouton éclairé et sous le bouton ≡
-        skip_left = self.phase == "tour_more"
-        skip_y = 58
-        self.skip_rect = _draw_finger_spotlight(
-            screen, target, lines,
-            subhint=subhint, skip_left=skip_left, skip_y=skip_y,
-        )
+        _draw_finger_spotlight(screen, target, lines, subhint=subhint)
 
     def draw_play_mode_overlay(self, screen, play_mode_ui):
         """Dessine le doigt sur JOUER dans l'écran de choix de mode."""
@@ -468,7 +440,7 @@ class GameplayTutorial:
             return
         btn = (play_mode_ui or {}).get("classique")
         if btn is not None:
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, btn,
                 ["Choisis JOUER pour le mode Classique (Niveau 1)"],
             )
@@ -479,20 +451,18 @@ class GameplayTutorial:
         if not (self.active and self.phase == "inv_commencer"):
             return
         if start_button is not None:
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, start_button,
                 ["Voici ton inventaire • Clique sur COMMENCER pour le Niveau 1"],
             )
 
     def draw_game_overlay(self, screen, *, maze, pacman, ghosts, lives, retour_button):
-        """Dessine soit le rappel discret, soit le doigt sur l'élément du Niveau 1."""
+        """Dessine le doigt sur l'élément du Niveau 1."""
         self.skip_rect = None
         if not (self.active and self.phase == "game"):
             return
 
         if self.current_tip is None:
-            # Bouton discret Passer tuto sous RETOUR (sans répéter d'explications)
-            self.skip_rect = _draw_skip_pill(screen, pygame.mouse.get_pos(), y=58, left=False)
             return
 
         tid = self.current_tip["id"]
@@ -500,29 +470,29 @@ class GameplayTutorial:
 
         if tid == "intro_player":
             target = _cell_rect(pacman.x, pacman.y) if pacman is not None else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 [f"C'est toi ! Déplace-toi avec {keys_label} pour manger les pastilles", "Les bords de la carte te téléportent de l'autre côté"],
-                pad=12, subhint="Clic ou Espace pour continuer (1/4)", skip_y=58,
+                pad=12, subhint="Clic ou Espace pour continuer (1/4)",
             )
             return
 
         if tid == "intro_hud":
             target = pygame.Rect(6, 6, 175, 148)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Pastilles = Jetons (100 = +1 cœur et mis en Poche)", "Cœurs rouges = tes vies (5 en Facile • Clic droit pour relancer vite)"],
-                pad=6, subhint="Clic ou Espace pour continuer (2/4)", skip_y=58,
+                pad=6, subhint="Clic ou Espace pour continuer (2/4)",
             )
             return
 
         if tid == "intro_ghost":
             g = ghosts[0] if ghosts else None
             target = _cell_rect(g.x, g.y) if g is not None else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Attention au fantôme bleu : s'il te touche, tu perds 1 cœur", "Tu clignotes 3 s invincible au retour"],
-                pad=12, subhint="Clic ou Espace pour continuer (3/4)", skip_y=58,
+                pad=12, subhint="Clic ou Espace pour continuer (3/4)",
             )
             return
 
@@ -530,19 +500,19 @@ class GameplayTutorial:
             px, py = (pacman.x, pacman.y) if pacman is not None else (10, 15)
             cell = _find_nearest_cell(maze, 3, px, py)
             target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(30, 30, 30, 30)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Pac-gomme = +5 Jetons et onde qui élimine les fantômes proches", "+1 Couronne par fantôme éliminé (Orbe+ agrandit le rayon)"],
-                pad=14, subhint="Clic ou Espace pour jouer ! (4/4)", skip_y=58,
+                pad=14, subhint="Clic ou Espace pour jouer ! (4/4)",
             )
             return
 
         if tid == "gameover":
             target = pygame.Rect(WINDOW_WIDTH // 2 - 140, WINDOW_HEIGHT // 2 - 26, 280, 52)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Game Over ! Tes Jetons en Poche sont gardés", "Fais Clic droit pour recommencer le Niveau 1"],
-                pad=8, subhint="Clic ou Espace pour continuer", skip_y=58,
+                pad=8, subhint="Clic ou Espace pour continuer",
             )
             return
 
@@ -550,17 +520,17 @@ class GameplayTutorial:
             px, py = (pacman.x, pacman.y) if pacman is not None else (10, 15)
             cell = _find_nearest_cell(maze, EXIT_PORTAL_CELL, px, py)
             target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Toutes les pastilles mangées ! Le portail de sortie est ouvert", "Passe dedans pour terminer le Niveau 1 !"],
-                pad=14, subhint="Clic ou Espace pour continuer", skip_y=58,
+                pad=14, subhint="Clic ou Espace pour continuer",
             )
             return
 
         if tid == "level1_win":
             target = retour_button if retour_button is not None else pygame.Rect(WINDOW_WIDTH - 122, 10, 112, 44)
-            self.skip_rect = _draw_finger_spotlight(
+            _draw_finger_spotlight(
                 screen, target,
                 ["Bravo, Niveau 1 réussi !", "Clique sur RETOUR pour découvrir tout le menu !"],
-                pad=8, subhint="Clic ou Espace pour voir le menu", skip_left=True, skip_y=12,
+                pad=8, subhint="Clic ou Espace pour voir le menu",
             )
