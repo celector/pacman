@@ -408,6 +408,7 @@ from game.shop_ui import (
     purchase_play_mode,
     unlock_all_play_modes,
 )
+from game.tutorial import GameplayTutorial
 
 def main():
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
@@ -769,6 +770,7 @@ def main():
     start_tuto_button = None
     account_tuto_on = False
     account_tuto_focus = None
+    gameplay_tuto = GameplayTutorial()
     start_profile_rects = []
     start_menu_total_height = 0
     font_valider_button = None
@@ -2249,9 +2251,37 @@ def main():
                                     'color': (255, 180, 40),
                                     'timer': 0,
                                 })
-                            current_state = MENU
-                            account_tuto_on = False
-                            account_tuto_focus = None
+                            if account_tuto_on:
+                                # Fin de la création de compte : lancer directement le Niveau 1 avec le tuto interactif
+                                account_tuto_on = False
+                                account_tuto_focus = None
+                                difficulty = "facile"
+                                (maze, pacman, ghosts, score, lives, last_bonus_score, game_over, won,
+                                 ice_tiles, pacman_last_pos, vulnerable_timer, level_transition, level_transition_timer,
+                                 respawn_timer, invincibility_timer, crown_timer, crown_count, jeton_count, last_ghost_time,
+                                 fire_tiles, fire_active, fire_timer, gadget_cooldown, mort_cooldown, bombe_cooldown,
+                                 bombe_active, pieges, portal1_pos, portal2_pos, portal_use_count, mur_pos, mur_use_count,
+                                 gadget_use_count, has_indigestion, indigestion_timer) = start_game_with_difficulty(
+                                    difficulty, inventaire_items, capacite_items, invincibilite_bonus, ghosts
+                                )
+                                is_adventure_mode = False
+                                is_creative_mode = False
+                                is_ranked_mode = False
+                                level = 1
+                                death_anim = None
+                                orbe_fx = []
+                                tir_fx = []
+                                portal_level_clear = False
+                                game_needs_reset = False
+                                if not game_initialized:
+                                    game_initialized = True
+                                current_state = GAME
+                                note_solo_play("classic")
+                                gameplay_tuto.start(game_settings.get("controls"))
+                            else:
+                                current_state = MENU
+                                account_tuto_on = False
+                                account_tuto_focus = None
                         # Réinitialiser le timer
                         account_long_press_index = None
                         account_long_press_timer = 0
@@ -5510,8 +5540,27 @@ def main():
                             if not clicked_on_slot:
                                 item_description = None
                     elif current_state == GAME:
+                        tuto_action = gameplay_tuto.handle_click(mouse_pos)
+                        if tuto_action is not None:
+                            if tuto_action == "consumed_grace":
+                                invincibility_timer = max(invincibility_timer, 15)
+                            elif tuto_action == "to_menu":
+                                if current_account_index is not None:
+                                    save_game_data_for_account(
+                                        current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
+                                        inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
+                                        battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
+                                        battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                        last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
+                                        game_character, owned_skins, owned_accessories, equipped_accessories,
+                                    )
+                                game_needs_reset = True
+                                is_creative_mode = False
+                                current_state = MENU
+                            continue
                         # Bouton retour dans le jeu
                         if game_retour_button is not None and game_retour_button.collidepoint(mouse_pos):
+                            gameplay_tuto.stop()
                             if is_ranked_mode:
                                 finish_ranked_match(False)
                             else:
@@ -5859,6 +5908,8 @@ def main():
                                     current_state = CUSTOMIZATION_MENU
                                 break
                     elif current_state == GAME:
+                        if gameplay_tuto.is_paused():
+                            continue
                         # Redémarrer le jeu ou continuer après perte de vie avec le clic droit
                         if (game_over or won) and is_creative_mode:
                             leave_creative_gameplay(show_win_message=bool(won))
@@ -6389,6 +6440,11 @@ def main():
                     if move is not None:
                         ghost_hunt.queue(move)
                 elif current_state == GAME:
+                    if gameplay_tuto.is_paused():
+                        tuto_action = gameplay_tuto.handle_key(event.key)
+                        if tuto_action == "consumed_grace":
+                            invincibility_timer = max(invincibility_timer, 15)
+                        continue
                     if bombe_active:
                         # Contrôler la bombe au lieu de Pacman
                         bombe_direction = (0, 0)
@@ -6431,8 +6487,8 @@ def main():
             if arena_match.tick():
                 finish_ranked_arena()
 
-        # Gérer la logique du jeu seulement si on est dans l'état GAME
-        if current_state == GAME:
+        # Gérer la logique du jeu seulement si on est dans l'état GAME (et hors carte tuto)
+        if current_state == GAME and not gameplay_tuto.is_paused():
             # Vérifier si on est en mode multi-map (niveau multiple de 10 en mode aventure)
             is_multi_map_mode = is_adventure_mode and level % 10 == 0 and level > 0
 
@@ -6460,6 +6516,7 @@ def main():
                             finish_ranked_match(False)
                         else:
                             game_over = True
+                            gameplay_tuto.on_player_died(0, is_game_over=True)
                             if (
                                 not is_creative_mode
                                 and not is_adventure_mode
@@ -6483,6 +6540,7 @@ def main():
                         pacman.start_y = sy
                         pacman.direction = (0, 0)
                         pacman.next_direction = (0, 0)
+                        gameplay_tuto.on_player_died(lives, is_game_over=False)
 
             # Gérer la réapparition après perte de vie
             if respawn_timer > 0 and death_anim is None:
@@ -6951,6 +7009,7 @@ def main():
                     update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
                     score += 10
                     progress_daily_quest("eat_dots", 1, save_now=False)
+                    gameplay_tuto.on_dot_eaten()
                     # Gagner un jeton pour chaque point mangé (2 si pièce mythique équipée) - sauf en mode aventure
                     if not is_adventure_mode:
                         if has_piece_mythique:
@@ -7094,6 +7153,8 @@ def main():
                         grant_level_clear_trophies(completed_level)
                         if completed_level == 1 and not first_level_success_unlocked:
                             first_level_success_unlocked = True
+                        if completed_level == 1:
+                            gameplay_tuto.on_level1_completed()
                         jeton_poche, crown_poche = apply_coffre_level_rewards(
                             inventaire_items, jeton_poche, crown_poche
                         )
@@ -7339,6 +7400,7 @@ def main():
                         if blast_kills:
                             progress_daily_quest("eat_ghosts", blast_kills, save_now=True)
                     vulnerable_timer = 0
+                    gameplay_tuto.on_pacgomme_eaten(kills=blast_kills)
                 
                 # Si longue vue est équipée, récupérer les objets dans les directions appropriées
                 if has_longue_vue and len(directions) > 0:
@@ -7675,6 +7737,7 @@ def main():
                 # Toutes les pastilles mangées → le portail apparaît (sans notif)
                 if count_pellets(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
                     place_exit_portal(maze, avoid_positions=[(pacman.x, pacman.y)])
+                    gameplay_tuto.on_portal_appeared()
                 
                 # Niveau suivant seulement via le portail
                 if count_points(maze) == 0 and portal_level_clear:
@@ -7682,6 +7745,8 @@ def main():
                     completed_level = level
                     level += 1
                     grant_level_clear_trophies(completed_level)
+                    if completed_level == 1:
+                        gameplay_tuto.on_level1_completed()
                     jeton_poche, crown_poche = apply_coffre_level_rewards(
                         inventaire_items, jeton_poche, crown_poche
                     )
@@ -9126,6 +9191,8 @@ def main():
 
             # Messages en jeu (ÉCLAIR, etc.)
             draw_reward_animation(screen, reward_animations)
+            # Tutoriel interactif en partie (Niveau 1)
+            gameplay_tuto.draw(screen)
         
         update_achievement_toasts(
             achievement_toasts, music, game_settings.get("sfx_volume", 0.6)
@@ -9134,7 +9201,7 @@ def main():
         pygame.display.flip()
         tick_community_bots(accounts, current_state)
         # Augmenter la vitesse avec les niveaux (plus lentement pour plus de facilité)
-        if current_state == GAME or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
+        if (current_state == GAME and not gameplay_tuto.is_paused()) or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
             current_fps = BASE_FPS + (level - 1)  # +1 FPS par niveau au lieu de +2
             clock.tick(min(current_fps, 15))  # Max 15 FPS au lieu de 20
         else:
