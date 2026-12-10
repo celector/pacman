@@ -1,60 +1,55 @@
-"""Tutoriel interactif en partie (Niveau 1 + découverte complète d'OrbeRush)."""
+"""Tutoriel interactif dans le style du début : écran grisé, zone éclairée, doigt animé et légende."""
 
 import math
 import pygame
 
 from game_settings import key_display_name
 
-from game.assets import draw_heart, get_game_font
+from game.account_ui import draw_tutorial_finger
+from game.assets import get_game_font
 from game.constants import (
-    BLACK,
-    BLUE,
-    GHOST_ORANGE,
-    GHOST_PINK,
-    MUNCHER_TEAL,
-    RED,
+    CELL_SIZE,
+    EXIT_PORTAL_CELL,
     TOTAL_TROPHY_COUNT,
     WHITE,
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
     YELLOW,
-    draw_hunter_body,
-    draw_muncher_body,
 )
 
 
 def _format_controls_label(controls):
-    """Formate les touches de déplacement actuelles en un texte court et lisible."""
+    """Formate les touches de déplacement actuelles en texte court."""
     if not isinstance(controls, dict):
-        return "les flèches (ou ZQSD)"
+        return "les flèches"
     names = []
     for action in ("up", "left", "down", "right"):
         code = controls.get(action)
         if code is not None:
             names.append(key_display_name(code))
     if not names:
-        return "les flèches (ou ZQSD)"
+        return "les flèches"
     arrow_set = {
         "Haut", "Bas", "Gauche", "Droite",
         "Flèche haut", "Flèche bas", "Flèche gauche", "Flèche droite",
         "↑", "↓", "←", "→",
     }
     if set(names) <= arrow_set:
-        return "les flèches directionnelles"
-    return " / ".join(names)
+        return "les flèches"
+    return "/".join(names)
 
 
-def _wrap_text(font, text, max_width):
-    """Découpe un texte en lignes qui tiennent dans max_width pixels."""
+def _wrap_caption(font, text, max_width):
+    """Découpe une légende en lignes qui tiennent dans max_width pixels."""
     words = text.split()
     if not words:
-        return [""]
+        return []
     lines = []
     cur = words[0]
     for word in words[1:]:
-        test = f"{cur} {word}"
-        if font.size(test)[0] <= max_width:
-            cur = test
+        cand = f"{cur} {word}"
+        if font.size(cand)[0] <= max_width:
+            cur = cand
         else:
             lines.append(cur)
             cur = word
@@ -62,530 +57,553 @@ def _wrap_text(font, text, max_width):
     return lines
 
 
-def _draw_card_icon(screen, icon_kind, cx, cy, t):
-    """Dessine une icône animée adaptée à chaque carte du tutoriel."""
-    if icon_kind == "intro":
-        mouth = int(t * 5) % 2 == 0
-        draw_muncher_body(screen, cx - 26, cy, 17, MUNCHER_TEAL, (1, 0), mouth, (14, 18, 36))
-        for i, dx in enumerate((0, 12, 26)):
-            r = 3 if i < 2 else 6
-            col = YELLOW if i < 2 else (255, 235, 110)
-            pygame.draw.circle(screen, col, (cx + dx, cy), r)
-    elif icon_kind == "pellets_hud":
-        pygame.draw.circle(screen, (255, 205, 45), (cx - 22, cy), 14)
-        pygame.draw.circle(screen, (255, 245, 175), (cx - 22, cy), 14, 2)
-        c_txt = get_game_font(22).render("O", True, (90, 52, 0))
-        screen.blit(c_txt, c_txt.get_rect(center=(cx - 22, cy + 1)))
-        draw_heart(screen, cx + 10, cy - 11, 22, (235, 50, 75))
-    elif icon_kind == "pacgomme":
-        pulse = int(4 * math.sin(t * 6.0))
-        pygame.draw.circle(screen, (90, 225, 255), (cx, cy), 24 + pulse, 2)
-        pygame.draw.circle(screen, (255, 230, 80), (cx, cy), 15)
-        pygame.draw.circle(screen, WHITE, (cx - 4, cy - 4), 4)
-        bolt = [(cx + 10, cy - 18), (cx + 2, cy - 2), (cx + 11, cy - 2), (cx + 2, cy + 18)]
-        pygame.draw.lines(screen, (140, 245, 255), False, bolt, 3)
-    elif icon_kind == "death":
-        draw_hunter_body(screen, cx - 18, cy + 2, 16, BLUE, walk_phase=t * 7.0)
-        draw_heart(screen, cx + 10, cy - 10, 20, (235, 55, 75))
-        pygame.draw.line(screen, (255, 225, 90), (cx + 16, cy - 10), (cx + 24, cy + 10), 2)
-    elif icon_kind == "gameover":
-        draw_heart(screen, cx - 18, cy - 11, 22, (110, 45, 58))
-        pygame.draw.arc(screen, (110, 220, 255), (cx + 4, cy - 14, 28, 28), 0.5, 5.4, 3)
-        pygame.draw.polygon(screen, (110, 220, 255), [(cx + 27, cy - 14), (cx + 34, cy - 5), (cx + 22, cy - 4)])
-    elif icon_kind == "portal":
-        for i, col in enumerate(((120, 60, 230), (60, 195, 255), (210, 250, 255))):
-            r = max(4, 22 - i * 6 + int(2 * math.sin(t * 6.0 + i)))
-            pygame.draw.circle(screen, col, (cx, cy), r, 3 if i < 2 else 0)
-    elif icon_kind == "guide_equip":
-        # OrbeCoin, Couronne, Gemme
-        pygame.draw.circle(screen, (255, 205, 45), (cx - 26, cy), 11)
-        pygame.draw.circle(screen, WHITE, (cx - 26, cy), 11, 1)
-        pts_crown = [
-            (cx - 10, cy + 10), (cx - 12, cy - 6), (cx - 4, cy + 1),
-            (cx, cy - 11), (cx + 4, cy + 1), (cx + 12, cy - 6), (cx + 10, cy + 10),
-        ]
-        pygame.draw.polygon(screen, (255, 210, 50), pts_crown)
-        pygame.draw.polygon(screen, WHITE, pts_crown, 1)
-        gem = [(cx + 26, cy - 12), (cx + 36, cy), (cx + 26, cy + 12), (cx + 16, cy)]
-        pygame.draw.polygon(screen, (40, 230, 250), gem)
-        pygame.draw.polygon(screen, WHITE, gem, 1)
+def _draw_guide_caption(screen, lines, *, at_top=False, subhint=None):
+    """Texte blanc avec ombre (même style que draw_start_account_hint), en bas ou en haut."""
+    font = pygame.font.Font(None, 32)
+    wrapped = []
+    max_w = WINDOW_WIDTH - 36
+    for raw in lines:
+        wrapped.extend(_wrap_caption(font, raw, max_w))
+
+    line_h = 30
+    sub_h = 22 if subhint else 0
+    total_h = len(wrapped) * line_h + sub_h
+
+    if at_top:
+        start_y = 54
     else:
-        # Trophée doré + étoiles
-        cup = pygame.Rect(cx - 12, cy - 14, 24, 18)
-        pygame.draw.rect(screen, (255, 205, 45), cup, border_radius=5)
-        pygame.draw.rect(screen, WHITE, cup, 2, border_radius=5)
-        pygame.draw.rect(screen, (220, 160, 25), (cx - 3, cy + 4, 6, 8))
-        pygame.draw.rect(screen, (255, 215, 70), (cx - 10, cy + 11, 20, 5), border_radius=2)
-        pygame.draw.circle(screen, (255, 240, 130), (cx - 22, cy - 8), 3)
-        pygame.draw.circle(screen, (110, 235, 255), (cx + 22, cy - 6), 3)
+        start_y = WINDOW_HEIGHT - total_h - 14
+
+    # Léger bandeau sombre très doux derrière le texte pour une lisibilité parfaite
+    band = pygame.Surface((WINDOW_WIDTH, total_h + 18), pygame.SRCALPHA)
+    band.fill((14, 16, 26, 155))
+    screen.blit(band, (0, max(0, start_y - 9)))
+
+    y = start_y
+    for line in wrapped:
+        shadow = font.render(line, True, (18, 16, 26))
+        surf = font.render(line, True, WHITE)
+        rect = surf.get_rect(centerx=WINDOW_WIDTH // 2, top=y)
+        screen.blit(shadow, rect.move(2, 2))
+        screen.blit(surf, rect)
+        y += line_h
+
+    if subhint:
+        sfont = pygame.font.Font(None, 23)
+        sshadow = sfont.render(subhint, True, (18, 16, 26))
+        ssurf = sfont.render(subhint, True, (255, 235, 130))
+        srect = ssurf.get_rect(centerx=WINDOW_WIDTH // 2, top=y + 2)
+        screen.blit(sshadow, srect.move(1, 1))
+        screen.blit(ssurf, srect)
+
+
+def _draw_skip_pill(screen, mouse_pos, *, y=12, left=False):
+    """Petit bouton discret pour quitter le tutoriel à tout moment."""
+    font = get_game_font(22)
+    surf = font.render("Passer tuto", True, (230, 234, 245))
+    w = surf.get_width() + 18
+    x = 12 if left else (WINDOW_WIDTH - w - 10)
+    rect = pygame.Rect(x, y, w, 28)
+    hov = rect.collidepoint(mouse_pos)
+    bg = pygame.Surface(rect.size, pygame.SRCALPHA)
+    bg.fill((28, 34, 56, 225 if hov else 180))
+    screen.blit(bg, rect.topleft)
+    pygame.draw.rect(screen, YELLOW if hov else (130, 145, 180), rect, 2, border_radius=8)
+    screen.blit(surf, surf.get_rect(center=rect.center))
+    return rect
+
+
+def _draw_finger_spotlight(screen, target_rect, lines, *, pad=6, shade_alpha=170, subhint=None, skip_left=False, skip_y=12):
+    """Grise tout l'écran sauf target_rect, pose le doigt animé et affiche la légende."""
+    orig = screen.copy()
+
+    shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    shade.fill((48, 50, 62, shade_alpha))
+    screen.blit(shade, (0, 0))
+
+    at_top = False
+    if target_rect is not None:
+        clip = target_rect.inflate(pad * 2, pad * 2).clip(screen.get_rect())
+        if clip.width > 0 and clip.height > 0:
+            screen.blit(orig, clip.topleft, area=clip)
+            pulse = 3 + int(2 * math.sin(pygame.time.get_ticks() / 220.0))
+            ring = clip.inflate(pulse * 2, pulse * 2).clip(screen.get_rect())
+            pygame.draw.rect(screen, (255, 230, 80), ring, 3, border_radius=10)
+
+        # Placer le doigt sans qu'il sorte de la fenêtre
+        finger_rect = target_rect.copy()
+        if finger_rect.left < 44:
+            finger_rect.left = 44
+        if finger_rect.bottom > WINDOW_HEIGHT - 64:
+            finger_rect.bottom = WINDOW_HEIGHT - 64
+        draw_tutorial_finger(screen, finger_rect)
+
+        # Si la cible (et le doigt dessous) est dans le bas de l'écran, placer la légende en haut
+        if target_rect.bottom > WINDOW_HEIGHT - 195:
+            at_top = True
+
+    _draw_guide_caption(screen, lines, at_top=at_top, subhint=subhint)
+    pill_y = (WINDOW_HEIGHT - 38) if at_top else skip_y
+    skip_rect = _draw_skip_pill(screen, pygame.mouse.get_pos(), y=pill_y, left=skip_left)
+    return skip_rect
+
+
+def _find_nearest_cell(maze, target_value, ref_x, ref_y):
+    """Trouve la case la plus proche de (ref_x, ref_y) contenant target_value."""
+    best = None
+    best_d = 10**9
+    for y, row in enumerate(maze or []):
+        for x, val in enumerate(row):
+            if val == target_value:
+                d = abs(x - ref_x) + abs(y - ref_y)
+                if d < best_d:
+                    best_d = d
+                    best = (x, y)
+    return best
+
+
+def _cell_rect(cx, cy):
+    return pygame.Rect(cx * CELL_SIZE, cy * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+
+
+MENU_TOUR_STEPS = (
+    "tour_magasin",
+    "tour_inventaire",
+    "tour_poche",
+    "tour_recompenses",
+    "tour_defis",
+    "tour_passe",
+    "tour_more",
+    "tour_done",
+)
 
 
 class GameplayTutorial:
-    """Gère toutes les étapes explicatives du tutoriel pendant le Niveau 1."""
+    """Suite complète du tutoriel avec le doigt : menus -> Niveau 1 -> tour du menu."""
 
     def __init__(self):
         self.active = False
-        self.current_card = None
+        # Phases :
+        #   "menu_jeu"       -> sur MENU, doigt sur JEU
+        #   "mode_classique" -> sur PLAY_MODE_MENU, doigt sur JOUER
+        #   "inv_commencer"  -> sur INVENTAIRE, doigt sur COMMENCER
+        #   "game"           -> pendant le Niveau 1 (avec current_tip éventuel)
+        #   "tour_*"         -> sur MENU après le Niveau 1, tour des boutons au doigt
+        self.phase = None
+        self.current_tip = None
         self.seen = set()
         self.dots_eaten = 0
         self.pacgommes_eaten = 0
         self.portal_opened = False
         self.controls = None
-        self.ui_rects = {}
+        self.skip_rect = None
 
-    def start(self, controls=None):
-        """Démarre la session tutoriel au début du Niveau 1."""
+    def start_after_account(self, controls=None):
+        """Lance la suite du tuto dès qu'on rentre dans le compte créé."""
         self.active = True
+        self.phase = "menu_jeu"
+        self.current_tip = None
         self.seen = set()
         self.dots_eaten = 0
         self.pacgommes_eaten = 0
         self.portal_opened = False
         self.controls = controls
-        self.ui_rects = {}
-        self._open_card("intro")
+        self.skip_rect = None
+
+    def start_level1(self, controls=None):
+        """Démarre la partie guidée dans le Niveau 1 (3 pointages au doigt)."""
+        if controls is not None:
+            self.controls = controls
+        self.active = True
+        self.phase = "game"
+        self.dots_eaten = 0
+        self.pacgommes_eaten = 0
+        self.portal_opened = False
+        self._open_tip("intro_player")
 
     def stop(self):
         """Termine proprement le tutoriel."""
         self.active = False
-        self.current_card = None
-        self.ui_rects = {}
+        self.phase = None
+        self.current_tip = None
+        self.skip_rect = None
 
-    def is_paused(self):
-        """Vrai quand une carte explicative est ouverte (la partie attend le joueur)."""
-        return self.active and self.current_card is not None
+    def is_game_paused(self):
+        """Vrai quand le doigt explique quelque chose en partie (le jeu attend)."""
+        return self.active and self.phase == "game" and self.current_tip is not None
 
-    def _open_card(self, card_id, **extra):
-        self.seen.add(card_id)
-        self.current_card = {"id": card_id, **extra}
+    def is_menu_tour(self):
+        return self.active and self.phase in MENU_TOUR_STEPS
+
+    def _open_tip(self, tip_id, **extra):
+        self.seen.add(tip_id)
+        self.current_tip = {"id": tip_id, **extra}
+
+    # --- Transitions pendant les menus avant le Niveau 1 ---
+
+    def on_menu_jeu_clicked(self):
+        if self.active and self.phase == "menu_jeu":
+            self.phase = "mode_classique"
+
+    def on_mode_classique_clicked(self):
+        if self.active and self.phase == "mode_classique":
+            self.phase = "inv_commencer"
+
+    def on_game_started(self, controls=None):
+        if self.active and self.phase == "inv_commencer":
+            self.start_level1(controls)
+
+    # --- Événements en jeu (Niveau 1) ---
 
     def on_dot_eaten(self):
-        """Appelé quand le joueur mange une pastille jaune pendant le tuto."""
-        if not self.active:
+        if not (self.active and self.phase == "game"):
             return
         self.dots_eaten += 1
-        if self.dots_eaten >= 6 and "pellets_hud" not in self.seen and self.current_card is None:
-            self._open_card("pellets_hud")
+        if self.dots_eaten >= 6 and "hud" not in self.seen and self.current_tip is None:
+            self._open_tip("hud")
 
     def on_pacgomme_eaten(self, kills=0):
-        """Appelé quand le joueur récupère une pac-gomme (orbe) pendant le tuto."""
-        if not self.active:
+        if not (self.active and self.phase == "game"):
             return
         self.pacgommes_eaten += 1
         if "pacgomme" not in self.seen:
-            self._open_card("pacgomme", kills=kills)
+            self._open_tip("pacgomme", kills=kills)
 
     def on_player_died(self, lives_left, is_game_over=False):
-        """Appelé quand le joueur perd une vie ou atteint le Game Over pendant le tuto."""
-        if not self.active:
+        if not (self.active and self.phase == "game"):
             return
         if is_game_over:
             if "gameover" not in self.seen:
-                self._open_card("gameover")
+                self._open_tip("gameover")
         else:
             if "death" not in self.seen:
-                self._open_card("death", lives_left=max(0, int(lives_left)))
+                self._open_tip("death", lives_left=max(0, int(lives_left)))
 
     def on_portal_appeared(self):
-        """Appelé dès que toutes les pastilles sont mangées et que le portail apparaît."""
-        if not self.active:
+        if not (self.active and self.phase == "game"):
             return
         self.portal_opened = True
         if "portal" not in self.seen:
-            self._open_card("portal")
+            self._open_tip("portal")
 
     def on_level1_completed(self):
-        """Appelé quand le joueur termine le Niveau 1 pendant le tuto."""
-        if not self.active:
+        if not (self.active and self.phase == "game"):
             return
-        if "guide_equip" not in self.seen:
-            self._open_card("guide_equip")
+        if "level1_win" not in self.seen:
+            self._open_tip("level1_win")
 
-    def _card_content(self):
-        """Retourne les métadonnées visuelles et textes de la carte active."""
-        if not self.current_card:
-            return None
-        cid = self.current_card["id"]
-        keys_label = _format_controls_label(self.controls)
+    def on_returned_to_menu_after_level1(self):
+        if self.active and self.phase == "game" and self.current_tip and self.current_tip["id"] == "level1_win":
+            self.current_tip = None
+            self.phase = MENU_TOUR_STEPS[0]
 
-        if cid == "intro":
-            return {
-                "badge": "TUTORIEL • NIVEAU 1",
-                "accent": (255, 210, 60),
-                "icon": "intro",
-                "title": "Bienvenue dans le Niveau 1 !",
-                "bullets": [
-                    ("Déplacement :", f"utilise {keys_label} pour te déplacer. Les bords de la carte te téléportent de l'autre côté !"),
-                    ("Objectif :", "mange toutes les pastilles jaunes du labyrinthe pour ouvrir le portail de sortie."),
-                    ("Attention :", "évite le fantôme bleu ! S'il te touche, tu perds un cœur."),
-                ],
-                "primary": ("C'EST PARTI !", (35, 175, 95)),
-                "secondary": None,
-                "grant_grace": False,
-            }
+    # --- Clics & Clavier ---
 
-        if cid == "pellets_hud":
-            return {
-                "badge": "ASTUCE • JETONS & VIES",
-                "accent": (255, 175, 200),
-                "icon": "pellets_hud",
-                "title": "Pastilles, Jetons & Cœurs",
-                "bullets": [
-                    ("Jetons (OrbeCoins) :", "chaque pastille te rapporte +1 Jeton (visible en haut à gauche)."),
-                    ("Poche & cœur bonus :", "à 100 Jetons en Facile, ils sont mis en sécurité dans ta Poche et tu gagnes +1 cœur !"),
-                    ("Vies :", "en Facile tu as 5 cœurs. Essaie maintenant de ramasser un gros cercle jaune (pac-gomme) !"),
-                ],
-                "primary": ("COMPRIS !", (45, 155, 235)),
-                "secondary": None,
-                "grant_grace": True,
-            }
-
-        if cid == "pacgomme":
-            kills = int(self.current_card.get("kills") or 0)
-            kill_bonus = (
-                f"Bravo, tu viens d'éliminer {kills} fantôme(s) (+{kills} Couronne) !"
-                if kills > 0
-                else "Attire un fantôme proche avant de la prendre pour l'éliminer (+1 Couronne) !"
-            )
-            return {
-                "badge": "ASTUCE • PAC-GOMME (ORBE)",
-                "accent": (80, 230, 255),
-                "icon": "pacgomme",
-                "title": "Super pouvoir : la Pac-gomme !",
-                "bullets": [
-                    ("Gros bonus :", "chaque pac-gomme te donne +5 Jetons et +50 points immédiatement."),
-                    ("Onde électrique :", "elle déclenche une explosion autour de toi qui élimine les fantômes dans la zone !"),
-                    ("Couronnes :", kill_bonus),
-                    ("Évolution :", "dans le Magasin, la capacité Orbe+ agrandit la zone de l'explosion."),
-                ],
-                "primary": ("GÉNIAL !", (35, 175, 195)),
-                "secondary": None,
-                "grant_grace": True,
-            }
-
-        if cid == "death":
-            lives_left = int(self.current_card.get("lives_left") or 0)
-            return {
-                "badge": "ASTUCE • PERTE DE VIE",
-                "accent": (255, 95, 105),
-                "icon": "death",
-                "title": "Touché par un fantôme !",
-                "bullets": [
-                    ("Cœurs :", f"un fantôme t'a attrapé et tu perds 1 cœur (il te reste {lives_left} vie{'s' if lives_left != 1 else ''})."),
-                    ("Invincibilité :", "quand tu réapparais, tu clignotes et tu es invincible 3 secondes : profites-en pour t'échapper !"),
-                    ("Relance rapide :", "fais Clic droit pour reprendre tout de suite sans attendre la pause."),
-                    ("Stratégie :", "utilise les pac-gommes pour éliminer les fantômes ou passe par les tunnels sur les bords !"),
-                ],
-                "primary": ("CONTINUER", (220, 75, 85)),
-                "secondary": None,
-                "grant_grace": False,
-            }
-
-        if cid == "gameover":
-            return {
-                "badge": "ASTUCE • GAME OVER",
-                "accent": (255, 120, 80),
-                "icon": "gameover",
-                "title": "Plus de vies... on retente !",
-                "bullets": [
-                    ("Rien n'est perdu :", "tous les Jetons et Couronnes déjà rangés dans ta Poche sont gardés."),
-                    ("Rejouer :", "fais Clic droit pour relancer immédiatement le Niveau 1 avec tous tes cœurs."),
-                    ("Menu :", "tu peux aussi cliquer sur RETOUR en haut à droite pour aller au menu principal."),
-                ],
-                "primary": ("OK, J'Y RETOURNE !", (230, 120, 45)),
-                "secondary": None,
-                "grant_grace": False,
-            }
-
-        if cid == "portal":
-            return {
-                "badge": "ASTUCE • SORTIE OUVERTE",
-                "accent": (165, 120, 255),
-                "icon": "portal",
-                "title": "Le portail de sortie est apparu !",
-                "bullets": [
-                    ("Bien joué !", "Tu as mangé toutes les pastilles du Niveau 1."),
-                    ("Portail lumineux :", "un portail de sortie vient d'apparaître dans le labyrinthe."),
-                    ("Fin de niveau :", "va dessus pour valider le Niveau 1 et découvrir tout le reste du jeu !"),
-                ],
-                "primary": ("FONCER AU PORTAIL !", (130, 80, 235)),
-                "secondary": None,
-                "grant_grace": True,
-            }
-
-        if cid == "guide_equip":
-            return {
-                "badge": "NIVEAU 1 RÉUSSI ! • GUIDE 1/2",
-                "accent": (255, 210, 60),
-                "icon": "guide_equip",
-                "title": "Monnaies, Magasin & Inventaire",
-                "bullets": [
-                    ("3 Monnaies (Poche) :", "Jetons (pastilles), Couronnes (fantômes & niveaux) et Gemmes (défis & récompenses)."),
-                    ("Magasin & Boutique :", "achète des Pouvoirs (passifs), Gadgets (Clic gauche en jeu !), Objets et Capacités."),
-                    ("Inventaire :", "avant de lancer une partie, équipe tes objets dans tes emplacements pour devenir plus fort !"),
-                ],
-                "primary": ("SUIVANT >", (45, 155, 235)),
-                "secondary": None,
-                "grant_grace": False,
-            }
-
-        # guide_world (page 2/2 finale)
-        return {
-            "badge": "TUTORIEL TERMINÉ • GUIDE 2/2",
-            "accent": (85, 235, 150),
-            "icon": "guide_world",
-            "title": "Tout ce qui t'attend dans OrbeRush",
-            "bullets": [
-                ("Modes de jeu (JEU) :", "Classique (Facile à Hardcore), Fantôme, Classé, Créatif (crée tes maps !) et Concours."),
-                ("Défis & Récompenses :", "récupère ton coffre chaque jour et finis les 3 Défis du jour pour de gros bonus !"),
-                ("Passe, Skins & Trophées :", f"progresse dans le Passe de combat, équipe des skins et débloque les {TOTAL_TROPHY_COUNT} Trophées !"),
-            ],
-            "primary": ("CONTINUER (NIV. 2)", (35, 175, 95)),
-            "secondary": ("MENU PRINCIPAL", (70, 115, 215)),
-            "grant_grace": False,
-        }
-
-    def handle_click(self, mouse_pos):
-        """Gère un clic gauche pendant le tuto.
-
-        Retourne un code d'action :
-          None             -> clic non consommé par le tuto
-          "consumed"       -> carte fermée / avancée
-          "consumed_grace" -> carte fermée avec courte invincibilité
-          "to_menu"        -> fin du tuto + retour au menu principal
-          "skipped"        -> tuto passé
-        """
-        if not self.active:
-            return None
-
-        if self.current_card is not None:
-            skip_rect = self.ui_rects.get("skip")
-            primary_rect = self.ui_rects.get("primary")
-            secondary_rect = self.ui_rects.get("secondary")
-            if skip_rect and skip_rect.collidepoint(mouse_pos):
-                self.stop()
-                return "skipped"
-            if secondary_rect and secondary_rect.collidepoint(mouse_pos):
-                self.stop()
-                return "to_menu"
-            if primary_rect and primary_rect.collidepoint(mouse_pos):
-                return self._advance_current_card()
-            # Bloquer les clics derrière la carte modale
-            return "consumed"
-
-        hud_skip = self.ui_rects.get("hud_skip")
-        if hud_skip and hud_skip.collidepoint(mouse_pos):
+    def handle_skip_click(self, mouse_pos):
+        """Retourne True si l'utilisateur a cliqué sur Passer tuto."""
+        if self.active and self.skip_rect is not None and self.skip_rect.collidepoint(mouse_pos):
             self.stop()
-            return "skipped"
-        return None
+            return True
+        return False
 
-    def handle_key(self, key):
-        """Gère une touche clavier quand une carte est ouverte."""
-        if not self.is_paused():
+    def handle_game_click(self, mouse_pos, retour_button=None):
+        """Gère un clic gauche en jeu pendant le tuto.
+
+        Retourne :
+          None             -> laisser le jeu traiter le clic normalement
+          "consumed"       -> étape avancée / fermée
+          "consumed_grace" -> étape fermée avec courte invincibilité
+          "skipped"        -> tuto arrêté
+          "to_menu_tour"   -> Niveau 1 réussi -> passer au tour du menu
+        """
+        if not (self.active and self.phase == "game"):
             return None
-        if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER):
-            return self._advance_current_card()
-        if key == pygame.K_ESCAPE:
-            return self._advance_current_card()
+
+        if self.handle_skip_click(mouse_pos):
+            return "skipped"
+
+        if self.current_tip is None:
+            return None
+
+        tid = self.current_tip["id"]
+        if tid == "level1_win":
+            # Laisser cliquer sur RETOUR ou n'importe où pour aller au tour du menu
+            self.current_tip = None
+            self.phase = MENU_TOUR_STEPS[0]
+            return "to_menu_tour"
+
+        return self._advance_game_tip()
+
+    def handle_game_key(self, key):
+        """Gère une touche pendant qu'un pointage au doigt pause le Niveau 1."""
+        if not self.is_game_paused():
+            return None
+        tid = self.current_tip["id"]
+        if tid == "level1_win":
+            if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                self.current_tip = None
+                self.phase = MENU_TOUR_STEPS[0]
+                return "to_menu_tour"
+            return "consumed"
+        if key in (
+            pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE,
+            pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT,
+            pygame.K_z, pygame.K_q, pygame.K_s, pygame.K_d, pygame.K_w, pygame.K_a,
+        ):
+            return self._advance_game_tip()
         return "consumed"
 
-    def _advance_current_card(self):
-        if not self.current_card:
+    def _advance_game_tip(self):
+        if not self.current_tip:
             return None
-        cid = self.current_card["id"]
-        data = self._card_content() or {}
-        grant_grace = bool(data.get("grant_grace"))
-
-        if cid == "guide_equip":
-            self._open_card("guide_world")
+        tid = self.current_tip["id"]
+        if tid == "intro_player":
+            self._open_tip("intro_ghost")
             return "consumed"
-        if cid == "guide_world":
-            self.stop()
+        if tid == "intro_ghost":
+            self._open_tip("intro_pacgomme")
+            return "consumed"
+        if tid == "intro_pacgomme":
+            self.current_tip = None
             return "consumed"
 
-        self.current_card = None
+        grant_grace = tid in ("hud", "pacgomme", "portal")
+        self.current_tip = None
         return "consumed_grace" if grant_grace else "consumed"
 
-    def _objective_text(self):
-        if self.portal_opened:
-            return "Tuto : Fonce dans le portail lumineux pour finir le Niveau 1 !"
-        if self.pacgommes_eaten == 0:
-            return "Tuto : Mange les pastilles jaunes • Teste une grosse pac-gomme !"
-        return "Tuto : Mange toutes les pastilles pour ouvrir le portail de sortie !"
+    def handle_menu_tour_advance(self, mouse_pos=None, jeu_button=None):
+        """Fait avancer le tour du menu au doigt (clic ou touche).
 
-    def draw(self, screen):
-        """Dessine soit le bandeau d'objectif discret, soit la carte modale explicative."""
-        self.ui_rects = {}
+        Retourne :
+          "skipped"    -> tuto passé
+          "open_play"  -> dernier écran cliqué sur JEU : ouvrir les modes de jeu
+          "consumed"   -> passé au bouton suivant
+        """
+        if not self.is_menu_tour():
+            return None
+        if mouse_pos is not None and self.handle_skip_click(mouse_pos):
+            return "skipped"
+
+        idx = MENU_TOUR_STEPS.index(self.phase)
+        if self.phase == "tour_done":
+            clicked_jeu = mouse_pos is not None and jeu_button is not None and jeu_button.collidepoint(mouse_pos)
+            self.stop()
+            return "open_play" if clicked_jeu else "consumed"
+
+        self.phase = MENU_TOUR_STEPS[idx + 1]
+        return "consumed"
+
+    # --- Rendu sur chaque écran ---
+
+    def draw_menu_overlay(
+        self, screen, *, jeu_button, magasin_button, inventaire_button,
+        poche_button, passe_button, rewards_button, more_button, defis_button,
+    ):
+        """Dessine le guide au doigt sur le MENU (avant le Niveau 1 ou pour le tour final)."""
+        self.skip_rect = None
         if not self.active:
             return
 
-        t = pygame.time.get_ticks() / 1000.0
-        mouse_pos = pygame.mouse.get_pos()
-
-        if self.current_card is None:
-            # Petit bouton "Passer tuto" discret sous le bouton RETOUR en haut à droite
-            skip_font = get_game_font(22)
-            skip_surf = skip_font.render("Passer tuto", True, (220, 225, 240))
-            skip_w = skip_surf.get_width() + 18
-            skip_rect = pygame.Rect(WINDOW_WIDTH - skip_w - 10, 58, skip_w, 28)
-            hovered = skip_rect.collidepoint(mouse_pos)
-            pill = pygame.Surface(skip_rect.size, pygame.SRCALPHA)
-            pill.fill((26, 32, 56, 225 if hovered else 185))
-            screen.blit(pill, skip_rect.topleft)
-            pygame.draw.rect(screen, (140, 175, 235) if hovered else (90, 110, 155), skip_rect, 2, border_radius=8)
-            screen.blit(skip_surf, skip_surf.get_rect(center=skip_rect.center))
-            self.ui_rects["hud_skip"] = skip_rect
-
-            # Bandeau d'objectif discret en bas de l'écran
-            msg = self._objective_text()
-            bar_font = get_game_font(23)
-            msg_surf = bar_font.render(msg, True, WHITE)
-            bar_w = min(WINDOW_WIDTH - 24, msg_surf.get_width() + 30)
-            bar_rect = pygame.Rect((WINDOW_WIDTH - bar_w) // 2, WINDOW_HEIGHT - 36, bar_w, 30)
-            bar_bg = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
-            bar_bg.fill((12, 18, 38, 215))
-            screen.blit(bar_bg, bar_rect.topleft)
-            pygame.draw.rect(screen, (255, 215, 75), bar_rect, 2, border_radius=10)
-            screen.blit(msg_surf, msg_surf.get_rect(center=bar_rect.center))
+        if self.phase == "menu_jeu":
+            self.skip_rect = _draw_finger_spotlight(
+                screen, jeu_button,
+                ["Clique sur JEU pour lancer le Niveau 1"],
+                skip_left=False, skip_y=56,
+            )
             return
 
-        # --- Carte modale explicative ---
-        data = self._card_content()
-        if not data:
+        if not self.is_menu_tour():
             return
-        accent = data["accent"]
 
-        # Voile sombre semi-transparent sur le jeu en pause
-        shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-        shade.fill((6, 10, 22, 188))
-        screen.blit(shade, (0, 0))
+        step_map = {
+            "tour_magasin": (
+                magasin_button,
+                ["MAGASIN : achète Pouvoirs, Gadgets (Clic gauche),", "Objets et Capacités pour devenir plus fort"],
+            ),
+            "tour_inventaire": (
+                inventaire_button,
+                ["INVENTAIRE : équipe ton Pouvoir, ton Gadget", "et tes Objets avant de lancer une partie"],
+            ),
+            "tour_poche": (
+                poche_button,
+                ["POCHE : retrouve tes Jetons (OrbeCoins),", "tes Couronnes et tes Gemmes"],
+            ),
+            "tour_recompenses": (
+                rewards_button,
+                ["RÉCOMPENSES : ouvre ton coffre chaque jour", "pour garder ta série et gagner des cadeaux"],
+            ),
+            "tour_defis": (
+                defis_button,
+                ["DÉFIS : 3 missions renouvelées chaque jour", "avec un gros bonus quand tu finis les 3"],
+            ),
+            "tour_passe": (
+                passe_button,
+                ["PASSE : gagne de l'XP en jouant", "pour débloquer plein de récompenses"],
+            ),
+            "tour_more": (
+                more_button,
+                [f"Ici : Trophées ({TOTAL_TROPHY_COUNT} dont des secrets), Skins,", "Perso, Musique et Paramètres"],
+            ),
+            "tour_done": (
+                jeu_button,
+                ["Tutoriel terminé ! Tu connais tout d'OrbeRush", "Clique sur JEU pour repartir à l'aventure !"],
+            ),
+        }
+        target, lines = step_map[self.phase]
+        idx = MENU_TOUR_STEPS.index(self.phase) + 1
+        subhint = (
+            "Clique sur JEU (ou Espace) pour finir"
+            if self.phase == "tour_done"
+            else f"Clic ou Espace pour la suite ({idx}/{len(MENU_TOUR_STEPS)})"
+        )
+        # Placer le bouton Passer tuto loin du bouton éclairé et sous le bouton ≡
+        skip_left = self.phase == "tour_more"
+        skip_y = 58
+        self.skip_rect = _draw_finger_spotlight(
+            screen, target, lines,
+            subhint=subhint, skip_left=skip_left, skip_y=skip_y,
+        )
 
-        card_w = 556
-        card_h = 446
-        card_x = (WINDOW_WIDTH - card_w) // 2
-        card_y = (WINDOW_HEIGHT - card_h) // 2
-        card_rect = pygame.Rect(card_x, card_y, card_w, card_h)
+    def draw_play_mode_overlay(self, screen, play_mode_ui):
+        """Dessine le doigt sur JOUER dans l'écran de choix de mode."""
+        self.skip_rect = None
+        if not (self.active and self.phase == "mode_classique"):
+            return
+        btn = (play_mode_ui or {}).get("classique")
+        if btn is not None:
+            self.skip_rect = _draw_finger_spotlight(
+                screen, btn,
+                ["Choisis JOUER pour le mode Classique (Niveau 1)"],
+            )
 
-        # Ombre + fond de la carte
-        shadow_surf = pygame.Surface((card_w + 16, card_h + 16), pygame.SRCALPHA)
-        pygame.draw.rect(shadow_surf, (0, 0, 0, 125), shadow_surf.get_rect(), border_radius=22)
-        screen.blit(shadow_surf, (card_x - 8, card_y - 4))
+    def draw_inventaire_overlay(self, screen, start_button):
+        """Dessine le doigt sur COMMENCER dans l'inventaire pré-partie."""
+        self.skip_rect = None
+        if not (self.active and self.phase == "inv_commencer"):
+            return
+        if start_button is not None:
+            self.skip_rect = _draw_finger_spotlight(
+                screen, start_button,
+                ["Voici ton inventaire • Clique sur COMMENCER pour le Niveau 1"],
+            )
 
-        pygame.draw.rect(screen, (15, 20, 40), card_rect, border_radius=18)
-        # Bandeau d'en-tête subtil
-        header_rect = pygame.Rect(card_x + 3, card_y + 3, card_w - 6, 98)
-        pygame.draw.rect(screen, (24, 32, 62), header_rect, border_top_left_radius=15, border_top_right_radius=15)
-        pygame.draw.line(screen, accent, (card_x + 16, header_rect.bottom), (card_rect.right - 16, header_rect.bottom), 2)
-        pygame.draw.rect(screen, accent, card_rect, 3, border_radius=18)
+    def draw_game_overlay(self, screen, *, maze, pacman, ghosts, lives, retour_button):
+        """Dessine soit le rappel discret, soit le doigt sur l'élément du Niveau 1."""
+        self.skip_rect = None
+        if not (self.active and self.phase == "game"):
+            return
 
-        # Badge d'étape en haut à gauche
-        badge_font = get_game_font(20)
-        badge_txt = badge_font.render(data["badge"], True, BLACK)
-        badge_rect = pygame.Rect(card_x + 18, card_y + 14, badge_txt.get_width() + 18, 24)
-        pygame.draw.rect(screen, accent, badge_rect, border_radius=8)
-        screen.blit(badge_txt, badge_txt.get_rect(center=badge_rect.center))
-
-        # Bouton "Passer le tuto" en haut à droite de la carte
-        skip_font = get_game_font(20)
-        skip_txt = skip_font.render("Passer le tuto", True, (185, 195, 220))
-        skip_rect = pygame.Rect(card_rect.right - skip_txt.get_width() - 30, card_y + 13, skip_txt.get_width() + 16, 26)
-        if skip_rect.collidepoint(mouse_pos):
-            pygame.draw.rect(screen, (45, 55, 88), skip_rect, border_radius=7)
-        pygame.draw.rect(screen, (90, 105, 145), skip_rect, 1, border_radius=7)
-        screen.blit(skip_txt, skip_txt.get_rect(center=skip_rect.center))
-        self.ui_rects["skip"] = skip_rect
-
-        # Icône animée + Titre
-        _draw_card_icon(screen, data["icon"], card_x + 56, card_y + 68, t)
-        title_font = get_game_font(34)
-        title_surf = title_font.render(data["title"], True, WHITE)
-        if title_surf.get_width() > card_w - 130:
-            title_font = get_game_font(28)
-            title_surf = title_font.render(data["title"], True, WHITE)
-        screen.blit(title_surf, (card_x + 106, card_y + 52))
-
-        # Corps : puces claires avec retour à la ligne automatique
-        body_y = header_rect.bottom + 16
-        bullet_font = get_game_font(23)
-        lead_font = get_game_font(24)
-        text_left = card_x + 36
-        max_text_w = card_w - 58
-
-        for lead, body in data["bullets"]:
-            # Puce ronde colorée
-            pygame.draw.circle(screen, accent, (card_x + 22, body_y + 10), 4)
-            lead_surf = lead_font.render(lead, True, accent)
-            lead_w = lead_surf.get_width()
-            # Mettre le mot-clé coloré + début du texte sur la première ligne si ça tient
-            first_line_max = max_text_w - lead_w - 8
-            words = body.split()
-            first_part = []
-            rest_words = words
-            if first_line_max > 110:
-                acc = ""
-                idx = 0
-                while idx < len(words):
-                    cand = f"{acc} {words[idx]}".strip()
-                    if bullet_font.size(cand)[0] <= first_line_max:
-                        acc = cand
-                        idx += 1
-                    else:
-                        break
-                if acc:
-                    first_part = [acc]
-                    rest_words = words[idx:]
-
-            screen.blit(lead_surf, (text_left, body_y))
-            if first_part:
-                p_surf = bullet_font.render(first_part[0], True, (232, 236, 248))
-                screen.blit(p_surf, (text_left + lead_w + 8, body_y + 1))
-                body_y += 23
+        if self.current_tip is None:
+            # Petit rappel discret en bas + bouton Passer tuto sous RETOUR
+            self.skip_rect = _draw_skip_pill(screen, pygame.mouse.get_pos(), y=58, left=False)
+            if self.portal_opened:
+                msg = "Fonce dans le portail lumineux pour finir le Niveau 1 !"
+            elif self.pacgommes_eaten == 0:
+                msg = "Mange les pastilles jaunes • Essaie une grosse pac-gomme !"
             else:
-                body_y += 23
+                msg = "Mange toutes les pastilles pour ouvrir le portail de sortie !"
+            font = pygame.font.Font(None, 26)
+            surf = font.render(msg, True, WHITE)
+            bar_w = min(WINDOW_WIDTH - 24, surf.get_width() + 26)
+            bar_rect = pygame.Rect((WINDOW_WIDTH - bar_w) // 2, WINDOW_HEIGHT - 34, bar_w, 28)
+            bg = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
+            bg.fill((14, 18, 32, 200))
+            screen.blit(bg, bar_rect.topleft)
+            pygame.draw.rect(screen, YELLOW, bar_rect, 2, border_radius=8)
+            screen.blit(surf, surf.get_rect(center=bar_rect.center))
+            return
 
-            if rest_words:
-                for line in _wrap_text(bullet_font, " ".join(rest_words), max_text_w):
-                    l_surf = bullet_font.render(line, True, (232, 236, 248))
-                    screen.blit(l_surf, (text_left, body_y))
-                    body_y += 22
-            body_y += 9
+        tid = self.current_tip["id"]
+        keys_label = _format_controls_label(self.controls)
 
-        # Boutons en bas de la carte
-        btn_y = card_rect.bottom - 74
-        btn_h = 44
-        prim_label, prim_col = data["primary"]
-        sec = data.get("secondary")
+        if tid == "intro_player":
+            target = _cell_rect(pacman.x, pacman.y) if pacman is not None else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                [f"C'est toi ! Déplace-toi avec {keys_label} pour manger les pastilles", "Les bords de la carte te téléportent de l'autre côté"],
+                pad=12, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
 
-        if sec is not None:
-            sec_label, sec_col = sec
-            btn_w = 236
-            gap = 20
-            total_w = btn_w * 2 + gap
-            bx = card_rect.centerx - total_w // 2
-            sec_rect = pygame.Rect(bx, btn_y, btn_w, btn_h)
-            prim_rect = pygame.Rect(bx + btn_w + gap, btn_y, btn_w, btn_h)
-            for rect, lbl, col, key in (
-                (sec_rect, sec_label, sec_col, "secondary"),
-                (prim_rect, prim_label, prim_col, "primary"),
-            ):
-                hov = rect.collidepoint(mouse_pos)
-                fill = tuple(min(255, c + 24) for c in col) if hov else col
-                pygame.draw.rect(screen, fill, rect, border_radius=12)
-                pygame.draw.rect(screen, WHITE, rect, 2, border_radius=12)
-                t_surf = get_game_font(25).render(lbl, True, WHITE)
-                screen.blit(t_surf, t_surf.get_rect(center=rect.center))
-                self.ui_rects[key] = rect
-        else:
-            btn_w = 290
-            prim_rect = pygame.Rect(card_rect.centerx - btn_w // 2, btn_y, btn_w, btn_h)
-            hov = prim_rect.collidepoint(mouse_pos)
-            fill = tuple(min(255, c + 24) for c in prim_col) if hov else prim_col
-            pygame.draw.rect(screen, fill, prim_rect, border_radius=12)
-            pygame.draw.rect(screen, WHITE, prim_rect, 2, border_radius=12)
-            t_surf = get_game_font(26).render(prim_label, True, WHITE)
-            screen.blit(t_surf, t_surf.get_rect(center=prim_rect.center))
-            self.ui_rects["primary"] = prim_rect
+        if tid == "intro_ghost":
+            g = ghosts[0] if ghosts else None
+            target = _cell_rect(g.x, g.y) if g is not None else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Attention au fantôme bleu !", "S'il te touche, tu perds un cœur"],
+                pad=12, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
 
-        # Rappel discret de raccourci clavier sous le bouton
-        hint_font = get_game_font(18)
-        hint = hint_font.render("Clic, Espace ou Entrée pour continuer", True, (150, 165, 198))
-        screen.blit(hint, hint.get_rect(center=(card_rect.centerx, card_rect.bottom - 16)))
+        if tid == "intro_pacgomme":
+            px, py = (pacman.x, pacman.y) if pacman is not None else (10, 15)
+            cell = _find_nearest_cell(maze, 3, px, py)
+            target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(30, 30, 30, 30)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Voici une pac-gomme (gros point jaune)", "Elle déclenche une explosion qui élimine les fantômes proches !"],
+                pad=14, subhint="Clic ou Espace pour jouer !", skip_y=58,
+            )
+            return
+
+        if tid == "hud":
+            target = pygame.Rect(6, 6, 175, 148)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Les pastilles donnent des Jetons (100 = +1 cœur et mis en Poche)", "Les cœurs rouges sont tes vies (5 en mode Facile)"],
+                pad=6, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
+
+        if tid == "pacgomme":
+            kills = int(self.current_tip.get("kills") or 0)
+            target = _cell_rect(pacman.x, pacman.y) if pacman is not None else pygame.Rect(6, 84, 175, 42)
+            second = (
+                f"Bravo ! {kills} fantôme(s) éliminé(s) : +{kills} Couronne (monnaie rare) !"
+                if kills > 0
+                else "Attire un fantôme dans la zone pour gagner +1 Couronne (Orbe+ agrandit le rayon)"
+            )
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Pac-gomme récupérée ! +5 Jetons et onde électrique !", second],
+                pad=22, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
+
+        if tid == "death":
+            lives_left = int(self.current_tip.get("lives_left") or 0)
+            target = pygame.Rect(6, 122, 145, 34)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                [f"Tu as perdu 1 cœur (il t'en reste {lives_left}) !", "Tu clignotes 3 s invincible au retour • Clic droit pour relancer vite"],
+                pad=8, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
+
+        if tid == "gameover":
+            target = pygame.Rect(WINDOW_WIDTH // 2 - 140, WINDOW_HEIGHT // 2 - 26, 280, 52)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Game Over ! Tes Jetons en Poche sont gardés", "Fais Clic droit pour recommencer le Niveau 1"],
+                pad=8, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
+
+        if tid == "portal":
+            px, py = (pacman.x, pacman.y) if pacman is not None else (10, 15)
+            cell = _find_nearest_cell(maze, EXIT_PORTAL_CELL, px, py)
+            target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Toutes les pastilles mangées ! Le portail de sortie est ouvert", "Passe dedans pour terminer le Niveau 1 !"],
+                pad=14, subhint="Clic ou Espace pour continuer", skip_y=58,
+            )
+            return
+
+        if tid == "level1_win":
+            target = retour_button if retour_button is not None else pygame.Rect(WINDOW_WIDTH - 122, 10, 112, 44)
+            self.skip_rect = _draw_finger_spotlight(
+                screen, target,
+                ["Bravo, Niveau 1 réussi !", "Clique sur RETOUR pour découvrir tout le menu !"],
+                pad=8, subhint="Clic ou Espace pour voir le menu", skip_left=True, skip_y=12,
+            )
