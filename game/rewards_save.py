@@ -179,17 +179,52 @@ def pacoins_to_battle_pass_xp(pacoin_bank, pacoins_earned):
 
 DAILY_REWARD_PACOINS = 500
 
-STREAK_MILESTONES = [
-    (1, 'pacoins', 500),
-    (2, 'pacoins', 500),
-    (3, 'pacoins', 500),
-    (5, 'pacoins', 500),
-    (7, 'pacoins', 500),
-    (14, 'pacoins', 500),
-    (30, 'pacoins', 500),
-]
+STREAK_PAGE_SIZE = 8
+STREAK_MILESTONES = [(day, 'pacoins', 500) for day in range(1, 31)]
 
 REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
+
+
+def has_claimable_streak_reward(login_streak, streak_claimed_milestones):
+    """True si au moins un jour de série (1..login_streak) reste à récupérer."""
+    try:
+        streak = max(0, int(login_streak or 0))
+    except (TypeError, ValueError):
+        streak = 0
+    if streak <= 0:
+        return False
+    claimed = set(streak_claimed_milestones or [])
+    return any(day not in claimed for day in range(1, streak + 1))
+
+
+def default_streak_page(login_streak, streak_claimed_milestones):
+    """Page (0-indexée) contenant le premier jour récupérable ou le prochain jour de la série."""
+    try:
+        streak = max(0, int(login_streak or 0))
+    except (TypeError, ValueError):
+        streak = 0
+    claimed = set(streak_claimed_milestones or [])
+    for day in range(1, streak + 1):
+        if day not in claimed:
+            return (day - 1) // STREAK_PAGE_SIZE
+    next_day = max(1, streak + 1)
+    return (next_day - 1) // STREAK_PAGE_SIZE
+
+
+def streak_days_for_page(page=0):
+    """Retourne les 8 jours consécutifs de la page (J1..J8, J9..J16, ...)."""
+    page = max(0, int(page or 0))
+    start = page * STREAK_PAGE_SIZE + 1
+    return list(range(start, start + STREAK_PAGE_SIZE))
+
+
+def get_streak_nav_rects():
+    """Boutons < et > pour feuilleter les jours de la série."""
+    cx = WINDOW_WIDTH // 2
+    return {
+        "prev": pygame.Rect(cx - 178, 214, 34, 28),
+        "next": pygame.Rect(cx + 144, 214, 34, 28),
+    }
 
 def draw_prize_star(screen, cx, cy, outer, fill=(255, 196, 40), edge=(255, 244, 180), spin=0.0):
     """Étoile pleine, brillante, façon prix de Brawl Stars."""
@@ -219,9 +254,10 @@ def _roll_reward_kind(rng):
 def _reward_kind_ok(kind):
     return kind in ("pacoins", "couronnes", "gemmes") or (isinstance(kind, str) and kind.startswith("skin:"))
 
-def ensure_reward_rolls(accounts, account_index):
-    """Tire une récompense stable par compte : le lot ne change plus tant qu'il n'est pas récupéré."""
-    fallback_days = {str(day): "pacoins" for day, _, _ in STREAK_MILESTONES}
+def ensure_reward_rolls(accounts, account_index, days=None):
+    """Tire une récompense stable par compte et par jour (1 par jour : J1, J2, J3, ...)."""
+    target_days = list(days) if days is not None else streak_days_for_page(0)
+    fallback_days = {str(day): "pacoins" for day in target_days}
     if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
         return "pacoins", fallback_days
     account = accounts[account_index]
@@ -232,16 +268,19 @@ def ensure_reward_rolls(accounts, account_index):
     if not isinstance(gd, dict):
         gd = {}
         account["game_data"] = gd
-    needed = [str(day) for day, _, _ in STREAK_MILESTONES]
     rolls = gd.get("streak_reward_rolls")
-    if not isinstance(rolls, dict) or any(day not in rolls or not _reward_kind_ok(rolls.get(day)) for day in needed):
-        rng = random.Random(seed + 91)
-        rolls = {day: _roll_reward_kind(rng) for day in needed}
+    if not isinstance(rolls, dict):
+        rolls = {}
         gd["streak_reward_rolls"] = rolls
+    for day in target_days:
+        key = str(day)
+        if key not in rolls or not _reward_kind_ok(rolls.get(key)):
+            rng = random.Random(seed + int(day) * 97 + 91)
+            rolls[key] = _roll_reward_kind(rng)
     kind = gd.get("daily_reward_kind")
     if not _reward_kind_ok(kind):
         gd["daily_reward_kind"] = _roll_reward_kind(random.Random(seed + 13))
-    return gd["daily_reward_kind"], gd["streak_reward_rolls"]
+    return gd["daily_reward_kind"], rolls
 
 def reroll_daily_reward(accounts, account_index):
     """Prépare le lot du lendemain, propre à ce compte."""
@@ -376,29 +415,29 @@ def get_xp_donate_rects():
     btn_rect = pygame.Rect(12, btn_y, WINDOW_WIDTH - 24, 34)
     return {"name": name_rect, "p": p_rect, "c": c_rect, "g": g_rect, "btn": btn_rect}
 
-def _reward_card_rects():
-    """Grille des paliers, façon route de récompenses."""
-    days = [day for day, _, _ in STREAK_MILESTONES]
+def _reward_card_rects(page=0):
+    """Grille des 8 jours consécutifs de la page (J1..J8, J9..J16, ...)."""
+    days = streak_days_for_page(page)
     card_w, card_h, gap = 142, 62, 8
     top = 268
     rects = []
     for i, day in enumerate(days):
         row, col = divmod(i, 4)
-        count = 4 if row == 0 else len(days) - 4
-        row_w = count * card_w + (count - 1) * gap
+        row_w = 4 * card_w + 3 * gap
         x0 = (WINDOW_WIDTH - row_w) // 2
-        col_i = col if row == 0 else i - 4
-        rects.append((day, pygame.Rect(x0 + col_i * (card_w + gap), top + row * (card_h + gap), card_w, card_h)))
+        rects.append((day, pygame.Rect(x0 + col * (card_w + gap), top + row * (card_h + gap), card_w, card_h)))
     return rects
 
 def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked=False,
                      accounts=None, current_account_index=None, donate_name="", donate_p="", donate_c="", donate_g="",
-                     donate_focus=None):
-    """Coffre du jour et route de série, style Brawl Stars."""
+                     donate_focus=None, streak_page=None):
+    """Coffre du jour et route de série (1 récompense par jour : J1, J2, J3, ...)."""
     _draw_page_background(screen, "rewards")
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
-    daily_kind, streak_rolls = ensure_reward_rolls(accounts, current_account_index)
+    page = default_streak_page(login_streak, streak_claimed_milestones) if streak_page is None else max(0, int(streak_page))
+    page_days = streak_days_for_page(page)
+    daily_kind, streak_rolls = ensure_reward_rolls(accounts, current_account_index, days=page_days)
     prize_text, prize_color = reward_kind_text(daily_kind)
 
     font_title = pygame.font.Font(None, 46)
@@ -430,14 +469,27 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
 
     font_streak = pygame.font.Font(None, 26)
     streak_text = font_streak.render(
-        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}",
+        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}  (J{page_days[0]}-J{page_days[-1]})",
         True, (255, 160, 50),
     )
     screen.blit(streak_text, streak_text.get_rect(center=(WINDOW_WIDTH // 2, 228)))
 
+    nav = get_streak_nav_rects()
+    font_nav = pygame.font.Font(None, 26)
+    prev_enabled = page > 0
+    pygame.draw.rect(screen, (28, 56, 42) if prev_enabled else (24, 30, 34), nav["prev"], border_radius=8)
+    pygame.draw.rect(screen, (110, 225, 155) if prev_enabled else (70, 75, 85), nav["prev"], 2, border_radius=8)
+    prev_lbl = font_nav.render("<", True, WHITE if prev_enabled else (105, 110, 120))
+    screen.blit(prev_lbl, prev_lbl.get_rect(center=nav["prev"].center))
+
+    pygame.draw.rect(screen, (28, 56, 42), nav["next"], border_radius=8)
+    pygame.draw.rect(screen, (110, 225, 155), nav["next"], 2, border_radius=8)
+    next_lbl = font_nav.render(">", True, WHITE)
+    screen.blit(next_lbl, next_lbl.get_rect(center=nav["next"].center))
+
     font_row = pygame.font.Font(None, 20)
     milestone_rects = []
-    for day_req, row_rect in _reward_card_rects():
+    for day_req, row_rect in _reward_card_rects(page):
         kind = streak_rolls.get(str(day_req), "pacoins")
         label, color = reward_kind_text(kind)
         claimed = day_req in streak_claimed_milestones
@@ -524,13 +576,15 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         suggestion_rects,
     )
 
-def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None):
-    """Rectangles des paliers de série récupérables (sans dessiner)."""
+def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None, streak_page=None):
+    """Rectangles des paliers de série récupérables sur la page affichée (sans dessiner)."""
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
-    _, streak_rolls = ensure_reward_rolls(accounts, account_index)
+    page = default_streak_page(login_streak, streak_claimed_milestones) if streak_page is None else max(0, int(streak_page))
+    page_days = streak_days_for_page(page)
+    _, streak_rolls = ensure_reward_rolls(accounts, account_index, days=page_days)
     milestone_rects = []
-    for day_req, row_rect in _reward_card_rects():
+    for day_req, row_rect in _reward_card_rects(page):
         if day_req in streak_claimed_milestones or login_streak < day_req:
             continue
         milestone_rects.append((row_rect, day_req, streak_rolls.get(str(day_req), "pacoins")))

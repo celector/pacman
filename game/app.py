@@ -337,11 +337,13 @@ from game.rewards_save import (
     can_claim_daily_reward,
     clamp_battle_pass_xp,
     clear_reward_animations,
+    default_streak_page,
     draw_achievement_toasts,
     draw_rewards_menu,
     enqueue_achievement_toast,
     ensure_reward_rolls,
     get_claimable_streak_milestones,
+    get_streak_nav_rects,
     get_today_date_str,
     get_xp_donate_rects,
     grant_account_trophy,
@@ -635,6 +637,7 @@ def main():
     login_streak = 0
     last_login_date = ''
     streak_claimed_milestones = []
+    rewards_streak_page = None
     
     inventaire_items = inventaire_items_loaded.copy() if inventaire_items_loaded else {}  # Dictionnaire des items dans l'inventaire {slot_name: item_data}
     jeton_count = 0  # Compteur de jetons gagnés pendant le jeu (temporaires)
@@ -1880,7 +1883,7 @@ def main():
         nonlocal sprite_scroll_offset, creative_partie_scroll
         nonlocal creative_play_map_scroll, creative_edit_map_scroll, creative_levels_scroll
         nonlocal creative_download_scroll
-        nonlocal market_scroll_left, market_scroll_right
+        nonlocal market_scroll_left, market_scroll_right, rewards_streak_page
         if not wheel_delta:
             return
         scroll_speed = 40
@@ -1956,6 +1959,14 @@ def main():
             )
             max_scroll = max(0, ui.get("levels_content_h", 0) - ui.get("levels_clip_h", 300))
             creative_levels_scroll = max(0, min(creative_levels_scroll + wheel_delta * scroll_speed, max_scroll))
+        elif current_state == DAILY_REWARD_MENU:
+            cur_page = (
+                default_streak_page(login_streak, streak_claimed_milestones)
+                if rewards_streak_page is None
+                else rewards_streak_page
+            )
+            step = 1 if wheel_delta > 0 else -1
+            rewards_streak_page = max(0, cur_page + step)
 
     running = True
     while running:
@@ -2252,32 +2263,11 @@ def main():
                                     'timer': 0,
                                 })
                             if account_tuto_on:
-                                # Fin de la création de compte : lancer directement le Niveau 1 avec le tuto interactif
+                                # Fin de la création de compte : continuer le tuto au doigt sur MENU → Niveau 1
                                 account_tuto_on = False
                                 account_tuto_focus = None
-                                difficulty = "facile"
-                                (maze, pacman, ghosts, score, lives, last_bonus_score, game_over, won,
-                                 ice_tiles, pacman_last_pos, vulnerable_timer, level_transition, level_transition_timer,
-                                 respawn_timer, invincibility_timer, crown_timer, crown_count, jeton_count, last_ghost_time,
-                                 fire_tiles, fire_active, fire_timer, gadget_cooldown, mort_cooldown, bombe_cooldown,
-                                 bombe_active, pieges, portal1_pos, portal2_pos, portal_use_count, mur_pos, mur_use_count,
-                                 gadget_use_count, has_indigestion, indigestion_timer) = start_game_with_difficulty(
-                                    difficulty, inventaire_items, capacite_items, invincibilite_bonus, ghosts
-                                )
-                                is_adventure_mode = False
-                                is_creative_mode = False
-                                is_ranked_mode = False
-                                level = 1
-                                death_anim = None
-                                orbe_fx = []
-                                tir_fx = []
-                                portal_level_clear = False
-                                game_needs_reset = False
-                                if not game_initialized:
-                                    game_initialized = True
-                                current_state = GAME
-                                note_solo_play("classic")
-                                gameplay_tuto.start(game_settings.get("controls"))
+                                current_state = MENU
+                                gameplay_tuto.start_after_account(game_settings.get("controls"))
                             else:
                                 current_state = MENU
                                 account_tuto_on = False
@@ -3113,6 +3103,23 @@ def main():
                             poche_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 3, button_width, button_height)
                             passe_combat_button = pygame.Rect(10, WINDOW_HEIGHT - 10 - 40, 140, 40)
                             
+                            if gameplay_tuto.active and gameplay_tuto.phase == "menu_jeu":
+                                if gameplay_tuto.handle_skip_click(mouse_pos):
+                                    continue
+                                if jeu_button.collidepoint(mouse_pos):
+                                    overflow_menu_open = False
+                                    gameplay_tuto.on_menu_jeu_clicked()
+                                    current_state = PLAY_MODE_MENU
+                                continue
+                            if gameplay_tuto.is_menu_tour():
+                                tour_res = gameplay_tuto.handle_menu_tour_advance(
+                                    mouse_pos=mouse_pos, jeu_button=jeu_button
+                                )
+                                if tour_res == "open_play":
+                                    overflow_menu_open = False
+                                    current_state = PLAY_MODE_MENU
+                                continue
+                            
                             # Vérifier le clic sur le bouton trois traits / menu déroulant
                             if more_button.collidepoint(mouse_pos):
                                 overflow_menu_open = not overflow_menu_open
@@ -3177,6 +3184,7 @@ def main():
                                         last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
                                     )
                                 current_state = DAILY_REWARD_MENU
+                                rewards_streak_page = None
                                 xp_donate_focus = None
                                 xp_donate_target_index = None
                     elif current_state == PLAY_MODE_MENU:
@@ -3206,6 +3214,15 @@ def main():
                                     "timer": 0,
                                 })
                             return opened
+
+                        if gameplay_tuto.active and gameplay_tuto.phase == "mode_classique":
+                            if gameplay_tuto.handle_skip_click(mouse_pos):
+                                continue
+                            if ui.get("classique") and ui["classique"].collidepoint(mouse_pos):
+                                gameplay_tuto.on_mode_classique_clicked()
+                                pending_play_mode = "classic"
+                                prepare_pregame_inventory()
+                            continue
 
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
                             current_state = MENU
@@ -3932,17 +3949,31 @@ def main():
                                     bonus_clicked = True
                                     break
                             if not bonus_clicked:
-                                for row_rect, day_req, kind in get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts, current_account_index):
-                                    if row_rect.collidepoint(mouse_pos):
-                                        jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
-                                            kind, jeton_poche, crown_poche, gemme_poche,
-                                            owned_skins, accounts, current_account_index,
-                                        )
-                                        streak_claimed_milestones.append(day_req)
-                                        push_starr_reward(reward_animations, prize_text, prize_color)
-                                        if current_account_index is not None:
-                                            auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
-                                        break
+                                streak_nav = get_streak_nav_rects()
+                                cur_page = (
+                                    default_streak_page(login_streak, streak_claimed_milestones)
+                                    if rewards_streak_page is None
+                                    else rewards_streak_page
+                                )
+                                if streak_nav["prev"].collidepoint(mouse_pos):
+                                    rewards_streak_page = max(0, cur_page - 1)
+                                elif streak_nav["next"].collidepoint(mouse_pos):
+                                    rewards_streak_page = cur_page + 1
+                                else:
+                                    for row_rect, day_req, kind in get_claimable_streak_milestones(
+                                        login_streak, streak_claimed_milestones, accounts, current_account_index,
+                                        streak_page=rewards_streak_page,
+                                    ):
+                                        if row_rect.collidepoint(mouse_pos):
+                                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                                kind, jeton_poche, crown_poche, gemme_poche,
+                                                owned_skins, accounts, current_account_index,
+                                            )
+                                            streak_claimed_milestones.append(day_req)
+                                            push_starr_reward(reward_animations, prize_text, prize_color)
+                                            if current_account_index is not None:
+                                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
+                                            break
                     elif current_state == PASSE_MENU:
                         passe_retour_button = pygame.Rect(10, 10, 100, 40)
                         if passe_retour_button.collidepoint(mouse_pos):
@@ -5337,6 +5368,12 @@ def main():
                                     })
                                 break
                     elif current_state == INVENTAIRE:
+                        if gameplay_tuto.active and gameplay_tuto.phase == "inv_commencer":
+                            if gameplay_tuto.handle_skip_click(mouse_pos):
+                                continue
+                            if not (inventaire_before_game and inventaire_start_button is not None and inventaire_start_button.collidepoint(mouse_pos)):
+                                continue
+                            difficulty = "facile"
                         # Vérifier si on clique sur le bouton difficulté (inventaire avant partie)
                         if inventaire_before_game and inventaire_difficulty_button is not None and inventaire_difficulty_button.collidepoint(mouse_pos):
                             current_state = DIFFICULTY
@@ -5390,6 +5427,7 @@ def main():
                                 inventaire_before_game = False
                                 item_description = None
                                 note_solo_play("classic")
+                                gameplay_tuto.on_game_started(game_settings.get("controls"))
                         # Vérifier si on clique sur le bouton retour
                         elif inventaire_retour_button is not None and inventaire_retour_button.collidepoint(mouse_pos):
                             if inventaire_before_game and pending_play_mode == "ranked":
@@ -5540,11 +5578,11 @@ def main():
                             if not clicked_on_slot:
                                 item_description = None
                     elif current_state == GAME:
-                        tuto_action = gameplay_tuto.handle_click(mouse_pos)
+                        tuto_action = gameplay_tuto.handle_game_click(mouse_pos, retour_button=game_retour_button)
                         if tuto_action is not None:
                             if tuto_action == "consumed_grace":
                                 invincibility_timer = max(invincibility_timer, 15)
-                            elif tuto_action == "to_menu":
+                            elif tuto_action == "to_menu_tour":
                                 if current_account_index is not None:
                                     save_game_data_for_account(
                                         current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
@@ -5908,7 +5946,7 @@ def main():
                                     current_state = CUSTOMIZATION_MENU
                                 break
                     elif current_state == GAME:
-                        if gameplay_tuto.is_paused():
+                        if gameplay_tuto.is_game_paused():
                             continue
                         # Redémarrer le jeu ou continuer après perte de vie avec le clic droit
                         if (game_over or won) and is_creative_mode:
@@ -6113,6 +6151,10 @@ def main():
                             # Si on clique ailleurs, ne pas changer la description (la laisser telle quelle)
                             pass
             elif event.type == pygame.KEYDOWN:
+                if current_state == MENU and gameplay_tuto.is_menu_tour():
+                    if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                        gameplay_tuto.handle_menu_tour_advance()
+                    continue
                 if current_state == DAILY_REWARD_MENU and xp_donate_focus:
                     if event.key == pygame.K_TAB:
                         order = ("name", "p", "c", "g")
@@ -6440,10 +6482,23 @@ def main():
                     if move is not None:
                         ghost_hunt.queue(move)
                 elif current_state == GAME:
-                    if gameplay_tuto.is_paused():
-                        tuto_action = gameplay_tuto.handle_key(event.key)
+                    if gameplay_tuto.is_game_paused():
+                        tuto_action = gameplay_tuto.handle_game_key(event.key)
                         if tuto_action == "consumed_grace":
                             invincibility_timer = max(invincibility_timer, 15)
+                        elif tuto_action == "to_menu_tour":
+                            if current_account_index is not None:
+                                save_game_data_for_account(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
+                                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
+                                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
+                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
+                                    game_character, owned_skins, owned_accessories, equipped_accessories,
+                                )
+                            game_needs_reset = True
+                            is_creative_mode = False
+                            current_state = MENU
                         continue
                     if bombe_active:
                         # Contrôler la bombe au lieu de Pacman
@@ -6487,8 +6542,8 @@ def main():
             if arena_match.tick():
                 finish_ranked_arena()
 
-        # Gérer la logique du jeu seulement si on est dans l'état GAME (et hors carte tuto)
-        if current_state == GAME and not gameplay_tuto.is_paused():
+        # Gérer la logique du jeu seulement si on est dans l'état GAME (et hors guide tuto)
+        if current_state == GAME and not gameplay_tuto.is_game_paused():
             # Vérifier si on est en mode multi-map (niveau multiple de 10 en mode aventure)
             is_multi_map_mode = is_adventure_mode and level % 10 == 0 and level > 0
 
@@ -8678,6 +8733,13 @@ def main():
             )
             jeu_button, magasin_button, poche_button, inventaire_button, passe_combat_button, jour_button, more_button, overflow_rects, defis_button = draw_menu(screen, difficulty=difficulty, last_daily_reward_date=last_daily_reward_date, login_streak=login_streak, streak_claimed_milestones=streak_claimed_milestones, overflow_open=overflow_menu_open, daily_quests_claimable=_dq_ready)
             draw_reward_animation(screen, reward_animations)
+            gameplay_tuto.draw_menu_overlay(
+                screen,
+                jeu_button=jeu_button, magasin_button=magasin_button,
+                inventaire_button=inventaire_button, poche_button=poche_button,
+                passe_button=passe_combat_button, rewards_button=jour_button,
+                more_button=more_button, defis_button=defis_button,
+            )
         elif current_state == GHOST_MODE and ghost_hunt is not None:
             draw_ghost_hunt(screen, ghost_hunt)
         elif current_state == PLAY_MODE_MENU:
@@ -8698,6 +8760,7 @@ def main():
                 },
             )
             draw_reward_animation(screen, reward_animations)
+            gameplay_tuto.draw_play_mode_overlay(screen, play_mode_ui_cache)
         elif current_state == LOCAL_CONCOURS_SEARCH:
             local_concours_searcher.tick()
             if local_concours_searcher.both_ready() and local_concours_searcher.match is None:
@@ -8806,6 +8869,7 @@ def main():
             daily_retour_button, daily_claim_button, _, _, donate_rects, donate_suggestions = draw_rewards_menu(
                 screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked,
                 accounts, current_account_index, xp_donate_name, xp_donate_p, xp_donate_c, xp_donate_g, xp_donate_focus,
+                streak_page=rewards_streak_page,
             )
             draw_reward_animation(screen, reward_animations)
             
@@ -8854,6 +8918,7 @@ def main():
                 pygame.draw.rect(screen, (40, 40, 55), preview_rect)
                 pygame.draw.rect(screen, WHITE, preview_rect, 2)
                 draw_item_icon(screen, item_data.get('type'), preview_rect)
+            gameplay_tuto.draw_inventaire_overlay(screen, inventaire_start_button)
         elif current_state == GAME:
             # Dessiner le jeu
             screen.fill(BLACK)
@@ -9191,8 +9256,10 @@ def main():
 
             # Messages en jeu (ÉCLAIR, etc.)
             draw_reward_animation(screen, reward_animations)
-            # Tutoriel interactif en partie (Niveau 1)
-            gameplay_tuto.draw(screen)
+            # Tutoriel interactif au doigt en partie (Niveau 1)
+            gameplay_tuto.draw_game_overlay(
+                screen, maze=maze, pacman=pacman, ghosts=ghosts, lives=lives, retour_button=game_retour_button
+            )
         
         update_achievement_toasts(
             achievement_toasts, music, game_settings.get("sfx_volume", 0.6)
@@ -9201,7 +9268,7 @@ def main():
         pygame.display.flip()
         tick_community_bots(accounts, current_state)
         # Augmenter la vitesse avec les niveaux (plus lentement pour plus de facilité)
-        if (current_state == GAME and not gameplay_tuto.is_paused()) or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
+        if (current_state == GAME and not gameplay_tuto.is_game_paused()) or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
             current_fps = BASE_FPS + (level - 1)  # +1 FPS par niveau au lieu de +2
             clock.tick(min(current_fps, 15))  # Max 15 FPS au lieu de 20
         else:

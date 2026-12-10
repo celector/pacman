@@ -21,6 +21,7 @@ from game.rewards_save import (
     battle_pass_season_label,
     can_claim_daily_reward,
     draw_prize_star,
+    has_claimable_streak_reward,
 )
 
 # Classique est gratuit. Les autres modes se débloquent une fois par compte.
@@ -150,7 +151,7 @@ def draw_menu(screen, difficulty=None, last_daily_reward_date='', login_streak=0
     # Bouton Récompenses (jour + série)
     rewards_button = pygame.Rect(10, 10, 170, 40)
     claimed = streak_claimed_milestones or []
-    streak_claimable = any(login_streak >= day and day not in claimed for day, _, _ in STREAK_MILESTONES)
+    streak_claimable = has_claimable_streak_reward(login_streak, claimed)
     if can_claim_daily_reward(last_daily_reward_date):
         rewards_color = (0, 180, 100)
     elif streak_claimable:
