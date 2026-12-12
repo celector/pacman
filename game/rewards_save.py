@@ -434,12 +434,10 @@ def reward_kind_text(kind):
             sid = _limited_skin_id()
             skin = SHAPE_SKIN_BY_ID.get(sid) if sid else None
             name = (skin or {}).get("name")
-            label = (skin or {}).get("season_label")
-            if name and label:
-                return f"Skin {name} ({label})", (255, 170, 60)
+            # Libellé court pour tenir dans la carte 142px
             if name:
-                return f"Skin {name} (saison d'avant)", (255, 170, 60)
-            return "Skin limité (saison d'avant)", (255, 170, 60)
+                return f"Skin {name}", (255, 170, 60)
+            return "Skin limité", (255, 170, 60)
         return f"{tag} · lot", (255, 95, 160)
     if isinstance(kind, str) and kind.startswith("skin:"):
         sid = kind.split(":", 1)[1]
@@ -748,12 +746,21 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         day_surf = font_row.render(day_label, True, day_col)
         screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
         prize_col = color if not claimed else (120, 120, 130)
-        max_w = row_rect.width - 44
-        prize_surf = font_row.render(label, True, prize_col)
-        if prize_surf.get_width() > max_w:
-            prize_surf = font_row_sm.render(label, True, prize_col)
-        if prize_surf.get_width() > max_w:
-            prize_surf = font_row_xs.render(label, True, prize_col)
+        # Marge droite : le texte ne doit jamais dépasser la carte
+        max_w = max(24, row_rect.width - 48)
+        prize_surf = None
+        for font_try in (font_row, font_row_sm, font_row_xs):
+            candidate = font_try.render(label, True, prize_col)
+            if candidate.get_width() <= max_w:
+                prize_surf = candidate
+                break
+            prize_surf = candidate
+        if prize_surf is not None and prize_surf.get_width() > max_w:
+            # Coupe avec « … » pour rester dans la case
+            text = label
+            while text and font_row_xs.size(text + "…")[0] > max_w:
+                text = text[:-1]
+            prize_surf = font_row_xs.render((text + "…") if text else "…", True, prize_col)
         screen.blit(prize_surf, (row_rect.x + 40, row_rect.y + 30))
         if unlocked and not claimed:
             milestone_rects.append((row_rect, day_req, kind))
