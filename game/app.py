@@ -359,6 +359,7 @@ from game.rewards_save import (
 )
 from game.account_ui import (
     _start_menu_metrics,
+    can_create_account,
     draw_account_tuto_button,
     draw_avatar_menu,
     draw_avatar_tile_guide,
@@ -2001,6 +2002,7 @@ def main():
                         and delete_confirmation_step == 0
                         and not account_tuto_on
                         and start_tuto_button
+                        and can_create_account(accounts)
                         and start_tuto_button.collidepoint(mouse_pos)
                     ):
                         account_tuto_on = True
@@ -2053,6 +2055,7 @@ def main():
                         if (
                             not account_clicked
                             and start_plus_button
+                            and can_create_account(accounts)
                             and start_plus_button.collidepoint(mouse_pos)
                         ):
                             # Créer un nouveau compte (ne pas modifier le compte déjà sélectionné)
@@ -2999,6 +3002,18 @@ def main():
                                 _profile_badge_cache.clear()
                                 save_accounts_data(accounts)
                                 editing_profile = False
+                                clear_reward_animations(reward_animations, achievement_toasts)
+                                current_state = START_MENU
+                            elif not can_create_account(accounts):
+                                # Limite de comptes par PC atteinte
+                                creating_new_account = False
+                                player_name = ""
+                                selected_avatar = None
+                                selected_font = None
+                                pending_font = None
+                                pending_avatar = None
+                                pending_all_fonts_unlocked = False
+                                pending_all_avatars_unlocked = False
                                 clear_reward_animations(reward_animations, achievement_toasts)
                                 current_state = START_MENU
                             else:
@@ -8431,7 +8446,10 @@ def main():
                 1 for account in accounts
                 if is_playable_account(account)
             )
-            menu_metrics = _start_menu_metrics(ready_accounts)
+            can_add_account = can_create_account(accounts)
+            if account_tuto_on and account_tuto_focus is None and not can_add_account:
+                account_tuto_on = False
+            menu_metrics = _start_menu_metrics(ready_accounts, include_plus=can_add_account)
             if account_tuto_on and account_tuto_focus is not None:
                 start_menu_scroll_offset = 0
             elif account_tuto_on:
@@ -8441,7 +8459,7 @@ def main():
                 if plus_top < start_menu_scroll_offset or plus_top + row_h > start_menu_scroll_offset + WINDOW_HEIGHT - 40:
                     start_menu_scroll_offset = max(0, min(max(0, plus_top - 40), max_scroll))
             start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            start_tuto_button = draw_account_tuto_button(screen)
+            start_tuto_button = draw_account_tuto_button(screen) if can_add_account else None
             if account_tuto_on and account_tuto_focus is not None:
                 draw_enter_account_guide(screen, accounts, account_tuto_focus, start_profile_rects)
             elif account_tuto_on and start_plus_button is not None:

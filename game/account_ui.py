@@ -13,6 +13,7 @@ from game.constants import (
     BLACK,
     BLUE,
     EQUIPMENT_TROPHY_TREE,
+    MAX_ACCOUNTS_PER_PC,
     PLAYER_NAME_MAX,
     RED,
     SECRET_TROPHY_TREE,
@@ -135,6 +136,14 @@ def is_playable_account(account):
         and account.get("selected_font")
     )
 
+def count_player_accounts(accounts):
+    """Nombre de comptes joueurs (hors bots) sur ce PC."""
+    return sum(1 for account in (accounts or []) if is_playable_account(account))
+
+def can_create_account(accounts):
+    """Vrai tant que la limite de comptes par PC n'est pas atteinte."""
+    return count_player_accounts(accounts) < MAX_ACCOUNTS_PER_PC
+
 def account_display_order(accounts):
     """Ordre d'affichage : dernier compte utilisé en premier (indices réels conservés)."""
     if not accounts:
@@ -150,7 +159,7 @@ def touch_account_last_used(accounts, account_index):
     accounts[account_index]["last_used"] = datetime.now().timestamp()
     save_accounts_data(accounts)
 
-def _start_menu_metrics(profile_count):
+def _start_menu_metrics(profile_count, include_plus=True):
     """Taille de la grille de comptes. profile_count ne compte pas le bouton +."""
     margin_x = 12
     usable = max(120, WINDOW_WIDTH - margin_x * 2)
@@ -160,7 +169,9 @@ def _start_menu_metrics(profile_count):
     start_y = 80
     row_h = circle_radius * 2 + 72
     plus_row = profile_count // cols
-    rows = max(1, (profile_count + 1 + cols - 1) // cols)
+    slots = profile_count + (1 if include_plus else 0)
+    rows = max(1, (slots + cols - 1) // cols)
+    extra_footer = 0 if include_plus else 68
     return {
         "cols": cols,
         "slot_w": slot_w,
@@ -168,9 +179,10 @@ def _start_menu_metrics(profile_count):
         "button_size": min(circle_radius * 2, max(52, slot_w - 16)),
         "start_y": start_y,
         "row_h": row_h,
+        "rows": rows,
         "row_x": margin_x + (usable - cols * slot_w) // 2,
         "plus_top": start_y + plus_row * row_h,
-        "total_height": start_y + rows * row_h + 20,
+        "total_height": start_y + rows * row_h + 20 + extra_footer,
     }
 
 def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_offset=0):
@@ -184,7 +196,8 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         if is_playable_account(account)
     ]
 
-    margin = _start_menu_metrics(len(display))
+    limit_reached = len(display) >= MAX_ACCOUNTS_PER_PC
+    margin = _start_menu_metrics(len(display), include_plus=not limit_reached)
     cols = margin["cols"]
     slot_w = margin["slot_w"]
     circle_radius = margin["circle_radius"]
@@ -226,18 +239,66 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         )
         profile_rects.append(("profile", profile_rect, i, (circle_x, circle_y, circle_radius, slot_w)))
 
-    slot_index = len(display)
-    col = slot_index % cols
-    row = slot_index // cols
-    plus_cx = row_x + col * slot_w + slot_w // 2
-    plus_cy = start_y + circle_radius + row * row_h - scroll_offset
-    plus_button = pygame.Rect(0, 0, button_size, button_size)
-    plus_button.center = (plus_cx, plus_cy)
-    pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
-    pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
-    plus_font_size = max(48, min(120, button_size))
-    plus_text = pygame.font.Font(None, plus_font_size).render("+", True, BLACK)
-    screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
+    if not limit_reached:
+        slot_index = len(display)
+        col = slot_index % cols
+        row = slot_index // cols
+        plus_cx = row_x + col * slot_w + slot_w // 2
+        plus_cy = start_y + circle_radius + row * row_h - scroll_offset
+        plus_button = pygame.Rect(0, 0, button_size, button_size)
+        plus_button.center = (plus_cx, plus_cy)
+        pygame.draw.rect(screen, YELLOW, plus_button, border_radius=10)
+        pygame.draw.rect(screen, WHITE, plus_button, 3, border_radius=10)
+        plus_font_size = max(48, min(120, button_size))
+        plus_text = pygame.font.Font(None, plus_font_size).render("+", True, BLACK)
+        screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
+    else:
+        plus_button = None
+        footer_y = start_y + margin["rows"] * row_h - scroll_offset + 8
+        banner_w = min(WINDOW_WIDTH - 32, 500)
+        banner_rect = pygame.Rect((WINDOW_WIDTH - banner_w) // 2, footer_y, banner_w, 54)
+        banner_surf = pygame.Surface(banner_rect.size, pygame.SRCALPHA)
+        banner_surf.fill((70, 22, 26, 210))
+        screen.blit(banner_surf, banner_rect.topleft)
+        pygame.draw.rect(screen, (255, 130, 100), banner_rect, 2, border_radius=10)
+        line1 = get_game_font(22).render(
+            f"Limite atteinte : {MAX_ACCOUNTS_PER_PC} comptes max par PC",
+            True,
+            (255, 220, 110),
+        )
+        line2 = get_game_font(17).render(
+            "Maintenez un compte 1s pour le supprimer",
+            True,
+            (225, 225, 235),
+        )
+        screen.blit(line1, line1.get_rect(center=(banner_rect.centerx, banner_rect.y + 18)))
+        screen.blit(line2, line2.get_rect(center=(banner_rect.centerx, banner_rect.y + 39)))
+
+    # Compteur de comptes en haut à droite (fixe au-dessus du défilement)
+    count_label = (
+        f"{len(display)}/{MAX_ACCOUNTS_PER_PC} comptes (max)"
+        if limit_reached
+        else f"{len(display)}/{MAX_ACCOUNTS_PER_PC} comptes"
+    )
+    count_text = get_game_font(22).render(
+        count_label,
+        True,
+        (255, 215, 110) if limit_reached else WHITE,
+    )
+    pill_w = count_text.get_width() + 22
+    pill_h = 36
+    pill_rect = pygame.Rect(WINDOW_WIDTH - 12 - pill_w, 12, pill_w, pill_h)
+    pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
+    pill_surf.fill((90, 24, 28, 225) if limit_reached else (18, 24, 42, 210))
+    screen.blit(pill_surf, pill_rect.topleft)
+    pygame.draw.rect(
+        screen,
+        (255, 125, 95) if limit_reached else (140, 180, 235),
+        pill_rect,
+        2,
+        border_radius=8,
+    )
+    screen.blit(count_text, count_text.get_rect(center=pill_rect.center))
 
     return plus_button, profile_rects, margin["total_height"]
 

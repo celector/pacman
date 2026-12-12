@@ -709,6 +709,8 @@ DEFAULT_GAME_CHARACTER = "char_pacman"
 
 PLAYER_NAME_MAX = 20
 
+MAX_ACCOUNTS_PER_PC = 50
+
 # Labyrinthes (1 = mur, 0 = chemin, 2 = point, 3 = orbe/PG, 4 = portail de sortie)
 EXIT_PORTAL_CELL = 4
 
