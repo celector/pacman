@@ -1038,28 +1038,56 @@ def main():
             creative_play_map_entries = list_community_creative_level_entries(current_account_index)
             creative_play_map_names = [e["name"] for e in creative_play_map_entries]
             current_state = CREATIVE_PLAY_MAP_PAGE
-            if show_win_message:
+        else:
+            current_state = target
+        if show_win_message:
+            if target == CREATIVE_EDITOR:
+                msg = "Test réussi ! Retour au craft"
+            elif target in (CREATIVE_PLAY_MAP_PAGE, CREATIVE_DOWNLOAD_PAGE):
                 if rewards_on and (gained_pacoins or gained_crowns):
                     msg = f"Map gagnée ! +{gained_pacoins} pacoins  +{gained_crowns} couronnes"
                 else:
-                    msg = "Map gagnée !"
-                reward_animations.append({
-                    'text': msg,
-                    'x': WINDOW_WIDTH // 2,
-                    'y': 90,
-                    'color': (80, 230, 140),
-                    'timer': 0,
-                })
-        else:
-            current_state = target
-            if show_win_message and target == CREATIVE_EDITOR:
-                reward_animations.append({
-                    'text': "Test réussi ! Retour à l'éditeur",
-                    'x': WINDOW_WIDTH // 2,
-                    'y': 90,
-                    'color': (80, 230, 140),
-                    'timer': 0,
-                })
+                    msg = "Map gagnée ! Retour aux maps commu"
+            elif target == CREATIVE_PARTIE_PAGE:
+                msg = "Partie terminée !"
+            else:
+                msg = "Map terminée !"
+            reward_animations.append({
+                'text': msg,
+                'x': WINDOW_WIDTH // 2,
+                'y': 90,
+                'color': (80, 230, 140),
+                'timer': 0,
+            })
+
+    def advance_creative_after_portal():
+        """Après le portail créatif : étage suivant, sinon retour craft / maps commu."""
+        nonlocal won, level_transition, level_transition_timer, creative_partie_index
+        next_floor = creative_play_floor_index + 1
+        if next_floor < len(creative_play_floors):
+            if load_creative_play_floor_into_game(next_floor):
+                play_game_sfx("level_up")
+                level_transition = True
+                level_transition_timer = 60
+                return True
+            leave_creative_gameplay(show_win_message=True)
+            return True
+        if creative_partie_queue and creative_partie_index + 1 < len(creative_partie_queue):
+            creative_partie_index += 1
+            next_name = creative_partie_queue[creative_partie_index]
+            next_floors = load_named_creative_floors(next_name, current_account_index)
+            if next_floors:
+                prepare_creative_play_floors(floors=next_floors, start_floor=0)
+                if load_creative_play_floor_into_game(0):
+                    note_creative_test(next_name)
+                    play_game_sfx("level_up")
+                    level_transition = True
+                    level_transition_timer = 60
+                    return True
+            leave_creative_gameplay(show_win_message=True)
+            return True
+        leave_creative_gameplay(show_win_message=True)
+        return True
 
     def start_creative_gameplay(level_name=None, floors=None, start_floor=0, return_state=None):
         nonlocal maze, pacman, ghosts, score, last_bonus_score, game_over, won
@@ -7368,44 +7396,6 @@ def main():
                     if count_points(maze) == 0 and portal_level_clear:
                         if is_ranked_mode:
                             finish_ranked_match(True)
-                    if count_points(maze) == 0 and portal_level_clear and current_state == GAME and is_creative_mode:
-                        next_floor = creative_play_floor_index + 1
-                        if next_floor < len(creative_play_floors):
-                            if load_creative_play_floor_into_game(next_floor):
-                                play_game_sfx("level_up")
-                                level_transition = True
-                                level_transition_timer = 60
-                            else:
-                                won = True
-                                level_transition = False
-                                level_transition_timer = 0
-                        elif creative_partie_queue and creative_partie_index + 1 < len(creative_partie_queue):
-                            creative_partie_index += 1
-                            next_name = creative_partie_queue[creative_partie_index]
-                            next_floors = load_named_creative_floors(next_name, current_account_index)
-                            if next_floors:
-                                prepare_creative_play_floors(floors=next_floors, start_floor=0)
-                                if load_creative_play_floor_into_game(0):
-                                    note_creative_test(next_name)
-                                    play_game_sfx("level_up")
-                                    level_transition = True
-                                    level_transition_timer = 60
-                                else:
-                                    won = True
-                                    level_transition = False
-                                    level_transition_timer = 0
-                            else:
-                                won = True
-                                level_transition = False
-                                level_transition_timer = 0
-                        else:
-                            won = True
-                            level_transition = False
-                            level_transition_timer = 0
-                        # Fin du test / de la map : étage suivant déjà chargé, sinon retour
-                        # à l'écran d'origine (éditeur, communauté, partie…).
-                        if won and current_state == GAME and is_creative_mode:
-                            leave_creative_gameplay(show_win_message=True)
                     if count_points(maze) == 0 and portal_level_clear and current_state == GAME and not is_creative_mode:
                         # Portail atteint : passer au niveau suivant (ou victoire)
                         completed_level = level
@@ -7987,8 +7977,12 @@ def main():
                     gameplay_tuto.on_portal_appeared()
                 
                 # Niveau suivant seulement via le portail
-                if count_points(maze) == 0 and portal_level_clear:
-                    # Passer au niveau suivant
+                if count_points(maze) == 0 and portal_level_clear and current_state == GAME:
+                    # Test / map créative : étage suivant, sinon retour craft ou maps commu
+                    if is_creative_mode:
+                        advance_creative_after_portal()
+                        continue
+                    # Passer au niveau suivant (mode classique)
                     completed_level = level
                     level += 1
                     grant_level_clear_trophies(completed_level)
