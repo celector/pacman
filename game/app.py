@@ -6878,13 +6878,13 @@ def main():
 
         sync_equipment_trophies()
 
-        # Joystick virtuel : suit les touches, puis applique la direction
+        # Joystick / D-pad : stick tenu OU flèches (haut/bas/gauche/droite)
         if should_use_joystick(game_settings):
             virtual_joystick.sync_from_keys(game_settings.get("controls"))
             joy_move = virtual_joystick.get_direction()
-            if joy_move is not None and virtual_joystick.active:
+            if joy_move is not None:
                 if current_state == GAME and not gameplay_tuto.is_game_paused() and pacman is not None:
-                    if bombe_active:
+                    if bombe_active and virtual_joystick.active:
                         new_bombe_x = bombe_x + joy_move[0]
                         new_bombe_y = bombe_y + joy_move[1]
                         if new_bombe_x < 0:
@@ -6899,7 +6899,7 @@ def main():
                             if maze[new_bombe_y][new_bombe_x] != 1:
                                 bombe_x = new_bombe_x
                                 bombe_y = new_bombe_y
-                    else:
+                    elif not bombe_active:
                         pacman.set_direction(joy_move)
                 elif current_state == GHOST_MODE and ghost_hunt is not None:
                     ghost_hunt.queue(joy_move)
