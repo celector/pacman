@@ -28,7 +28,7 @@ from game.catalog import (
     SEASONAL_SKINS,
     SHAPE_SKINS,
     SHAPE_SKIN_BY_ID,
-    get_limited_rotation_slot,
+    get_previous_seasonal_skin,
     remember_cosmetic,
 )
 from game.entities import (
