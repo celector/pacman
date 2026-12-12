@@ -2142,6 +2142,20 @@ def main():
                     ):
                         joystick_press = True
                         continue
+                    if current_state == SETTINGS_MENU:
+                        ui = settings_ui_cache or {}
+                        photo = ui.get("mobile_photo") if ui.get("mobile_mode") else None
+                        if photo:
+                            kind = hit_mobile_control_preview(photo, mouse_pos)
+                            if kind:
+                                inner = photo.get("inner") or photo.get("preview")
+                                game_pos = preview_to_game(inner, mouse_pos)
+                                layout = layout_from_settings(game_settings)
+                                mobile_layout_drag = {
+                                    "kind": kind,
+                                    "grab": grab_offset_for(layout, kind, game_pos),
+                                }
+                                continue
                     if current_state == MENU:
                         silence_radio_since = pygame.time.get_ticks()
                     
@@ -2328,8 +2342,10 @@ def main():
                     painted_during_drag = creative_paint_active
                     creative_paint_last_cell = None
                     creative_paint_active = False
+                    finished_mobile_layout_drag = False
                     if mobile_layout_drag is not None:
                         mobile_layout_drag = None
+                        finished_mobile_layout_drag = True
                         virtual_joystick.apply_layout(game_settings)
                         save_settings(game_settings)
                     if virtual_joystick.owns(MOUSE_POINTER_ID):
@@ -4049,82 +4065,71 @@ def main():
                                         music.play(tid)
                                     break
                     elif current_state == SETTINGS_MENU:
-                        ui = settings_ui_cache or {}
-                        if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
-                            settings_binding_action = None
-                            mobile_layout_drag = None
-                            virtual_joystick.apply_layout(game_settings)
-                            current_state = MENU
-                        elif ui.get("music_minus") and ui["music_minus"].collidepoint(mouse_pos):
-                            game_settings["music_volume"] = max(0.0, game_settings["music_volume"] - 0.05)
-                            music.set_volume(game_settings["music_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_click")
-                        elif ui.get("music_plus") and ui["music_plus"].collidepoint(mouse_pos):
-                            game_settings["music_volume"] = min(1.0, game_settings["music_volume"] + 0.05)
-                            music.set_volume(game_settings["music_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_click")
-                        elif ui.get("music_bar") and ui["music_bar"].collidepoint(mouse_pos):
-                            rel = (mouse_pos[0] - ui["music_bar"].x) / max(1, ui["music_bar"].width)
-                            game_settings["music_volume"] = max(0.0, min(1.0, rel))
-                            music.set_volume(game_settings["music_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_click")
-                        elif ui.get("sfx_minus") and ui["sfx_minus"].collidepoint(mouse_pos):
-                            game_settings["sfx_volume"] = max(0.0, game_settings["sfx_volume"] - 0.05)
-                            music.set_sfx_volume(game_settings["sfx_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_buy")
-                        elif ui.get("sfx_plus") and ui["sfx_plus"].collidepoint(mouse_pos):
-                            game_settings["sfx_volume"] = min(1.0, game_settings["sfx_volume"] + 0.05)
-                            music.set_sfx_volume(game_settings["sfx_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_buy")
-                        elif ui.get("sfx_bar") and ui["sfx_bar"].collidepoint(mouse_pos):
-                            rel = (mouse_pos[0] - ui["sfx_bar"].x) / max(1, ui["sfx_bar"].width)
-                            game_settings["sfx_volume"] = max(0.0, min(1.0, rel))
-                            music.set_sfx_volume(game_settings["sfx_volume"])
-                            save_settings(game_settings)
-                            play_game_sfx("ui_buy")
-                        elif ui.get("mobile_mode") and ui.get("mobile_photo"):
-                            photo = ui["mobile_photo"]
-                            kind = hit_mobile_control_preview(photo, mouse_pos)
-                            if kind:
-                                inner = photo.get("inner") or photo.get("preview")
-                                game_pos = preview_to_game(inner, mouse_pos)
-                                layout = layout_from_settings(game_settings)
-                                mobile_layout_drag = {
-                                    "kind": kind,
-                                    "grab": grab_offset_for(layout, kind, game_pos),
-                                }
+                        if not finished_mobile_layout_drag:
+                            ui = settings_ui_cache or {}
+                            if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
+                                settings_binding_action = None
+                                mobile_layout_drag = None
+                                virtual_joystick.apply_layout(game_settings)
+                                current_state = MENU
+                            elif ui.get("music_minus") and ui["music_minus"].collidepoint(mouse_pos):
+                                game_settings["music_volume"] = max(0.0, game_settings["music_volume"] - 0.05)
+                                music.set_volume(game_settings["music_volume"])
+                                save_settings(game_settings)
                                 play_game_sfx("ui_click")
-                            elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
+                            elif ui.get("music_plus") and ui["music_plus"].collidepoint(mouse_pos):
+                                game_settings["music_volume"] = min(1.0, game_settings["music_volume"] + 0.05)
+                                music.set_volume(game_settings["music_volume"])
+                                save_settings(game_settings)
+                                play_game_sfx("ui_click")
+                            elif ui.get("music_bar") and ui["music_bar"].collidepoint(mouse_pos):
+                                rel = (mouse_pos[0] - ui["music_bar"].x) / max(1, ui["music_bar"].width)
+                                game_settings["music_volume"] = max(0.0, min(1.0, rel))
+                                music.set_volume(game_settings["music_volume"])
+                                save_settings(game_settings)
+                                play_game_sfx("ui_click")
+                            elif ui.get("sfx_minus") and ui["sfx_minus"].collidepoint(mouse_pos):
+                                game_settings["sfx_volume"] = max(0.0, game_settings["sfx_volume"] - 0.05)
+                                music.set_sfx_volume(game_settings["sfx_volume"])
+                                save_settings(game_settings)
+                                play_game_sfx("ui_buy")
+                            elif ui.get("sfx_plus") and ui["sfx_plus"].collidepoint(mouse_pos):
+                                game_settings["sfx_volume"] = min(1.0, game_settings["sfx_volume"] + 0.05)
+                                music.set_sfx_volume(game_settings["sfx_volume"])
+                                save_settings(game_settings)
+                                play_game_sfx("ui_buy")
+                            elif ui.get("sfx_bar") and ui["sfx_bar"].collidepoint(mouse_pos):
+                                rel = (mouse_pos[0] - ui["sfx_bar"].x) / max(1, ui["sfx_bar"].width)
+                                game_settings["sfx_volume"] = max(0.0, min(1.0, rel))
+                                music.set_sfx_volume(game_settings["sfx_volume"])
+                                save_settings(game_settings)
+                                play_game_sfx("ui_buy")
+                            elif ui.get("mobile_mode") and ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
                                 reset_mobile_layout(game_settings)
                                 virtual_joystick.apply_layout(game_settings)
                                 save_settings(game_settings)
                                 play_game_sfx("ui_back")
-                        elif ui.get("preset_arrows") and ui["preset_arrows"] and ui["preset_arrows"].collidepoint(mouse_pos):
-                            apply_control_preset(game_settings, "arrows")
-                            virtual_joystick.reset()
-                            save_settings(game_settings)
-                            play_game_sfx("ui_click")
-                        elif ui.get("preset_zqsd") and ui["preset_zqsd"] and ui["preset_zqsd"].collidepoint(mouse_pos):
-                            apply_control_preset(game_settings, "zqsd")
-                            virtual_joystick.reset()
-                            save_settings(game_settings)
-                            play_game_sfx("ui_click")
-                        elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
-                            reset_controls(game_settings)
-                            virtual_joystick.reset()
-                            virtual_joystick.apply_layout(game_settings)
-                            save_settings(game_settings)
-                            play_game_sfx("ui_back")
-                        else:
-                            for action, rect in (ui.get("control_bind_rects") or {}).items():
-                                if rect.collidepoint(mouse_pos):
-                                    settings_binding_action = action
-                                    break
+                            elif ui.get("preset_arrows") and ui["preset_arrows"] and ui["preset_arrows"].collidepoint(mouse_pos):
+                                apply_control_preset(game_settings, "arrows")
+                                virtual_joystick.reset()
+                                save_settings(game_settings)
+                                play_game_sfx("ui_click")
+                            elif ui.get("preset_zqsd") and ui["preset_zqsd"] and ui["preset_zqsd"].collidepoint(mouse_pos):
+                                apply_control_preset(game_settings, "zqsd")
+                                virtual_joystick.reset()
+                                save_settings(game_settings)
+                                play_game_sfx("ui_click")
+                            elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
+                                reset_controls(game_settings)
+                                virtual_joystick.reset()
+                                virtual_joystick.apply_layout(game_settings)
+                                save_settings(game_settings)
+                                play_game_sfx("ui_back")
+                            else:
+                                for action, rect in (ui.get("control_bind_rects") or {}).items():
+                                    if rect.collidepoint(mouse_pos):
+                                        settings_binding_action = action
+                                        break
                     elif current_state == DAILY_QUESTS_MENU:
                         ui = daily_quests_ui_cache or {}
                         dq_retour = ui.get("retour") or pygame.Rect(10, 10, 100, 40)

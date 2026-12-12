@@ -121,8 +121,12 @@ class VirtualJoystick:
         if self.active:
             # Un second doigt / clic ne vole pas le stick déjà tenu.
             return False
-        if self.hit_test(pos):
-            pass
+        # Prendre le stick existant : ne pas le coller sous le doigt / la souris
+        hdx = pos[0] - self.home_center[0]
+        hdy = pos[1] - self.home_center[1]
+        near_home = hdx * hdx + hdy * hdy <= (self.base_radius + 28) ** 2
+        if near_home or self.hit_test(pos):
+            self.center = self.home_center
         elif self.in_activation_zone(pos):
             self.center = self._clamp_center(pos)
         else:

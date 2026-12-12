@@ -132,31 +132,51 @@ def hit_mobile_control_preview(photo_ui, mouse_pos):
 def apply_mobile_layout_drag(layout, kind, game_pos, grab_offset):
     """Met à jour le layout pendant un drag. grab_offset = (ox, oy) en coords jeu."""
     layout = normalize_mobile_layout(layout)
-    gx, gy = int(game_pos[0]), int(game_pos[1])
-    ox, oy = grab_offset
+    gx, gy = float(game_pos[0]), float(game_pos[1])
+    ox, oy = grab_offset[0], grab_offset[1]
     if kind == "joy_move":
-        layout["joystick_x"] = gx - ox
-        layout["joystick_y"] = gy - oy
+        layout["joystick_x"] = int(round(gx - ox))
+        layout["joystick_y"] = int(round(gy - oy))
     elif kind == "gadget_move":
-        layout["gadget_x"] = gx - ox
-        layout["gadget_y"] = gy - oy
+        layout["gadget_x"] = int(round(gx - ox))
+        layout["gadget_y"] = int(round(gy - oy))
     elif kind == "joy_size":
-        # Distance depuis le centre → rayon
+        # ox = distance initiale, oy = rayon initial → pas de saut au clic
         dx = gx - layout["joystick_x"]
         dy = gy - layout["joystick_y"]
-        layout["joystick_radius"] = int(max(abs(dx), abs(dy), (dx * dx + dy * dy) ** 0.5))
+        dist = (dx * dx + dy * dy) ** 0.5
+        start_dist = float(ox) if ox else 0.0
+        start_radius = float(oy) if oy else layout["joystick_radius"]
+        if start_dist > 1:
+            layout["joystick_radius"] = int(round(start_radius * dist / start_dist))
+        else:
+            layout["joystick_radius"] = int(round(dist))
     elif kind == "gadget_size":
-        layout["gadget_size"] = max(gx - layout["gadget_x"], gy - layout["gadget_y"])
+        span = max(gx - layout["gadget_x"], gy - layout["gadget_y"])
+        start_span = float(ox) if ox else 0.0
+        start_size = float(oy) if oy else layout["gadget_size"]
+        if start_span > 1:
+            layout["gadget_size"] = int(round(start_size * span / start_span))
+        else:
+            layout["gadget_size"] = int(round(span))
     return normalize_mobile_layout(layout)
 
 
 def grab_offset_for(layout, kind, game_pos):
     layout = normalize_mobile_layout(layout)
+    gx, gy = float(game_pos[0]), float(game_pos[1])
     if kind == "joy_move":
-        return (game_pos[0] - layout["joystick_x"], game_pos[1] - layout["joystick_y"])
+        return (gx - layout["joystick_x"], gy - layout["joystick_y"])
     if kind == "gadget_move":
-        return (game_pos[0] - layout["gadget_x"], game_pos[1] - layout["gadget_y"])
-    return (0, 0)
+        return (gx - layout["gadget_x"], gy - layout["gadget_y"])
+    if kind == "joy_size":
+        dx = gx - layout["joystick_x"]
+        dy = gy - layout["joystick_y"]
+        return ((dx * dx + dy * dy) ** 0.5, float(layout["joystick_radius"]))
+    if kind == "gadget_size":
+        span = max(gx - layout["gadget_x"], gy - layout["gadget_y"])
+        return (float(span), float(layout["gadget_size"]))
+    return (0.0, 0.0)
 
 
 def _level1_preview_surface():
