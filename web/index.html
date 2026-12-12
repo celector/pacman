@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Eaterman — labyrinthe, orbes et fantômes. Un jeu Python/Pygame plein d'énergie." />
+  <title>Eaterman</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="top__brand" href="#top">Eaterman</a>
+    <nav class="top__nav" aria-label="Principal">
+      <a href="#modes">Modes</a>
+      <a href="#jouer">Jouer</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero" aria-label="Présentation">
+      <div class="hero__media" aria-hidden="true">
+        <img src="assets/eaterman-hero.jpg" alt="" width="1920" height="1080" />
+        <div class="hero__veil"></div>
+        <div class="hero__scan"></div>
+      </div>
+      <div class="hero__copy">
+        <p class="hero__brand">Eaterman</p>
+        <h1 class="hero__title">Mange. Fuis. Survive.</h1>
+        <p class="hero__lead">Un labyrinthe pixel où le Muncher chase les orbes pendant que les fantômes ferment la nasse.</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="#jouer">Lancer le jeu</a>
+          <a class="btn btn--ghost" href="#modes">Voir les modes</a>
+        </div>
+      </div>
+      <div class="hero__chase" aria-hidden="true">
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="muncher"></span>
+        <span class="ghost ghost--cyan"></span>
+        <span class="ghost ghost--pink"></span>
+      </div>
+    </section>
+
+    <section class="modes" id="modes">
+      <div class="section-head">
+        <h2>Quatre façons de jouer</h2>
+        <p>Du parcours classique aux arènes classées, choisis ton rythme.</p>
+      </div>
+      <ul class="modes__list">
+        <li>
+          <h3>Classique</h3>
+          <p>Orbes, vies et fantômes. La chasse pure dans le labyrinthe.</p>
+        </li>
+        <li>
+          <h3>Créatif</h3>
+          <p>Construis tes niveaux, publie-les et rejoue ceux de la communauté.</p>
+        </li>
+        <li>
+          <h3>Classé</h3>
+          <p>Affronte bots et arènes pour monter au classement.</p>
+        </li>
+        <li>
+          <h3>Concours local</h3>
+          <p>Défie tes amis sur la même machine, score après score.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="features">
+      <div class="section-head">
+        <h2>Ce qui tourne dans le labyrinthe</h2>
+        <p>Skins, musiques pixel, quêtes et gadgets pour tenir une partie de plus.</p>
+      </div>
+      <div class="features__grid">
+        <article>
+          <h3>Boutique &amp; récompenses</h3>
+          <p>Avatars, polices et accessoires à débloquer au fil des parties.</p>
+        </article>
+        <article>
+          <h3>Mobile &amp; PC</h3>
+          <p>Joystick tactile ou clavier : le layout s'adapte dès le lancement.</p>
+        </article>
+        <article>
+          <h3>Sons générés</h3>
+          <p>Musiques et effets pixel créés à la volée pour coller à l'ambiance arcade.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="play" id="jouer">
+      <div class="play__panel">
+        <h2>Prêt à croquer le labyrinthe ?</h2>
+        <p>Installe les dépendances, lance Python, et le Muncher est à toi.</p>
+        <pre class="play__code" tabindex="0"><code>pip install -r requirements.txt
+python pacman.py</code></pre>
+        <p class="play__note">Nécessite Python 3 et Pygame. Le dépôt est sur GitHub : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p><span class="foot__brand">Eaterman</span> — jeu de labyrinthe en Python &amp; Pygame</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

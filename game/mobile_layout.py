@@ -16,15 +16,15 @@ DEFAULT_MOBILE_LAYOUT = {
 }
 
 JOY_RADIUS_MIN = 40
-JOY_RADIUS_MAX = 110
-GADGET_SIZE_MIN = 48
-GADGET_SIZE_MAX = 110
+JOY_RADIUS_MAX = 120
+GADGET_SIZE_MIN = 44
+GADGET_SIZE_MAX = 160
 # Joystick : couronne extérieure = resize.
 RESIZE_OUTER_RATIO = 0.28
 # Marge hors du contrôle encore acceptée pour grab.
 HIT_OUTSIDE_PAD = 14
-# Gadget : seul le coin bas-droite redimensionne (le reste = déplacer).
-GADGET_RESIZE_CORNER = 22
+# Gadget : coin bas-droite = resize (assez grand pour le doigt / souris).
+GADGET_RESIZE_CORNER = 28
 
 _preview_maze_cache = {"key": None, "surface": None}
 
@@ -102,27 +102,21 @@ def _circle_hit_kind(pos, center, radius):
 
 def gadget_resize_handle_rect(gad_rect):
     """Coin bas-droite visible pour redimensionner le gadget."""
-    side = max(12, min(GADGET_RESIZE_CORNER, min(gad_rect.width, gad_rect.height) // 3))
+    side = max(16, min(GADGET_RESIZE_CORNER, max(16, min(gad_rect.width, gad_rect.height) * 2 // 5)))
     return pygame.Rect(gad_rect.right - side, gad_rect.bottom - side, side, side)
 
 
 def _gadget_hit_kind(pos, rect):
-    """Presque tout le bouton = déplacer ; seul le coin = resize."""
+    """Corps = déplacer ; quart / coin bas-droite = resize."""
     pad = HIT_OUTSIDE_PAD
     outer = rect.inflate(pad * 2, pad * 2)
     if not outer.collidepoint(pos):
         return None
-    handle = gadget_resize_handle_rect(rect)
-    # Léger élargissement du coin, sans avaler le centre du bouton.
-    handle_hit = handle.inflate(4, 4)
-    if handle_hit.collidepoint(pos):
-        # Si on vise plutôt le centre, on déplace (priorité move).
-        cx, cy = rect.center
-        dist_center = (pos[0] - cx) ** 2 + (pos[1] - cy) ** 2
-        hx, hy = handle.center
-        dist_handle = (pos[0] - hx) ** 2 + (pos[1] - hy) ** 2
-        if dist_handle <= dist_center:
-            return "size"
+    handle = gadget_resize_handle_rect(rect).inflate(4, 4)
+    # Quart bas-droite aussi (plus facile à attraper sur la mini-photo)
+    br_quarter = pygame.Rect(rect.centerx, rect.centery, rect.width // 2 + pad, rect.height // 2 + pad)
+    if handle.collidepoint(pos) or br_quarter.collidepoint(pos):
+        return "size"
     return "move"
 
 
@@ -173,13 +167,12 @@ def apply_mobile_layout_drag(layout, kind, game_pos, grab_offset):
         else:
             layout["joystick_radius"] = int(round(dist))
     elif kind == "gadget_size":
-        span = max(gx - layout["gadget_x"], gy - layout["gadget_y"])
-        start_span = float(ox) if ox else 0.0
-        start_size = float(oy) if oy else layout["gadget_size"]
-        if start_span > 1:
-            layout["gadget_size"] = int(round(start_size * span / start_span))
-        else:
-            layout["gadget_size"] = int(round(span))
+        # ox/oy = décalage curseur ↔ coin bas-droite au moment du grab
+        br_x = gx - ox
+        br_y = gy - oy
+        new_w = br_x - layout["gadget_x"]
+        new_h = br_y - layout["gadget_y"]
+        layout["gadget_size"] = int(round(max(new_w, new_h)))
     return normalize_mobile_layout(layout)
 
 
@@ -195,8 +188,10 @@ def grab_offset_for(layout, kind, game_pos):
         dy = gy - layout["joystick_y"]
         return ((dx * dx + dy * dy) ** 0.5, float(layout["joystick_radius"]))
     if kind == "gadget_size":
-        span = max(gx - layout["gadget_x"], gy - layout["gadget_y"])
-        return (float(span), float(layout["gadget_size"]))
+        # Décalage par rapport au coin bas-droite (évite le saut au clic)
+        br_x = layout["gadget_x"] + layout["gadget_size"]
+        br_y = layout["gadget_y"] + layout["gadget_size"]
+        return (gx - br_x, gy - br_y)
     return (0.0, 0.0)
 
 

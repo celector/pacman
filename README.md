@@ -16,6 +16,10 @@ Pour lancer le jeu :
 python pacman.py
 ```
 
+## Site web
+
+Vitrine du jeu dans `web/` — ouvrir `web/index.html` dans un navigateur.
+
 ## Contrôles
 
 - **Flèches directionnelles** : Déplacer le Muncher (↑ ↓ ← →)
