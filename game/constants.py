@@ -159,15 +159,14 @@ def ghost_avatar_color(avatar_key):
     return RED
 
 def is_zombie_avatar(avatar_key):
-    """True si l'avatar de profil doit être dessiné en fantôme animé."""
+    """True si l'avatar est l'ancien id fantôme/zombie sans image dédiée."""
     if not avatar_key:
         return False
     key = str(avatar_key).lower().replace("\\", "/")
     base = os.path.basename(key)
     if key in ("avatar1", "zombie") or key.endswith("/avatar1"):
         return True
-    # Fantômes / zombies nommés : animation avec leur vraie couleur
-    return "zombie" in base or "fantome" in base or "ghost" in base
+    return base == "avatar_zombie.png"
 
 def is_hex_player_avatar(avatar_key):
     """Avatars joueur à afficher en hexagone jaune."""
