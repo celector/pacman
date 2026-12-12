@@ -7,7 +7,6 @@ from datetime import datetime
 
 from game.music import ALL_TRACKS, TRACK_LABELS
 from game.settings import CONTROL_LABELS, CONTROL_ORDER, key_display_name
-from game.joystick_ui import detect_mobile, should_use_joystick
 from game.modes.ranked_bot import get_tier_info
 
 from game.constants import (
@@ -64,7 +63,7 @@ from game.unlocks import (
     is_avatar_unlocked,
     is_font_unlocked,
 )
-from game.rewards_save import draw_prize_star, save_accounts_data
+from game.rewards_save import draw_prize_star, draw_starr_tap_pips, save_accounts_data
 
 def draw_delete_confirmation(screen, step=1, account_name=""):
     """Dessine la boîte de dialogue de confirmation de suppression"""
@@ -533,6 +532,20 @@ def draw_account_tuto_button(screen):
     label = pygame.font.Font(None, 32).render("Tuto", True, BLACK)
     rect = pygame.Rect(12, 12, label.get_width() + 28, label.get_height() + 14)
     pygame.draw.rect(screen, YELLOW, rect, border_radius=8)
+    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
+    screen.blit(label, label.get_rect(center=rect.center))
+    return rect
+
+
+def draw_mobile_mode_button(screen, use_joystick=False, below_rect=None):
+    """Bascule Mobile ↔ PC sur l'écran des comptes. Affiche le mode cible au clic."""
+    # En PC → bouton « Mobile » ; en Mobile → bouton « PC »
+    label_text = "PC" if use_joystick else "Mobile"
+    fill = (40, 130, 90) if use_joystick else (60, 100, 180)
+    label = pygame.font.Font(None, 32).render(label_text, True, WHITE)
+    top = (below_rect.bottom + 8) if below_rect is not None else 12
+    rect = pygame.Rect(12, top, max(110, label.get_width() + 28), label.get_height() + 14)
+    pygame.draw.rect(screen, fill, rect, border_radius=8)
     pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
     screen.blit(label, label.get_rect(center=rect.center))
     return rect
@@ -1044,69 +1057,65 @@ def draw_reward_animation(screen, reward_animations):
         if anim['timer'] >= max_timer:
             reward_animations.remove(anim)
 
-def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5):
-    """Dessine le menu d'amélioration d'étoile"""
+def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch_timer=0):
+    """Menu d'étoile façon Brawl Stars : animation, clic partout, 5 ronds en bas."""
     _draw_page_background(screen, "shop")
-    
-    # Titre
-    font_title = pygame.font.Font(None, 72)
-    title_text = font_title.render("AMÉLIORATION D'ÉTOILE", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 80))
-    screen.blit(title_text, title_rect)
-    
-    # Bouton retour
+
     retour_button = draw_retour_button(screen)
-    
-    # Dessiner l'étoile au centre de l'écran
-    star_size = 150
-    star_center_x = WINDOW_WIDTH // 2
-    star_center_y = WINDOW_HEIGHT // 2
-    
-    # Couleur selon la rareté
+
     rarity_colors = {
-        "rare": (0, 200, 0),  # Vert
-        "super_rare": (0, 100, 255),  # Bleu
-        "epique": (148, 0, 211),  # Violet
-        "legendaire": (255, 215, 0)  # Jaune/Or
+        "rare": (40, 210, 70),
+        "super_rare": (40, 130, 255),
+        "epique": (175, 55, 235),
+        "legendaire": (255, 210, 45),
     }
-    star_color = rarity_colors.get(star_rarity, (0, 200, 0))
-    
-    draw_prize_star(
-        screen, star_center_x, star_center_y, star_size // 2, star_color,
-        spin=pygame.time.get_ticks() / 700.0,
-    )
-    
-    # Afficher le nom de la rareté
-    font_rarity = pygame.font.Font(None, 48)
     rarity_names = {
         "rare": "RARE",
         "super_rare": "SUPER RARE",
         "epique": "ÉPIQUE",
-        "legendaire": "LÉGENDAIRE"
+        "legendaire": "LÉGENDAIRE",
     }
-    rarity_name = rarity_names.get(star_rarity, "RARE")
-    rarity_text = font_rarity.render(rarity_name, True, star_color)
-    rarity_rect = rarity_text.get_rect(center=(star_center_x, star_center_y + star_size // 2 + 40))
-    screen.blit(rarity_text, rarity_rect)
-    
-    # Afficher les clics restants
-    font_clicks = pygame.font.Font(None, 36)
-    clicks_text = font_clicks.render(f"Clics restants: {clicks_remaining}", True, WHITE)
-    clicks_rect = clicks_text.get_rect(center=(star_center_x, star_center_y + star_size // 2 + 90))
-    screen.blit(clicks_text, clicks_rect)
-    
-    # Instructions
-    font_instructions = pygame.font.Font(None, 28)
-    if clicks_remaining > 0:
-        instructions_text = font_instructions.render("Cliquez sur l'étoile pour tenter de l'améliorer", True, (150, 150, 150))
-    else:
-        instructions_text = font_instructions.render("Plus de clics disponibles", True, (150, 150, 150))
-    instructions_rect = instructions_text.get_rect(center=(star_center_x, WINDOW_HEIGHT - 100))
-    screen.blit(instructions_text, instructions_rect)
-    
-    # Rectangle cliquable pour l'étoile
-    star_clickable_rect = pygame.Rect(star_center_x - star_size // 2, star_center_y - star_size // 2, star_size, star_size)
-    
+    star_color = rarity_colors.get(star_rarity, (40, 210, 70))
+    t = pygame.time.get_ticks() / 1000.0
+    punch = max(0, int(punch_timer))
+    punch_scale = 1.0 + (0.22 if punch > 0 else 0.0) * (punch / 8.0)
+    idle_pulse = 1.0 + 0.05 * math.sin(t * 4.2)
+    shake_x = int((punch % 3 - 1) * 4) if punch > 0 else 0
+    shake_y = int(((punch // 2) % 3 - 1) * 3) if punch > 0 else 0
+
+    star_center_x = WINDOW_WIDTH // 2 + shake_x
+    star_center_y = WINDOW_HEIGHT // 2 - 10 + shake_y
+    star_radius = int(78 * idle_pulse * punch_scale)
+
+    # Halo lumineux sous l'étoile
+    glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    glow_r = star_radius + 36
+    pygame.draw.circle(glow, (*star_color, 55), (star_center_x, star_center_y), glow_r)
+    pygame.draw.circle(glow, (255, 255, 255, 28), (star_center_x, star_center_y), max(20, star_radius // 2))
+    screen.blit(glow, (0, 0))
+
+    draw_prize_star(
+        screen, star_center_x, star_center_y, star_radius, star_color,
+        spin=t * (2.4 if punch > 0 else 1.1),
+    )
+
+    # Étincelles sur punch
+    if punch > 0:
+        for i in range(10):
+            ang = t * 8 + i * (math.pi / 5)
+            dist = star_radius + 18 + (8 - punch) * 4
+            px = int(star_center_x + math.cos(ang) * dist)
+            py = int(star_center_y + math.sin(ang) * dist)
+            pygame.draw.circle(screen, star_color, (px, py), max(2, 5 - punch // 2))
+
+    font_rarity = pygame.font.Font(None, 48)
+    rarity_text = font_rarity.render(rarity_names.get(star_rarity, "RARE"), True, star_color)
+    screen.blit(rarity_text, rarity_text.get_rect(center=(WINDOW_WIDTH // 2, star_center_y + star_radius + 46)))
+
+    draw_starr_tap_pips(screen, clicks_remaining, total=5, fill=star_color)
+
+    # Zone cliquable = tout l'écran (le retour est testé à part)
+    star_clickable_rect = pygame.Rect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
     return retour_button, star_clickable_rect
 
 def draw_customization_menu(screen, player_name="", selected_avatar=None, selected_font=None, trophy_count=0, editing_profile=False):
@@ -1502,7 +1511,6 @@ def draw_settings_menu(screen, settings, binding_action=None):
     font_section = pygame.font.Font(None, 34)
     font_row = pygame.font.Font(None, 28)
     font_val = pygame.font.Font(None, 26)
-    font_hint = pygame.font.Font(None, 22)
 
     sec_sound = font_section.render("— Son —", True, (0, 200, 255))
     screen.blit(sec_sound, sec_sound.get_rect(center=(WINDOW_WIDTH // 2, 95)))
@@ -1538,28 +1546,17 @@ def draw_settings_menu(screen, settings, binding_action=None):
     preset_y = row_y + 8
     preset_arrows = pygame.Rect(40, preset_y, 120, 34)
     preset_zqsd = pygame.Rect(170, preset_y, 110, 34)
-    preset_joystick = pygame.Rect(290, preset_y, 130, 34)
     reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 34)
     font_preset = pygame.font.Font(None, 26)
-    joy_on = should_use_joystick(settings)
     for rect, text, color in (
         (preset_arrows, "Flèches", (60, 90, 160)),
         (preset_zqsd, "ZQSD", (60, 90, 160)),
-        (preset_joystick, "Joystick", (40, 130, 90) if joy_on else (60, 90, 160)),
         (reset_btn, "Défaut", (120, 60, 60)),
     ):
         pygame.draw.rect(screen, color, rect)
-        border = YELLOW if (text == "Joystick" and joy_on) else WHITE
-        pygame.draw.rect(screen, border, rect, 2)
+        pygame.draw.rect(screen, WHITE, rect, 2)
         t = font_preset.render(text, True, WHITE)
         screen.blit(t, t.get_rect(center=rect.center))
-
-    if detect_mobile():
-        joy_hint = font_hint.render("Mobile détecté — joystick en partie", True, (160, 220, 180))
-        screen.blit(joy_hint, joy_hint.get_rect(center=(WINDOW_WIDTH // 2, preset_y + 48)))
-    elif settings.get("use_joystick"):
-        joy_hint = font_hint.render("Mode joystick activé (comme sur mobile)", True, (160, 220, 180))
-        screen.blit(joy_hint, joy_hint.get_rect(center=(WINDOW_WIDTH // 2, preset_y + 48)))
 
     retour_button = draw_retour_button(screen)
 
@@ -1574,7 +1571,6 @@ def draw_settings_menu(screen, settings, binding_action=None):
         "control_bind_rects": control_bind_rects,
         "preset_arrows": preset_arrows,
         "preset_zqsd": preset_zqsd,
-        "preset_joystick": preset_joystick,
         "reset": reset_btn,
     }
 

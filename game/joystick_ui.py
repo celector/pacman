@@ -1,4 +1,4 @@
-"""Joystick virtuel (mobile / mode forcé depuis les paramètres).
+"""Joystick virtuel (mode Mobile depuis l'écran des comptes).
 
 Gère correctement le multi-touch : un doigt tient le stick, un second
 peut appuyer ailleurs sans couper le déplacement.
@@ -41,12 +41,8 @@ def detect_mobile() -> bool:
 
 
 def should_use_joystick(settings) -> bool:
-    """Joystick si appareil mobile détecté, ou si forcé dans les paramètres."""
-    if detect_mobile():
-        return True
-    if isinstance(settings, dict) and settings.get("use_joystick"):
-        return True
-    return False
+    """Joystick uniquement si le mode Mobile est activé (bascule écran comptes)."""
+    return bool(isinstance(settings, dict) and settings.get("use_joystick"))
 
 
 class VirtualJoystick:

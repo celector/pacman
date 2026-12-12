@@ -1690,9 +1690,6 @@ def _draw_page_background(screen, theme="menu", playing=False):
         elif theme == "perso":
             _draw_perso_background(screen, t)
 
-    if theme != "menu":
-        _draw_game_brand(screen, t, compact=True)
-
     _draw_luxury_frame(screen, frame, frame2)
 
 
@@ -1837,7 +1834,6 @@ def draw_exceptional_skin_background(screen, active_tab="skin"):
 
     # Bordure lumineuse subtile coordonnée à l'onglet
     _draw_luxury_frame(screen, c_main, c_gold)
-    _draw_game_brand(screen, t, compact=True)
 
 
 def draw_light_gallery_background(screen, active_tab="skin"):

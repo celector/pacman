@@ -54,7 +54,12 @@ def _normalize_settings(data):
             key = raw_controls.get(name)
             if isinstance(key, int) and key > 0:
                 controls[name] = key
-    use_joystick = bool(data.get("use_joystick", DEFAULT_SETTINGS["use_joystick"]))
+    if "use_joystick" in data:
+        use_joystick = bool(data.get("use_joystick"))
+    else:
+        # Premier lancement : Mobile auto si appareil tactile / téléphone
+        from game.joystick_ui import detect_mobile
+        use_joystick = detect_mobile()
     return {
         "music_volume": music_volume,
         "sfx_volume": sfx_volume,
@@ -85,7 +90,6 @@ def save_settings(settings):
 
 def reset_controls(settings):
     settings["controls"] = DEFAULT_CONTROLS.copy()
-    settings["use_joystick"] = False
     return settings
 
 
@@ -132,10 +136,6 @@ def can_bind_key(key_code):
 
 
 def apply_control_preset(settings, preset):
-    if preset == "joystick":
-        settings["use_joystick"] = True
-        return settings
-    settings["use_joystick"] = False
     if preset == "zqsd":
         settings["controls"] = {
             "up": int(pygame.K_z),
@@ -145,6 +145,12 @@ def apply_control_preset(settings, preset):
         }
     else:
         settings["controls"] = DEFAULT_CONTROLS.copy()
+    return settings
+
+
+def toggle_mobile_mode(settings):
+    """Bascule mode Mobile (joystick) ↔ PC (clavier)."""
+    settings["use_joystick"] = not bool(settings.get("use_joystick"))
     return settings
 
 

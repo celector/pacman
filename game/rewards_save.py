@@ -255,6 +255,34 @@ def draw_prize_star(screen, cx, cy, outer, fill=(255, 196, 40), edge=(255, 244, 
     gloss = max(2, outer // 6)
     pygame.draw.circle(screen, (255, 252, 220), (int(cx - outer * 0.16), int(cy - outer * 0.2)), gloss)
 
+
+def draw_starr_tap_pips(
+    screen,
+    clicks_remaining,
+    *,
+    total=5,
+    y=None,
+    fill=(255, 210, 55),
+    empty=(55, 58, 72),
+    radius=14,
+):
+    """5 ronds de progression façon Brawl Stars (remplis = taps déjà faits)."""
+    total = max(1, int(total))
+    remaining = max(0, min(total, int(clicks_remaining)))
+    used = total - remaining
+    cy = WINDOW_HEIGHT - 42 if y is None else int(y)
+    gap = radius * 2 + 16
+    total_w = total * radius * 2 + (total - 1) * 16
+    x0 = WINDOW_WIDTH // 2 - total_w // 2 + radius
+    for i in range(total):
+        cx = x0 + i * gap
+        lit = i < used
+        pygame.draw.circle(screen, (12, 14, 20), (cx + 2, cy + 2), radius)
+        pygame.draw.circle(screen, fill if lit else empty, (cx, cy), radius)
+        pygame.draw.circle(screen, (255, 245, 200) if lit else (120, 125, 140), (cx, cy), radius, 2)
+        if lit:
+            pygame.draw.circle(screen, (255, 252, 230), (cx - 4, cy - 4), max(2, radius // 4))
+
 def _roll_reward_kind(rng):
     kind = rng.choice(REWARD_KIND_ORDER)
     if kind != "skin":
@@ -444,7 +472,8 @@ def _reward_card_rects(page=0):
     return rects
 
 def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked=False,
-                     accounts=None, current_account_index=None, streak_page=None):
+                     accounts=None, current_account_index=None, streak_page=None,
+                     star_open_taps=None, star_open_color=None, star_punch_timer=0):
     """Coffre du jour et route de série (1 récompense par jour : J1, J2, J3, ...)."""
     _draw_page_background(screen, "rewards")
     if streak_claimed_milestones is None:
@@ -460,19 +489,25 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
 
     claimable = can_claim_daily_reward(last_daily_reward_date)
     claim_button = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
-    card_fill = (24, 28, 48) if claimable else (32, 32, 40)
+    opening = star_open_taps is not None
+    card_fill = (24, 28, 48) if (claimable or opening) else (32, 32, 40)
     pygame.draw.rect(screen, card_fill, claim_button, border_radius=18)
-    border = (255, 196, 40) if claimable else (90, 90, 100)
+    border = (255, 196, 40) if (claimable or opening) else (90, 90, 100)
     pygame.draw.rect(screen, border, claim_button, 4, border_radius=18)
-    pulse = 1.0 + (0.06 * math.sin(pygame.time.get_ticks() / 220.0) if claimable else 0.0)
-    star_fill = prize_color if claimable else (120, 110, 80)
+    pulse = 1.0 + (0.06 * math.sin(pygame.time.get_ticks() / 220.0) if (claimable or opening) else 0.0)
+    star_fill = (star_open_color or prize_color) if (claimable or opening) else (120, 110, 80)
+    punch = max(0, int(star_punch_timer or 0))
+    punch_scale = 1.0 + (0.18 * punch / 8.0 if punch else 0.0)
     draw_prize_star(
         screen, claim_button.centerx, claim_button.y + 58,
-        int(36 * pulse), star_fill, spin=pygame.time.get_ticks() / 900.0,
+        int(36 * pulse * punch_scale), star_fill, spin=pygame.time.get_ticks() / 900.0,
     )
     font_button = pygame.font.Font(None, 26)
     font_small = pygame.font.Font(None, 22)
-    if claimable:
+    if opening:
+        head = font_button.render("…", True, WHITE)
+        sub = font_small.render(prize_text, True, star_fill)
+    elif claimable:
         head = font_button.render("OUVRIR", True, WHITE)
         sub = font_small.render(prize_text, True, prize_color)
     else:
@@ -553,11 +588,43 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
             pygame.draw.rect(screen, WHITE, rect, 2, border_radius=6)
             text = font_bonus.render(label, True, WHITE)
             screen.blit(text, text.get_rect(center=rect.center))
+
+    # Ouverture d'étoile façon Brawl Stars : overlay + 5 ronds, clic partout
+    if opening:
+        dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 160))
+        screen.blit(dim, (0, 0))
+        t = pygame.time.get_ticks() / 1000.0
+        punch = max(0, int(star_punch_timer or 0))
+        punch_scale = 1.0 + (0.22 * punch / 8.0 if punch else 0.0)
+        idle = 1.0 + 0.05 * math.sin(t * 4.2)
+        shake_x = int((punch % 3 - 1) * 4) if punch else 0
+        shake_y = int(((punch // 2) % 3 - 1) * 3) if punch else 0
+        cx = WINDOW_WIDTH // 2 + shake_x
+        cy = WINDOW_HEIGHT // 2 - 20 + shake_y
+        open_color = star_open_color or prize_color
+        rad = int(90 * idle * punch_scale)
+        glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (*open_color[:3], 60), (cx, cy), rad + 40)
+        screen.blit(glow, (0, 0))
+        draw_prize_star(screen, cx, cy, rad, open_color, spin=t * (2.6 if punch else 1.2))
+        if punch > 0:
+            for i in range(10):
+                ang = t * 8 + i * (math.pi / 5)
+                dist = rad + 20 + (8 - punch) * 4
+                pygame.draw.circle(
+                    screen, open_color,
+                    (int(cx + math.cos(ang) * dist), int(cy + math.sin(ang) * dist)),
+                    max(2, 5 - punch // 2),
+                )
+        draw_starr_tap_pips(screen, star_open_taps, total=5, fill=open_color)
+        retour_button = draw_retour_button(screen)
+
     return (
         retour_button,
-        claim_button if claimable else None,
-        milestone_rects,
-        bonus_rects,
+        claim_button if claimable and not opening else None,
+        milestone_rects if not opening else [],
+        bonus_rects if not opening else {},
     )
 
 def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None, streak_page=None):
