@@ -5,11 +5,15 @@ import os
 import pygame
 
 # Initialisation de Pygame
-pygame.mixer.pre_init(44100, -16, 2, 2048)
+pygame.mixer.pre_init(44100, -16, 2, 1024)
 
 pygame.init()
 
-pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=2048)
+try:
+    pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=1024)
+    pygame.mixer.set_num_channels(24)
+except pygame.error:
+    pass
 
 # Constantes
 CELL_SIZE = 30

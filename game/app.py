@@ -697,8 +697,15 @@ def main():
     inventaire_start_button = None
     inventaire_difficulty_button = None
     inventaire_before_game = False  # Variable pour savoir si on est dans l'inventaire avant de commencer la partie
-    music = MusicManager(volume=game_settings["music_volume"])
+    music = MusicManager(
+        volume=game_settings["music_volume"],
+        sfx_volume=game_settings.get("sfx_volume", 0.6),
+    )
+    music._sfx.preload()
     preload_tracks_async()
+
+    def play_game_sfx(name, min_interval_ms=0):
+        music.play_sfx(name, game_settings.get("sfx_volume", 0.6), min_interval_ms=min_interval_ms)
     shop_retour_button = None
     shop_gadget_button = None
     shop_pouvoir_button = None
@@ -1737,6 +1744,7 @@ def main():
         won = False
         level_transition = False
         current_state = RANKED_RESULT_MENU
+        music.play_sfx("victory" if player_won else "defeat", game_settings.get("sfx_volume", 0.6))
 
     def start_ranked_arena():
         nonlocal arena_match, current_state, is_ranked_mode, is_ranked_arena
@@ -1829,6 +1837,10 @@ def main():
         arena_match = None
         is_ranked_arena = False
         current_state = RANKED_RESULT_MENU
+        music.play_sfx(
+            "victory" if ranked_result_info.get("won") else "defeat",
+            game_settings.get("sfx_volume", 0.6),
+        )
 
     def creative_cell_is_empty(maze, ghosts, spawn, x, y):
         if find_creative_ghost_index(ghosts, x, y) is not None:
@@ -1971,6 +1983,7 @@ def main():
 
     running = True
     while running:
+        _frame_prev_state = current_state
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 local_concours_searcher.stop()
@@ -3762,12 +3775,14 @@ def main():
                                                                 login_streak, last_login_date, streak_claimed_milestones, game_character,
                                                                 owned_skins, owned_accessories, equipped_accessories,
                                                             )
+                                                        play_game_sfx("ui_buy")
                                                         reward_animations.append({
                                                             'text': "Acheté !",
                                                             'x': WINDOW_WIDTH // 2, 'y': WINDOW_HEIGHT // 2,
                                                             'color': (60, 180, 90), 'timer': 0,
                                                         })
                                                 else:
+                                                    play_game_sfx("ui_error")
                                                     reward_animations.append({
                                                         'text': "Pas assez de ressources",
                                                         'x': WINDOW_WIDTH // 2, 'y': WINDOW_HEIGHT // 2,
@@ -3845,34 +3860,46 @@ def main():
                             game_settings["music_volume"] = max(0.0, game_settings["music_volume"] - 0.05)
                             music.set_volume(game_settings["music_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_click")
                         elif ui.get("music_plus") and ui["music_plus"].collidepoint(mouse_pos):
                             game_settings["music_volume"] = min(1.0, game_settings["music_volume"] + 0.05)
                             music.set_volume(game_settings["music_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_click")
                         elif ui.get("music_bar") and ui["music_bar"].collidepoint(mouse_pos):
                             rel = (mouse_pos[0] - ui["music_bar"].x) / max(1, ui["music_bar"].width)
                             game_settings["music_volume"] = max(0.0, min(1.0, rel))
                             music.set_volume(game_settings["music_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_click")
                         elif ui.get("sfx_minus") and ui["sfx_minus"].collidepoint(mouse_pos):
                             game_settings["sfx_volume"] = max(0.0, game_settings["sfx_volume"] - 0.05)
+                            music.set_sfx_volume(game_settings["sfx_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_buy")
                         elif ui.get("sfx_plus") and ui["sfx_plus"].collidepoint(mouse_pos):
                             game_settings["sfx_volume"] = min(1.0, game_settings["sfx_volume"] + 0.05)
+                            music.set_sfx_volume(game_settings["sfx_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_buy")
                         elif ui.get("sfx_bar") and ui["sfx_bar"].collidepoint(mouse_pos):
                             rel = (mouse_pos[0] - ui["sfx_bar"].x) / max(1, ui["sfx_bar"].width)
                             game_settings["sfx_volume"] = max(0.0, min(1.0, rel))
+                            music.set_sfx_volume(game_settings["sfx_volume"])
                             save_settings(game_settings)
+                            play_game_sfx("ui_buy")
                         elif ui.get("preset_arrows") and ui["preset_arrows"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "arrows")
                             save_settings(game_settings)
+                            play_game_sfx("ui_click")
                         elif ui.get("preset_zqsd") and ui["preset_zqsd"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "zqsd")
                             save_settings(game_settings)
+                            play_game_sfx("ui_click")
                         elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
                             reset_controls(game_settings)
                             save_settings(game_settings)
+                            play_game_sfx("ui_back")
                         else:
                             for action, rect in (ui.get("control_bind_rects") or {}).items():
                                 if rect.collidepoint(mouse_pos):
@@ -3963,6 +3990,7 @@ def main():
                             reroll_daily_reward(accounts, current_account_index)
                             if login_streak >= SIECL_DAYS_NEEDED:
                                 unlock_trophy(TROPHY_SECRET_SIECL, "Un siècle")
+                            play_game_sfx("reward_chest")
                             push_starr_reward(reward_animations, prize_text, prize_color)
                             if current_account_index is not None:
                                 auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
@@ -4006,6 +4034,7 @@ def main():
                                                 owned_skins, accounts, current_account_index,
                                             )
                                             streak_claimed_milestones.append(day_req)
+                                            play_game_sfx("reward_chest")
                                             push_starr_reward(reward_animations, prize_text, prize_color)
                                             if current_account_index is not None:
                                                 auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
@@ -4848,6 +4877,8 @@ def main():
                                 place_item_in_grid_or_bag(inventaire_items, 'mur', 'Mur')
                                 shop_purchase_made = True
 
+                        if shop_purchase_made:
+                            play_game_sfx("ui_buy")
                         if shop_purchase_made and current_account_index is not None:
                             auto_save_account_data(
                                 current_account_index, pouvoir_items, gadget_items, objet_items,
@@ -4959,6 +4990,8 @@ def main():
                             # Si on clique gauche ailleurs (pas sur un bouton), effacer la description
                             item_description = None
 
+                        if shop_purchase_made:
+                            play_game_sfx("ui_buy")
                         if shop_purchase_made and current_account_index is not None:
                             auto_save_account_data(
                                 current_account_index, pouvoir_items, gadget_items, objet_items,
@@ -5112,6 +5145,8 @@ def main():
                             # Si on clique gauche ailleurs (pas sur un bouton), effacer la description
                             item_description = None
 
+                        if shop_purchase_made:
+                            play_game_sfx("ui_buy")
                         if shop_purchase_made and current_account_index is not None:
                             auto_save_account_data(
                                 current_account_index, pouvoir_items, gadget_items, objet_items,
@@ -5229,6 +5264,8 @@ def main():
                             # Si on clique gauche ailleurs (pas sur un bouton), effacer la description
                             item_description = None
 
+                        if shop_purchase_made:
+                            play_game_sfx("ui_buy")
                         if shop_purchase_made and current_account_index is not None:
                             auto_save_account_data(
                                 current_account_index, pouvoir_items, gadget_items, objet_items,
@@ -5676,6 +5713,7 @@ def main():
                                     )
                                     if gadget_type == 'lave' and not fire_active:
                                         # Activer la lave (durée calculée selon si "flamme" est équipé)
+                                        play_game_sfx("fire_whoosh")
                                         fire_active = True
                                         fire_timer = calculate_fire_duration(inventaire_items, FIRE_DURATION)
                                         # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
@@ -5691,6 +5729,7 @@ def main():
                                             gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                                     elif gadget_type == 'feu' and not fire_active:
                                         # Activer le feu (durée calculée selon si "flamme" est équipé)
+                                        play_game_sfx("fire_whoosh")
                                         fire_active = True
                                         fire_timer = calculate_fire_duration(inventaire_items, FIRE_DURATION)
                                         # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
@@ -5706,6 +5745,7 @@ def main():
                                             gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                                     elif gadget_type == 'explosion':
                                         # Activer l'explosion : tuer tous les fantômes (sans donner de couronnes)
+                                        play_game_sfx("explosion")
                                         for ghost in ghosts:
                                             # Ne tuer que les fantômes normaux (pas inoffensifs, pas déjà disparus)
                                             if not ghost.harmless and not ghost_is_out(ghost):
@@ -5728,6 +5768,7 @@ def main():
                                         # le fantôme ne meurt que lorsque le projectile le touche
                                         target_ghost = find_nearest_tir_target(pacman, ghosts)
                                         if target_ghost is not None:
+                                            play_game_sfx("laser_shot")
                                             push_tir_fx(tir_fx, pacman, target_ghost)
                                         
                                         # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
@@ -5743,6 +5784,7 @@ def main():
                                             gadget_cooldown_max = std_gadget_cd or GADGET_COOLDOWN_DURATION
                                     elif gadget_type == 'vision x':
                                         # Activer Vision X : faire disparaître tous les fantômes d'indigestion
+                                        play_game_sfx("vision_x")
                                         activate_vision_x(ghosts)
                                         vision_cd = calculate_vision_x_cooldown(
                                             60 * BASE_FPS, capacite_items, inventaire_items
@@ -5774,6 +5816,7 @@ def main():
                                         
                                         # Tuer définitivement le fantôme ciblé (le retirer de la liste)
                                         if target_ghost is not None:
+                                            play_game_sfx("ghost_death_instant")
                                             # En mode aventure, supprimer le fantôme définitivement (pas de réapparition)
                                             ghosts.remove(target_ghost)
                                             # Ajouter des points mais pas de couronnes
@@ -5792,6 +5835,7 @@ def main():
                                             mort_cooldown_max = std_mort_cd or MORT_COOLDOWN_DURATION
                                     elif gadget_type == 'bombe téléguidée' and not bombe_active:
                                         # Activer la bombe téléguidée : arrêter Pacman et créer une bombe
+                                        play_game_sfx("bomb_arm")
                                         bombe_active = True
                                         bombe_x = pacman.x
                                         bombe_y = pacman.y
@@ -5818,6 +5862,7 @@ def main():
                                             if maze[pacman.y][pacman.x] != 1:  # Pas un mur
                                                 # Poser le piège à la position de Pacman
                                                 pieges[(pacman.x, pacman.y)] = True
+                                                play_game_sfx("trap_place")
                                                 # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
                                                 if has_double_gadget:
                                                     gadget_use_count += 1
@@ -5834,6 +5879,7 @@ def main():
                                         dest = best_tp_destination(maze, pacman, ghosts, fire_tiles)
                                         if dest is not None:
                                             pacman.x, pacman.y = dest
+                                            play_game_sfx("portal_enter")
                                             if has_double_gadget:
                                                 gadget_use_count += 1
                                                 if gadget_use_count % 2 == 1:
@@ -5853,15 +5899,18 @@ def main():
                                                     # 1ère utilisation : poser le premier portail
                                                     portal1_pos = (pacman.x, pacman.y)
                                                     portal_use_count = 1
+                                                    play_game_sfx("portal_appear")
                                                 elif portal_use_count == 1:
                                                     # 2ème utilisation : poser le deuxième portail
                                                     portal2_pos = (pacman.x, pacman.y)
                                                     portal_use_count = 2
+                                                    play_game_sfx("portal_appear")
                                                 elif portal_use_count == 2:
                                                     # 3ème utilisation : enlever les portails
                                                     portal1_pos = None
                                                     portal2_pos = None
                                                     portal_use_count = 0
+                                                    play_game_sfx("ui_back")
                                                 # Gérer le temps de recharge avec "double gadget" (alternance recharge instantanée/normale)
                                                 if has_double_gadget:
                                                     gadget_use_count += 1
@@ -5888,6 +5937,7 @@ def main():
                                                     if maze[pacman.y][pacman.x] != 1:  # Pas déjà un mur
                                                         maze[pacman.y][pacman.x] = 1  # Créer le mur
                                                         update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
+                                                        play_game_sfx("wall_place")
                                                         # Convertir mur_pos en liste si nécessaire
                                                         if mur_pos is None:
                                                             mur_pos = []
@@ -5927,6 +5977,7 @@ def main():
                                                     if maze[pacman.y][pacman.x] != 1:  # Pas déjà un mur
                                                         maze[pacman.y][pacman.x] = 1  # Créer le mur
                                                         update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
+                                                        play_game_sfx("wall_place")
                                                         mur_pos = (pacman.x, pacman.y)
                                                         mur_use_count = 1
                                                 elif mur_use_count == 1:
@@ -6530,6 +6581,16 @@ def main():
                         if move is not None:
                             pacman.set_direction(move)
         
+        if current_state != _frame_prev_state:
+            if current_state in (GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME):
+                play_game_sfx("game_start", min_interval_ms=250)
+            elif current_state in (MENU, START_MENU) and _frame_prev_state not in (START_MENU,):
+                play_game_sfx("ui_back", min_interval_ms=90)
+            elif current_state == SHOP and _frame_prev_state in (SHOP_GADGET, SHOP_POUVOIR, SHOP_OBJET, SHOP_CAPACITE, VENTE, BOUTIQUE):
+                play_game_sfx("ui_back", min_interval_ms=90)
+            elif current_state != RANKED_RESULT_MENU:
+                play_game_sfx("ui_click", min_interval_ms=70)
+
         sync_equipment_trophies()
 
         if current_state == GHOST_MODE and ghost_hunt is not None:
@@ -6683,6 +6744,7 @@ def main():
                     
                     # Si le timer arrive à 0, faire exploser la bombe
                     if bombe_timer <= 0:
+                        play_game_sfx("explosion")
                         # Bonus "bonbe" (toujours actif si acheté)
                         bonbe_level = capacite_items.count("bonbe") if capacite_items else 0
                         explosion_radius_bonus = bonbe_level  # +1 case de rayon par niveau
@@ -6816,9 +6878,11 @@ def main():
                         if (pacman.x, pacman.y) == portal1_pos:
                             # Téléporter vers le portail 2
                             pacman.x, pacman.y = portal2_pos
+                            play_game_sfx("portal_enter", min_interval_ms=180)
                         elif (pacman.x, pacman.y) == portal2_pos:
                             # Téléporter vers le portail 1
                             pacman.x, pacman.y = portal1_pos
+                            play_game_sfx("portal_enter", min_interval_ms=180)
 
                     # Portail de sortie (objectif de niveau)
                     portal_level_clear = False
@@ -7060,6 +7124,7 @@ def main():
                     maze[pacman.y][pacman.x] = 0
                     update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
                     score += 10
+                    music.play_pellet(game_settings.get("sfx_volume", 0.6))
                     progress_daily_quest("eat_dots", 1, save_now=False)
                     gameplay_tuto.on_dot_eaten()
                     # Gagner un jeton pour chaque point mangé (2 si pièce mythique équipée) - sauf en mode aventure
@@ -7076,6 +7141,7 @@ def main():
                     if crit_ok:
                         is_rainbow_critique = True
                         rainbow_timer = RAINBOW_CRIT_DURATION
+                        play_game_sfx("critique", min_interval_ms=140)
                         if not is_adventure_mode and crit_pacoins:
                             add_run_pacoins(crit_pacoins)
                         reward_animations.append({
@@ -7091,6 +7157,7 @@ def main():
                     )
                     if random.random() < indigestion_chance and not has_indigestion:
                         # Indigestion : perdre 10 jetons et devenir vert pendant 1 minute
+                        play_game_sfx("indigestion", min_interval_ms=300)
                         jeton_count = max(0, jeton_count - 10)
                         has_indigestion = True
                         indigestion_timer = 600  # 1 minute (60 secondes = 600 frames à 10 FPS)
@@ -7150,6 +7217,7 @@ def main():
                         # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
                         if lives < current_max_lives and difficulty != "difficile" and difficulty != "hardcore":
                             lives += 1
+                            play_game_sfx("extra_life", min_interval_ms=250)
                         # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
                         if not is_adventure_mode:
                             jeton_poche += jeton_count
@@ -7251,6 +7319,7 @@ def main():
                         else:
                             level_transition = True
                             level_transition_timer = 60  # 2 secondes de transition
+                            play_game_sfx("level_up")
                             # Sauvegarder l'état de l'indigestion avant de passer au niveau suivant
                             indigestion_active = has_indigestion and indigestion_timer > 0
                             saved_indigestion_timer = indigestion_timer
@@ -7393,6 +7462,7 @@ def main():
                     if crit_ok:
                         is_rainbow_critique = True
                         rainbow_timer = RAINBOW_CRIT_DURATION
+                        play_game_sfx("critique", min_interval_ms=140)
                         if not is_adventure_mode and crit_pacoins:
                             add_run_pacoins(crit_pacoins)
                         reward_animations.append({
@@ -7415,6 +7485,7 @@ def main():
                         # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
                         if lives < current_max_lives and difficulty != "difficile" and difficulty != "hardcore":
                             lives += 1
+                            play_game_sfx("extra_life", min_interval_ms=250)
                         # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
                         if not is_adventure_mode:
                             jeton_poche += jeton_count
@@ -7436,6 +7507,7 @@ def main():
                         crown_count = 0
                     
                     # Orbe = explosion + éclair (Orbe+ agrandit la zone, ne casse pas les murs)
+                    play_game_sfx("orbe_blast", min_interval_ms=80)
                     blast_r = calculate_orbe_blast_radius(capacite_items)
                     blast_score, blast_crowns, blast_kills, hit_pos = apply_orbe_blast(
                         ghosts, pacman.x, pacman.y, blast_r, is_adventure_mode=is_adventure_mode
@@ -7462,6 +7534,7 @@ def main():
                                 maze[check_y][check_x] = 0
                                 update_maze_cell_display(maze, check_x, check_y, is_adventure_mode)
                                 score += 10
+                                music.play_pellet(game_settings.get("sfx_volume", 0.6))
                                 progress_daily_quest("eat_dots", 1, save_now=False)
                                 # Gagner un jeton pour chaque point mangé (2 si pièce mythique équipée) - sauf en mode aventure
                                 if not is_adventure_mode:
@@ -7492,6 +7565,7 @@ def main():
                                 )
                                 if random.random() < indigestion_chance and not has_indigestion:
                                     # Indigestion : perdre 10 jetons et devenir vert pendant 1 minute
+                                    play_game_sfx("indigestion", min_interval_ms=300)
                                     jeton_count = max(0, jeton_count - 10)
                                     has_indigestion = True
                                     indigestion_timer = 600  # 1 minute (60 secondes = 600 frames à 10 FPS)
@@ -7769,6 +7843,7 @@ def main():
                                     jeton_count = 0
                                     crown_count = 0
                                 # Orbe (longue vue) = explosion + éclair
+                                play_game_sfx("orbe_blast", min_interval_ms=80)
                                 blast_r = calculate_orbe_blast_radius(capacite_items)
                                 blast_score, blast_crowns, blast_kills, hit_pos = apply_orbe_blast(
                                     ghosts, pacman.x, pacman.y, blast_r, is_adventure_mode=is_adventure_mode
@@ -7789,6 +7864,7 @@ def main():
                 # Toutes les pastilles mangées → le portail apparaît (sans notif)
                 if count_pellets(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
                     place_exit_portal(maze, avoid_positions=[(pacman.x, pacman.y)])
+                    play_game_sfx("portal_appear")
                     gameplay_tuto.on_portal_appeared()
                 
                 # Niveau suivant seulement via le portail
@@ -7837,6 +7913,8 @@ def main():
                         jeton_poche += 500  # Gagner 500 pacoins
                     level_transition = True
                     level_transition_timer = 60  # 2 secondes de transition
+                    if not won:
+                        play_game_sfx("level_up")
                     # Sauvegarder l'état de l'indigestion avant de passer au niveau suivant
                     indigestion_active = has_indigestion and indigestion_timer > 0
                     saved_indigestion_timer = indigestion_timer
@@ -8023,6 +8101,7 @@ def main():
                             ghost.immobilized_timer = PIEGE_IMMOBILISATION_DURATION + piquant_bonus  # 10 secondes + bonus
                             # Retirer le piège après activation (un piège ne peut être utilisé qu'une fois)
                             del pieges[ghost_pos]
+                            play_game_sfx("trap_snap", min_interval_ms=150)
                     
                     # Décrémenter le timer d'immobilisation
                     if ghost.immobilized_timer > 0:
@@ -8121,6 +8200,7 @@ def main():
                                 ghosts.remove(ghost)
                                 continue  # Passer au fantôme suivant
                             # Manger le fantôme vulnérable avec longue vue (mode normal)
+                            music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
                             score += 300
                             if difficulty == "facile":
                                 jeton_threshold = 100
@@ -8188,9 +8268,11 @@ def main():
                                 if ghost.hits_taken >= ghost.hits_required:
                                     # Marquer le fantôme pour suppression (on le supprimera après la boucle)
                                     # Ne pas enregistrer dans ghost_timers pour qu'il ne réapparaisse pas
+                                    music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
                                     ghosts_to_remove.append(ghost)
                                     register_ghost_kill()
                                 else:
+                                    play_game_sfx("trap_snap", min_interval_ms=120)
                                     # Le fantôme n'est pas encore mort, juste rendre non-vulnérable temporairement
                                     ghost.vulnerable = False
                                     # Réinitialiser la position du fantôme à sa position de départ
@@ -8198,6 +8280,7 @@ def main():
                                     ghost.y = ghost.start_y
                                 continue  # Passer au fantôme suivant
                             # Pacman mange le fantôme — disparition 5 s sur place (mode normal)
+                            music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
                             score += 300  # 200 points de base + 100 points bonus
                             vulnerable_ghosts_eaten_this_game += 1  # Compter le fantôme mangé
                             register_ghost_kill()
@@ -8238,6 +8321,7 @@ def main():
                             if has_skin_bleu and ghost.color == BLUE:
                                 ghost_friend_still.add(id(ghost))
                                 note_ghost_friend_touch(id(ghost))
+                                play_game_sfx("skin_dodge", min_interval_ms=350)
                                 continue  # Passer au fantôme suivant sans perdre de vie
                             # Vérifier si "skin orange" est équipé et si le fantôme est orange
                             if has_skin_orange and ghost.color == (255, 165, 0):  # ORANGE
@@ -8245,6 +8329,7 @@ def main():
                                 if random.random() < 0.85:
                                     ghost_friend_still.add(id(ghost))
                                     note_ghost_friend_touch(id(ghost))
+                                    play_game_sfx("skin_dodge", min_interval_ms=350)
                                     continue  # Passer au fantôme suivant sans perdre de vie
                                 # Sinon, Pacman meurt (15% de chance)
                             # Vérifier si "skin rose" est équipé et si le fantôme est rose
@@ -8253,6 +8338,7 @@ def main():
                                 if random.random() < 0.75:
                                     ghost_friend_still.add(id(ghost))
                                     note_ghost_friend_touch(id(ghost))
+                                    play_game_sfx("skin_dodge", min_interval_ms=350)
                                     continue  # Passer au fantôme suivant sans perdre de vie
                                 # Sinon, Pacman meurt (25% de chance)
                             # Vérifier si "skin rouge" est équipé et si le fantôme est rouge
@@ -8261,6 +8347,7 @@ def main():
                                 if random.random() < 0.50:
                                     ghost_friend_still.add(id(ghost))
                                     note_ghost_friend_touch(id(ghost))
+                                    play_game_sfx("skin_dodge", min_interval_ms=350)
                                     continue  # Passer au fantôme suivant sans perdre de vie
                                 # Sinon, Pacman meurt (50% de chance)
                             # Pacman est touché par un fantôme normal
@@ -8291,6 +8378,7 @@ def main():
                         ghost_timers = {}  # Réinitialiser les timers de réapparition
                         level_transition = True
                         level_transition_timer = 60  # 2 secondes de transition
+                        play_game_sfx("level_up")
         
         # Récupérer les paiements du marché joueur (ventes réalisées par d'autres instances)
         if current_account_index is not None and current_state in (MENU, SKIN_MENU, POCHE, SHOP):

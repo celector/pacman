@@ -10,6 +10,8 @@ import uuid
 
 import pygame
 
+from game.sfx import play_ghost_eat_sfx, play_pellet_sfx, play_sfx
+
 MAGIC = "ORBERUSH_LOCAL_v1"
 UDP_PORT = 27182
 HEARTBEAT_DIR = os.path.join(tempfile.gettempdir(), "orberush_concours")
@@ -393,6 +395,9 @@ class LocalConcoursMatch:
                 p["pellets"] += 1
                 if cell == 3:
                     self.vulnerable_until = now + POWER_SECONDS
+                    play_sfx("orbe_blast", min_interval_ms=100)
+                else:
+                    play_pellet_sfx()
         living = [p for p in self.players if p["lives"] > 0 and now >= p["dead_until"]]
         vuln = now < self.vulnerable_until
         for g in self.ghosts:
@@ -413,11 +418,13 @@ class LocalConcoursMatch:
                     if vuln:
                         p["score"] += 200
                         g["x"], g["y"] = g["sx"], g["sy"]
+                        play_ghost_eat_sfx()
                     else:
                         self._kill_player(p, now)
         self._check_end()
 
     def _kill_player(self, player, now):
+        play_sfx("arena_ko", min_interval_ms=150)
         player["dx"] = player["dy"] = 0
         player["x"], player["y"] = player["sx"], player["sy"]
         if self.mode == MODE_EQUIPE:

@@ -117,7 +117,7 @@ def _bot_game_data(account):
     return game_data
 
 def _bot_build_maze(rng):
-    """Labyrinthe jouable : murs, pastilles, une orbe, un spawn et des fantômes."""
+    """Labyrinthe jouable avec boucles, pastilles, orbes, spawn sûr et fantômes éloignés."""
     maze = [[CREATIVE_TILE_WALL for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
     stack = [(1, 1)]
     maze[1][1] = CREATIVE_TILE_PATH
@@ -135,23 +135,54 @@ def _bot_build_maze(rng):
         maze[y + dy // 2][x + dx // 2] = CREATIVE_TILE_PATH
         maze[ny][nx] = CREATIVE_TILE_PATH
         stack.append((nx, ny))
+    # Ouvrir des boucles pour éviter les culs-de-sac impossibles face aux fantômes
+    separators = []
+    for y in range(1, GRID_HEIGHT - 1):
+        for x in range(1, GRID_WIDTH - 1):
+            if maze[y][x] != CREATIVE_TILE_WALL:
+                continue
+            horiz = maze[y][x - 1] == CREATIVE_TILE_PATH and maze[y][x + 1] == CREATIVE_TILE_PATH
+            vert = maze[y - 1][x] == CREATIVE_TILE_PATH and maze[y + 1][x] == CREATIVE_TILE_PATH
+            if horiz or vert:
+                separators.append((x, y))
+    rng.shuffle(separators)
+    for x, y in separators[: max(8, len(separators) // 4)]:
+        maze[y][x] = CREATIVE_TILE_PATH
     paths = [(x, y) for y in range(GRID_HEIGHT) for x in range(GRID_WIDTH) if maze[y][x] == CREATIVE_TILE_PATH]
     rng.shuffle(paths)
-    for i, (x, y) in enumerate(paths):
-        if i == 0:
-            maze[y][x] = CREATIVE_TILE_PACGOMME
-        elif i < max(10, len(paths) // 3):
-            maze[y][x] = CREATIVE_TILE_DOT
-    ghost_colors = (list(BLUE), list(RED), list(GHOST_ORANGE), list(GHOST_PINK))
+    spawn = paths[0] if paths else (1, 1)
+    other_paths = [cell for cell in paths if cell != spawn]
+    far_cells = [
+        cell for cell in other_paths
+        if abs(cell[0] - spawn[0]) + abs(cell[1] - spawn[1]) >= 8
+    ]
+    ghost_pool = far_cells if len(far_cells) >= 2 else sorted(
+        other_paths,
+        key=lambda c: abs(c[0] - spawn[0]) + abs(c[1] - spawn[1]),
+        reverse=True,
+    )
+    ghost_colors = (list(BLUE), list(GHOST_ORANGE), list(GHOST_PINK), list(RED))
+    ghost_modes = ("wander", "shy", "patrol", "chase")
     ghosts = []
-    for cell in paths[1:3]:
+    ghost_cells = set()
+    for cell in ghost_pool[:2]:
+        idx = len(ghosts)
         ghosts.append({
             "x": cell[0],
             "y": cell[1],
-            "color": ghost_colors[len(ghosts) % len(ghost_colors)],
-            "mode": rng.choice(("patrol", "chase", "wander")),
+            "color": ghost_colors[idx % len(ghost_colors)],
+            "mode": ghost_modes[idx % len(ghost_modes)],
         })
-    spawn = paths[-1] if len(paths) > 1 else (1, 1)
+        ghost_cells.add(cell)
+    collectible_cells = [cell for cell in other_paths if cell not in ghost_cells]
+    rng.shuffle(collectible_cells)
+    orb_count = min(4, max(2, len(collectible_cells) // 40))
+    dot_cap = max(12, len(collectible_cells) // 3)
+    for i, (x, y) in enumerate(collectible_cells):
+        if i < orb_count:
+            maze[y][x] = CREATIVE_TILE_PACGOMME
+        elif i < orb_count + dot_cap:
+            maze[y][x] = CREATIVE_TILE_DOT
     return maze, ghosts, [spawn[0], spawn[1]]
 
 def _bot_fresh_map_name(used_names, rng):

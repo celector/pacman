@@ -9,11 +9,13 @@ from collections import deque
 
 import pygame
 
+from game.sfx import play_ghost_eat_sfx, play_pellet_sfx, play_sfx
+
 
 DIFF_LIVES = {"facile": 5, "moyen": 2, "difficile": 1, "hardcore": 1}
-FLEE_RADIUS = {"facile": 4, "moyen": 6, "difficile": 7, "hardcore": 8}
+FLEE_RADIUS = {"facile": 3, "moyen": 5, "difficile": 6, "hardcore": 7}
 AI_LADDER = ["feu", "tp", "piège", "tir", "bombe téléguidée", "explosion", "mort"]
-AI_START = {"facile": 0, "moyen": 1, "difficile": 3, "hardcore": 5}
+AI_START = {"facile": 0, "moyen": 1, "difficile": 2, "hardcore": 3}
 AI_CAP = {"facile": 2, "moyen": 3, "difficile": 5, "hardcore": 6}
 AI_POWER = {
     "facile": "longue vue",
@@ -29,9 +31,9 @@ AI_OBJECTS = {
 }
 AI_CAPS = {
     "facile": [],
-    "moyen": ["pacgum"],
-    "difficile": ["pacgum", "lunette", "piquant"],
-    "hardcore": ["pacgum", "pacgum", "gadget", "piquant", "bonbe"],
+    "moyen": [],
+    "difficile": ["lunette", "piquant"],
+    "hardcore": ["pacgum", "piquant"],
 }
 SKIN_SAVE = {
     "skin bleu": 1.0,
@@ -175,7 +177,7 @@ class GhostHunt:
         self.gadget_cd = 0
         self.gadget_cd_max = 1
         self.gadget_uses = 0
-        self.ai_cd = 100
+        self.ai_cd = 140
         self.ai_cd_max = 1
         self.ai_gadget = None
         self.ai_power = None
@@ -195,6 +197,7 @@ class GhostHunt:
         self.traps = {}
         self.walls = []
         self.shots = []
+        self.pending_strikes = []
         self.bombe = None
         self.portal1 = None
         self.portal2 = None
@@ -266,6 +269,7 @@ class GhostHunt:
         self.traps = {}
         self.walls = []
         self.shots = []
+        self.pending_strikes = []
         self.bombe = None
         self.portal1 = None
         self.portal2 = None
@@ -306,13 +310,16 @@ class GhostHunt:
         self.player_flee = 0
         self.stun = 0
         self.shots = []
+        self.pending_strikes = []
         self.bombe = None
         self.grace = self.GRACE_FRAMES
 
     def _lose_life(self, text):
         self._halt = True
         self.shots.clear()
+        self.pending_strikes.clear()
         self.lives -= 1
+        play_sfx("arena_ko", min_interval_ms=150)
         if self.lives <= 0:
             self.over = True
             self.over_text = text
@@ -321,10 +328,11 @@ class GhostHunt:
         self._respawn_positions()
         self.gadget_cd = 0
         self.gadget_cd_max = 1
-        self.ai_cd = max(self.ai_cd, 50)
+        self.ai_cd = max(self.ai_cd, 80)
 
     def _on_level_up(self):
         self.level += 1
+        play_sfx("level_up")
         p = _pm()
         jetons, crowns = p.apply_coffre_level_rewards(self.inventaire, 0, 0)
         self.score += jetons
@@ -361,8 +369,10 @@ class GhostHunt:
         if self.difficulty == "facile":
             return self.tick_i % 2 == 0
         if self.difficulty == "moyen":
-            return self.tick_i % 3 != 0
-        return True
+            return self.tick_i % 5 not in (0, 2)
+        if self.difficulty == "difficile":
+            return self.tick_i % 4 != 0
+        return self.tick_i % 5 != 0
 
     def _away_step(self, actor, threat):
         pos = (actor.x, actor.y)
@@ -465,7 +475,10 @@ class GhostHunt:
         self.maze[y][x] = 0
         p.update_maze_cell_display(self.maze, x, y, False)
         if cell == 3:
+            play_sfx("orbe_blast", min_interval_ms=100)
             self._blast(x, y, hit_player=True, hit_muncher=False)
+        else:
+            play_pellet_sfx()
 
     def _eat(self):
         self._eat_cell(self.muncher.x, self.muncher.y)
@@ -525,6 +538,7 @@ class GhostHunt:
             return False
         if self._skin_save():
             self._notice("SKIN")
+            play_sfx("skin_dodge", min_interval_ms=300)
             return False
         self._lose_life(text)
         return True
@@ -556,6 +570,8 @@ class GhostHunt:
         if crit:
             gain += bonus
             self._notice("CRITIQUE")
+            play_sfx("critique", min_interval_ms=140)
+        play_ghost_eat_sfx()
         self.score += gain
         self.crowns += crowns
         self.catches += 1
@@ -629,8 +645,16 @@ class GhostHunt:
             self._notice("EXPLOSION" if text.startswith("L'EXPLOSION") else "MORT")
             self._catch(gadget=True)
         else:
-            self._fx_at(self.player.x, self.player.y, 2, [(self.player.x, self.player.y)])
-            self._hurt(text)
+            # Frappe télégraphée sur la case actuelle du joueur : esquivable en bougeant
+            self.pending_strikes.append({
+                "x": self.player.x,
+                "y": self.player.y,
+                "timer": 14,
+                "duration": 14,
+                "radius": 1,
+                "text": text,
+            })
+            self._notice("ESQUIVE !" if text.startswith("L'EXPLOSION") else "DANGER !")
         return True
 
     def _launch_shot(self, owner):
@@ -638,12 +662,14 @@ class GhostHunt:
         src = self.player if owner == "player" else self.muncher
         dst = self.muncher if owner == "player" else self.player
         dist = abs(src.x - dst.x) + abs(src.y - dst.y)
-        dur = max(5, min(14, dist + 3))
+        dur = max(8, min(15, dist + 4)) if owner == "ai" else max(5, min(14, dist + 3))
         self.shots.append({
             "sx": src.x * p.CELL_SIZE + p.CELL_SIZE // 2,
             "sy": src.y * p.CELL_SIZE + p.CELL_SIZE // 2,
             "ex": dst.x * p.CELL_SIZE + p.CELL_SIZE // 2,
             "ey": dst.y * p.CELL_SIZE + p.CELL_SIZE // 2,
+            "tx": dst.x,
+            "ty": dst.y,
             "timer": dur,
             "duration": dur,
             "owner": owner,
@@ -655,7 +681,8 @@ class GhostHunt:
         if self.bombe:
             return False
         actor = self.player if owner == "player" else self.muncher
-        self.bombe = {"x": actor.x, "y": actor.y, "t": 100, "owner": owner}
+        fuse = 60 if owner == "ai" else 100
+        self.bombe = {"x": actor.x, "y": actor.y, "t": fuse, "owner": owner}
         if owner == "player":
             self.player.direction = (0, 0)
             self.next_dir = (0, 0)
@@ -746,6 +773,26 @@ class GhostHunt:
         return True
 
     def _cast(self, kind, owner):
+        _sfx_map = {
+            "tp": "portal_enter",
+            "explosion": "explosion",
+            "mort": "ghost_death_instant",
+            "tir": "laser_shot",
+            "bombe téléguidée": "bomb_arm",
+            "feu": "fire_whoosh",
+            "lave": "fire_whoosh",
+            "piège": "trap_place",
+            "portail": "portal_appear",
+            "mur": "wall_place",
+            "vision x": "vision_x",
+            "pacgum": "orbe_blast",
+        }
+        res = self._cast_inner(kind, owner)
+        if res and kind in _sfx_map:
+            play_sfx(_sfx_map[kind], min_interval_ms=100)
+        return res
+
+    def _cast_inner(self, kind, owner):
         if kind == "tp":
             return self._tp(owner)
         if kind == "explosion":
@@ -813,15 +860,20 @@ class GhostHunt:
             self.gadget_cd = cd
             self.gadget_cd_max = max(1, cd)
         else:
+            cd = int(cd * 1.3)
             self.ai_cd = cd
             self.ai_cd_max = max(1, cd)
 
     def _ai_wants(self, kind):
         dist = self._manhattan((self.player.x, self.player.y), (self.muncher.x, self.muncher.y))
-        if kind in ("explosion", "mort", "portail", "mur"):
+        if kind == "explosion":
+            return dist <= 10 and not self.pending_strikes
+        if kind == "mort":
+            return dist <= 8 and not self.pending_strikes
+        if kind in ("portail", "mur"):
             return True
         if kind == "tir":
-            return dist <= 14
+            return dist <= 10
         if kind == "tp":
             return dist <= 6
         if kind == "piège":
@@ -829,7 +881,7 @@ class GhostHunt:
         if kind in ("feu", "lave"):
             return self.trail.get("ai") is None
         if kind == "bombe téléguidée":
-            return self.bombe is None and dist <= 12
+            return self.bombe is None and dist <= 10
         if kind == "vision x":
             return self.decoy is not None or self.indigestion > 0
         return False
@@ -909,9 +961,10 @@ class GhostHunt:
         self.bombe = None
         if not bomb:
             return
+        play_sfx("explosion", min_interval_ms=120)
         owner = bomb["owner"]
         _inv, cap = self._bag(owner)
-        radius = 1 + cap.count("bonbe")
+        radius = 1 if owner == "ai" else (1 + cap.count("bonbe"))
         p = _pm()
         self._fx_at(bomb["x"], bomb["y"], radius + 1)
         for dy in range(-radius, radius + 1):
@@ -931,7 +984,7 @@ class GhostHunt:
         if not self.bombe:
             return
         self.bombe["t"] -= 1
-        if self.bombe["owner"] == "ai":
+        if self.bombe["owner"] == "ai" and self.tick_i % 2 == 0:
             step = _first_step(self.maze, (self.bombe["x"], self.bombe["y"]), (self.player.x, self.player.y))
             if step is not None and self.maze[step[1]][step[0]] != 1:
                 self.bombe["x"], self.bombe["y"] = step
@@ -943,18 +996,31 @@ class GhostHunt:
         for fx in self.shots[:]:
             if fx["owner"] == "player":
                 tx, ty = self.muncher.x, self.muncher.y
-            else:
-                tx, ty = self.player.x, self.player.y
-            fx["ex"] = tx * p.CELL_SIZE + p.CELL_SIZE // 2
-            fx["ey"] = ty * p.CELL_SIZE + p.CELL_SIZE // 2
+                fx["ex"] = tx * p.CELL_SIZE + p.CELL_SIZE // 2
+                fx["ey"] = ty * p.CELL_SIZE + p.CELL_SIZE // 2
             fx["timer"] -= 1
             if fx["timer"] > 0:
                 continue
             self.shots.remove(fx)
             if fx["owner"] == "player":
                 self._catch(gadget=True)
-            else:
+            elif (self.player.x, self.player.y) == (fx.get("tx"), fx.get("ty")):
                 self._hurt("LE TIR T'A TOUCHÉ")
+            if self._halt or self.over:
+                return
+
+    def _tick_pending_strikes(self):
+        for strike in self.pending_strikes[:]:
+            strike["timer"] -= 1
+            if strike["timer"] > 0:
+                continue
+            self.pending_strikes.remove(strike)
+            sx, sy = strike["x"], strike["y"]
+            rad = strike.get("radius", 1)
+            hit = self._manhattan((self.player.x, self.player.y), (sx, sy)) <= rad
+            self._fx_at(sx, sy, rad + 1, [(self.player.x, self.player.y)] if hit else [])
+            if hit:
+                self._hurt(strike["text"])
             if self._halt or self.over:
                 return
 
@@ -1071,6 +1137,9 @@ class GhostHunt:
         self._tick_shots()
         if self._halt or self.over:
             return
+        self._tick_pending_strikes()
+        if self._halt or self.over:
+            return
         self._ai_act()
         if self._halt or self.over:
             return
@@ -1178,7 +1247,17 @@ def draw_ghost_hunt(screen, hunt):
         pygame.draw.circle(screen, (20, 20, 20), (bx, by), 8)
         pygame.draw.circle(screen, (255, 140, 40), (bx, by), 8, 2)
         pygame.draw.line(screen, (255, 180, 60), (bx, by - 8), (bx, by - 14), 2)
+    for strike in hunt.pending_strikes:
+        scx, scy = _cell_center(p, strike["x"], strike["y"])
+        dur = max(1, strike.get("duration", 14))
+        prog = 1.0 - (strike["timer"] / dur)
+        warn_r = int((strike.get("radius", 1) + 0.6) * p.CELL_SIZE)
+        pygame.draw.circle(screen, (255, 60, 60), (scx, scy), warn_r, 3)
+        inner_r = max(4, int(warn_r * prog))
+        pygame.draw.circle(screen, (255, 170, 60), (scx, scy), inner_r, 2)
     for fx in hunt.shots:
+        if fx.get("owner") == "ai":
+            pygame.draw.circle(screen, (255, 70, 70), (int(fx["ex"]), int(fx["ey"])), p.CELL_SIZE // 2, 2)
         p.draw_tir_shot(screen, fx)
     for fx in hunt.orbe_fx[:]:
         if fx.get("kind") == "zap":

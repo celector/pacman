@@ -54,14 +54,14 @@ PRO_LP_TARGET = 1_000_000
 _TIER_DEFS = [
     ("Bronze", (205, 127, 50), 2, 0, 0.55),
     ("Argent", (192, 192, 192), 2, 0, 0.65),
-    ("Or", (255, 215, 0), 3, 1, 0.72),
-    ("Diamant", (120, 200, 255), 3, 1, 0.78),
-    ("Platine", (0, 220, 220), 3, 1, 0.82),
-    ("Mythique", (180, 80, 255), 4, 2, 0.88),
-    ("Legendaire", (255, 140, 40), 4, 2, 0.92),
-    ("Champion", (255, 60, 80), 4, 2, 0.95),
-    ("Maître", (255, 80, 200), 4, 2, 0.97),
-    ("Pro", (255, 220, 90), 4, 3, 0.99),
+    ("Or", (255, 215, 0), 3, 0, 0.72),
+    ("Diamant", (120, 200, 255), 3, 0, 0.78),
+    ("Platine", (0, 220, 220), 3, 0, 0.82),
+    ("Mythique", (180, 80, 255), 4, 1, 0.86),
+    ("Legendaire", (255, 140, 40), 4, 1, 0.89),
+    ("Champion", (255, 60, 80), 4, 1, 0.91),
+    ("Maître", (255, 80, 200), 4, 1, 0.93),
+    ("Pro", (255, 220, 90), 4, 1, 0.95),
 ]
 
 _LEVEL_COUNT = len(_TIER_DEFS) * _DIVISION_COUNT
@@ -128,21 +128,16 @@ def difficulty_from_lp(lp, wins=0, win_streak=0):
     t_ghost = min(1.0, 0.50 * t_rank + 0.40 * t_wins + 0.10 * t_streak)
     t_bot = min(1.0, 0.75 * t_rank + 0.20 * t_wins + 0.05 * t_streak)
 
-    mythique_lvl = 5 * _DIVISION_COUNT
     champion_lvl = 7 * _DIVISION_COUNT
-    extra = 0
-    if level >= champion_lvl or wins >= 35:
-        extra = 2
-    elif level >= mythique_lvl or wins >= 15:
-        extra = 1
+    extra = 1 if (level >= champion_lvl or wins >= 35) else 0
 
     return {
         "scale": t,
-        "ghost_speed": 0.28 + 0.82 * t_ghost,     # ~0.28 → ~1.10 (plus vite avec les wins)
-        "ambush_steps": 2 + int(round(6 * t_ghost)),
-        "chase_accuracy": 0.45 + 0.55 * t_ghost,
-        "bot_skill": 0.25 + 0.75 * t_bot,         # bots bien meilleurs avec le rang
-        "zone_speed": 1.0 + 1.1 * t,
+        "ghost_speed": 0.28 + 0.44 * t_ghost,     # 0.28 → 0.72 (toujours esquivable par le joueur)
+        "ambush_steps": 2 + int(round(3 * t_ghost)),
+        "chase_accuracy": 0.45 + 0.45 * t_ghost,
+        "bot_skill": 0.25 + 0.65 * t_bot,         # bots meilleurs avec le rang sans être parfaits
+        "zone_speed": 1.0 + 0.40 * t,             # 1.00 → 1.40 (zones toujours atteignables)
         "player_extra_ghosts": extra,
     }
 
@@ -332,7 +327,7 @@ def create_ranked_ghosts(maze, lp, ghost_class, colors, wins=0, win_streak=0):
         if color == colors.get("BLUE"):
             g.set_path(maze)
         ghosts.append(g)
-    extra = tier["extra_updates"] + int(diff["scale"] * 2)
+    extra = min(1, tier["extra_updates"])
     return ghosts, extra
 
 

@@ -5,6 +5,8 @@ from collections import deque
 
 import pygame
 
+from game.sfx import play_sfx
+
 from game.modes.ranked_bot import (
     get_tier_info,
     normalize_ranked_stats,
@@ -82,14 +84,14 @@ FALL_ANIM_MS = 750  # durée visuelle de la chute des cases
 def zone_timings(fall_count, zone_speed=1.0):
     """go = rejoindre la zone ; fall = rester dedans. Accélère après 3 et 5 chutes + LP."""
     if fall_count >= 5:
-        go_f, fall_f = int(2.5 * ARENA_FPS), 1 * ARENA_FPS
+        go_f, fall_f = int(3.2 * ARENA_FPS), int(1.5 * ARENA_FPS)
     elif fall_count >= 3:
-        go_f, fall_f = 3 * ARENA_FPS, int(1.5 * ARENA_FPS)
+        go_f, fall_f = int(3.8 * ARENA_FPS), int(1.8 * ARENA_FPS)
     else:
         go_f, fall_f = 5 * ARENA_FPS, 3 * ARENA_FPS
     speed = max(1.0, float(zone_speed))
-    go_f = max(ARENA_FPS, int(go_f / speed))
-    fall_f = max(ARENA_FPS // 2, int(fall_f / speed))
+    go_f = max(int(2.5 * ARENA_FPS), int(go_f / speed))
+    fall_f = max(ARENA_FPS, int(fall_f / speed))
     return go_f, fall_f
 
 
@@ -437,6 +439,8 @@ class ArenaFighter:
             self._draw_at(screen, offset_x - aw, offset_y, cell)
 
     def eliminate(self):
+        if self.alive:
+            play_sfx("arena_ko", min_interval_ms=90)
         self.alive = False
         self.direction = (0, 0)
         self.next_direction = (0, 0)
@@ -745,14 +749,14 @@ class ArenaMatch:
         self.ghosts.append(clone)
 
     def _reassign_orphaned_ghosts(self):
-        """À la mort d'un joueur : son fantôme est tiré au sort (rang Mythique 2)."""
+        """À la mort d'un joueur : son fantôme est réassigné (plafonné pour rester jouable)."""
         player = next((f for f in self.fighters if f.is_player), None)
         living_opps = [f for f in self.fighters if f.alive and not f.is_player]
         high = self._player_at_least_mythique_2()
-        # Sous Mythique 2 : 10 % nous / 20 % par adversaire / reste disparaît
-        # Mythique 2+ : 50 % nous / 10 % par adversaire / reste se duplique sur nous
-        p_us = 0.50 if high else 0.10
-        p_opp = 0.10 if high else 0.20
+        max_player_ghosts = 3
+        player_ghosts = sum(1 for g in self.ghosts if g.target_fighter is player)
+        p_us = 0.35 if high else 0.15
+        p_opp = 0.25 if high else 0.20
 
         orphans = [
             g for g in self.ghosts
@@ -761,17 +765,14 @@ class ArenaMatch:
         to_remove = []
         for ghost in orphans:
             weights = []
-            if player is not None and player.alive:
+            if player is not None and player.alive and player_ghosts < max_player_ghosts:
                 weights.append((p_us, "player", player))
             for opp in living_opps:
                 weights.append((p_opp, "opp", opp))
             assigned = sum(w for w, _, _ in weights)
             remain = max(0.0, 1.0 - assigned)
             if remain > 0:
-                if high and player is not None and player.alive:
-                    weights.append((remain, "duplicate", player))
-                else:
-                    weights.append((remain, "disappear", None))
+                weights.append((remain, "disappear", None))
             if not weights:
                 to_remove.append(ghost)
                 continue
@@ -787,10 +788,10 @@ class ArenaMatch:
             kind, target = chosen[1], chosen[2]
             if kind == "disappear":
                 to_remove.append(ghost)
-            elif kind == "duplicate":
-                self._clone_ghost_on_player(ghost, target)
             else:
                 ghost.target_fighter = target
+                if kind == "player":
+                    player_ghosts += 1
         for ghost in to_remove:
             if ghost in self.ghosts:
                 self.ghosts.remove(ghost)
@@ -805,9 +806,11 @@ class ArenaMatch:
         go_f, _fall_f = zone_timings(self.fall_count, self.diff["zone_speed"])
         self.zone_phase = ZONE_PHASE_GO
         self.zone_timer = go_f
+        play_sfx("lava_warning", min_interval_ms=200)
 
     def _begin_fall(self):
         # Tout sauf les cases de la bonne couleur tombe
+        play_sfx("lava_fall", min_interval_ms=200)
         walkable = set(_walkable_cells(self.maze))
         self.fallen_cells = walkable - self.safe_cells
         _, fall_f = zone_timings(self.fall_count, self.diff["zone_speed"])
