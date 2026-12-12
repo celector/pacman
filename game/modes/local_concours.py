@@ -10,6 +10,7 @@ import uuid
 
 import pygame
 
+from game.backgrounds import _draw_page_background
 from game.sfx import play_ghost_eat_sfx, play_pellet_sfx, play_sfx
 
 MAGIC = "ORBERUSH_LOCAL_v1"
@@ -639,12 +640,16 @@ def _remaining_points(maze):
 
 def draw_local_concours_search(screen, window_width, window_height, elapsed_ms, peer=None, chosen_mode=None, peer_mode=None):
     t = elapsed_ms / 1000.0
-    screen.fill((12, 8, 18))
-    for i in range(18):
-        x = 20 + (i * 73) % (window_width - 40)
-        y = 40 + (i * 41) % (window_height - 80)
-        y = int(y + math.sin(t * 1.4 + i) * 6)
-        pygame.draw.circle(screen, (70, 50, 20) if i % 3 else (120, 90, 30), (x, y), 3)
+    _draw_page_background(screen, "play")
+    if not peer:
+        # Ondes radar subtiles pendant la recherche d'un 2e joueur
+        radar = pygame.Surface((window_width, window_height), pygame.SRCALPHA)
+        rcx, rcy = window_width // 2, window_height // 2
+        for i in range(4):
+            r = int(((t * 80 + i * 68) % 270) + 20)
+            a = int(90 * max(0.0, 1.0 - r / 290.0))
+            pygame.draw.circle(radar, (95, 225, 255, a), (rcx, rcy), r, 2)
+        screen.blit(radar, (0, 0))
 
     retour_button = pygame.Rect(10, 10, 100, 40)
     pygame.draw.rect(screen, (200, 0, 0), retour_button)

@@ -1,7 +1,14 @@
-"""Fonds animés des écrans du jeu."""
+"""Fonds animés haute qualité des écrans du jeu (bases atmosphériques pré-rendues + halos lumineux)."""
 
 import math
 import pygame
+
+try:
+    import numpy as np
+    _HAS_NUMPY = True
+except ImportError:
+    np = None
+    _HAS_NUMPY = False
 
 from game.constants import (
     BLUE,
@@ -17,526 +24,446 @@ from game.constants import (
 )
 from game.assets import get_game_font
 
-def draw_exceptional_boutique_background(screen, t):
-    """Fond unique de la boutique d'échange — devises qui s'échangent, centre rempli."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+# ——— Palettes et caches ———
 
-    # Dégradé violet / change
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        pulse = 0.5 + 0.5 * math.sin(t * 0.5 + k * 2.6)
-        r = int(22 + 40 * k + 15 * pulse)
-        g = int(4 + 12 * k)
-        b = int(40 + 70 * k + 20 * pulse)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
+_BG_THEMES = {
+    "menu": ((5, 8, 24), (10, 22, 62), (0, 125, 255), (90, 215, 255)),
+    "start": ((10, 6, 28), (28, 10, 56), (165, 80, 235), (120, 235, 255)),
+    "shop": ((22, 10, 4), (58, 28, 8), (225, 145, 35), (255, 220, 100)),
+    "boutique": ((18, 5, 30), (54, 12, 82), (195, 75, 240), (255, 185, 255)),
+    "poche": ((3, 18, 15), (8, 50, 38), (30, 195, 130), (140, 255, 200)),
+    "inventory": ((7, 11, 26), (16, 28, 62), (80, 140, 240), (155, 210, 255)),
+    "pass": ((24, 11, 3), (62, 26, 6), (245, 135, 25), (255, 220, 95)),
+    "music": ((7, 6, 26), (18, 12, 58), (55, 145, 255), (210, 110, 255)),
+    "creative": ((3, 20, 22), (8, 48, 50), (0, 205, 180), (110, 255, 235)),
+    "ranked": ((18, 5, 30), (48, 10, 68), (185, 65, 245), (255, 195, 90)),
+    "trophy": ((20, 14, 4), (52, 36, 8), (225, 175, 35), (255, 235, 125)),
+    "settings": ((10, 14, 22), (24, 32, 48), (95, 135, 180), (175, 215, 245)),
+    "tutorial": ((4, 12, 28), (10, 36, 78), (30, 155, 255), (130, 225, 255)),
+    "rewards": ((4, 24, 18), (9, 54, 34), (25, 205, 120), (255, 218, 98)),
+    "perso": ((22, 7, 22), (56, 16, 48), (235, 85, 165), (255, 185, 225)),
+    "play": ((10, 6, 24), (36, 10, 48), (235, 65, 95), (90, 200, 255)),
+}
 
-    # Grand symbole d'échange au centre (deux flèches circulaires)
-    exchange = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(3):
-        radius = 90 + i * 28
-        start = t * 1.2 + i * 0.4
-        pygame.draw.arc(
-            exchange, (200, 100, 255, 45 - i * 8),
-            (cx - radius, cy - radius + 40, radius * 2, radius * 2),
-            start, start + 2.2, 6,
-        )
-        pygame.draw.arc(
-            exchange, (255, 200, 80, 40 - i * 8),
-            (cx - radius, cy - radius + 40, radius * 2, radius * 2),
-            start + math.pi, start + math.pi + 2.2, 6,
-        )
-    screen.blit(exchange, (0, 0))
-
-    # Trois devises en orbite (pacoins rose, couronnes or, gemmes cyan)
-    currency_defs = (
-        ("coin", (255, 160, 190)),
-        ("crown", (255, 210, 50)),
-        ("gem", (0, 240, 255)),
-    )
-    for i in range(15):
-        kind, color = currency_defs[i % 3]
-        ang = t * 0.75 + i * (math.pi * 2 / 15)
-        dist = 70 + (i % 3) * 30 + 6 * math.sin(t * 2 + i)
-        x = cx + int(math.cos(ang) * dist)
-        y = cy + 40 + int(math.sin(ang) * dist * 0.75)
-        if kind == "coin":
-            pygame.draw.circle(screen, color, (x, y), 9)
-            pygame.draw.circle(screen, WHITE, (x, y), 9, 1)
-        elif kind == "crown":
-            pts = [
-                (x - 10, y + 6), (x - 10, y), (x - 5, y + 3),
-                (x, y - 8), (x + 5, y + 3), (x + 10, y), (x + 10, y + 6),
-            ]
-            pygame.draw.polygon(screen, color, pts)
-            pygame.draw.polygon(screen, WHITE, pts, 1)
-        else:
-            diamond = ((x, y - 10), (x + 8, y), (x, y + 10), (x - 8, y))
-            pygame.draw.polygon(screen, color, diamond)
-            pygame.draw.polygon(screen, WHITE, diamond, 1)
-
-    # Flèches d'échange animées (gauche ↔ droite) derrière les boutons
-    for row in range(3):
-        y = 350 + row * 80 + 30
-        if y > WINDOW_HEIGHT - 20:
-            continue
-        phase = t * 2.5 + row
-        # Flèche vers la droite
-        x1 = cx - 160 + int(math.sin(phase) * 8)
-        pygame.draw.polygon(screen, (100, 255, 140), (
-            (x1, y), (x1 - 20, y - 10), (x1 - 20, y - 4),
-            (x1 - 45, y - 4), (x1 - 45, y + 4), (x1 - 20, y + 4), (x1 - 20, y + 10),
-        ))
-        # Flèche vers la gauche
-        x2 = cx + 160 - int(math.sin(phase) * 8)
-        pygame.draw.polygon(screen, (255, 180, 80), (
-            (x2, y), (x2 + 20, y - 10), (x2 + 20, y - 4),
-            (x2 + 45, y - 4), (x2 + 45, y + 4), (x2 + 20, y + 4), (x2 + 20, y + 10),
-        ))
-
-    # Colonnes de diamants violet sur les bords
-    for i in range(10):
-        for sx in (40, WINDOW_WIDTH - 40):
-            y = int(70 + i * 55 + math.sin(t * 1.2 + i + sx) * 6)
-            diamond = ((sx, y - 11), (sx + 9, y), (sx, y + 11), (sx - 9, y))
-            col = (180, 80, 255) if i % 2 == 0 else (220, 140, 255)
-            pygame.draw.polygon(screen, col, diamond)
-            pygame.draw.polygon(screen, (255, 220, 255), diamond, 1)
-
-    # Pluie de petites gemmes
-    for i in range(30):
-        px = (i * 49 + int(t * 25)) % WINDOW_WIDTH
-        py = int((i * 61 + t * (40 + i % 5) * 6) % (WINDOW_HEIGHT + 20)) - 10
-        s = 2 + i % 2
-        col = (200, 100, 255) if i % 3 else (255, 215, 80)
-        pygame.draw.circle(screen, col, (px, py), s)
-
-    # Voile central léger (lisibilité)
-    veil = pygame.Surface((420, 360), pygame.SRCALPHA)
-    veil.fill((30, 0, 50, 45))
-    screen.blit(veil, (cx - 210, 150))
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 16 + i * 12),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
-def draw_exceptional_shop_background(screen, t):
-    """Fond unique du magasin — étal / pièces / étiquettes, centre rempli."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
-
-    # Dégradé ambre / boutique
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        pulse = 0.5 + 0.5 * math.sin(t * 0.55 + k * 2.4)
-        r = int(28 + 50 * k + 18 * pulse)
-        g = int(14 + 28 * k)
-        b = int(4 + 10 * k)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
-
-    # Rideau / auvent en haut
-    for i in range(14):
-        x = i * (WINDOW_WIDTH // 13)
-        fold = int(10 * math.sin(t * 1.5 + i * 0.6))
-        color = (180, 40, 40) if i % 2 == 0 else (220, 180, 50)
-        pygame.draw.rect(screen, color, (x, 0, WINDOW_WIDTH // 13 + 2, 48 + fold))
-    pygame.draw.line(screen, (255, 210, 80), (0, 52), (WINDOW_WIDTH, 52), 3)
-
-    # Grand comptoir watermark au centre
-    stall = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    # Plateau
-    pygame.draw.rect(stall, (120, 70, 25, 50), (cx - 130, 180, 260, 320), border_radius=8)
-    pygame.draw.rect(stall, (180, 120, 50, 40), (cx - 140, 170, 280, 28), border_radius=6)
-    # Étagères
-    for i in range(4):
-        y = 220 + i * 70
-        pygame.draw.line(stall, (200, 140, 60, 55), (cx - 110, y), (cx + 110, y), 3)
-    screen.blit(stall, (0, 0))
-
-    # Anneaux dorés autour de la zone boutons
-    for i in range(4):
-        radius = 75 + i * 36 + int(8 * math.sin(t * 1.3 + i))
-        start = t * (0.8 + i * 0.12) + i
-        pygame.draw.arc(
-            screen, (255, 200, 60),
-            (cx - radius, 320 - radius, radius * 2, radius * 2),
-            start, start + 1.7, 3,
-        )
-
-    # Orbite centrale : pièces + étiquettes prix
-    for i in range(16):
-        ang = t * 0.9 + i * (math.pi * 2 / 16)
-        dist = 60 + (i % 3) * 26 + 5 * math.sin(t * 2 + i)
-        x = cx + int(math.cos(ang) * dist)
-        y = 320 + int(math.sin(ang) * dist * 0.8)
-        if i % 2 == 0:
-            r = 8
-            pygame.draw.circle(screen, (255, 200, 50), (x, y), r)
-            pygame.draw.circle(screen, (255, 240, 150), (x, y), r, 2)
-            pygame.draw.circle(screen, (180, 120, 20), (x, y), 3, 1)
-        else:
-            # Mini étiquette
-            tag = pygame.Rect(x - 12, y - 7, 24, 14)
-            pygame.draw.rect(screen, (255, 245, 200), tag, border_radius=2)
-            pygame.draw.rect(screen, (200, 150, 40), tag, 1, border_radius=2)
-            pygame.draw.circle(screen, (180, 100, 40), (x - 12, y), 2)
-
-    # Couleurs catégories magasin (gadgets / pouvoir / objet / capacité)
-    cat_colors = (
-        (40, 100, 255), (255, 0, 255), (0, 220, 80), (255, 165, 0),
-        (40, 100, 255), (255, 215, 0),
-    )
-    button_ys = (200 + 25, 260 + 25, 320 + 25, 380 + 25, 440 + 25, 500 + 25)
-    for i, (col, by) in enumerate(zip(cat_colors, button_ys)):
-        if by > WINDOW_HEIGHT - 30:
-            continue
-        pulse = 0.7 + 0.3 * math.sin(t * 2 + i)
-        glow = pygame.Surface((80, 80), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (*col, int(40 * pulse)), (40, 40), int(28 * pulse))
-        screen.blit(glow, (cx - 200, by - 40))
-        screen.blit(glow, (cx + 120, by - 40))
-
-    # Pièces qui tombent sur les côtés
-    for i in range(22):
-        side = -1 if i % 2 == 0 else 1
-        px = (30 if side < 0 else WINDOW_WIDTH - 30) + int(math.sin(t + i) * 4)
-        py = int((i * 40 + t * (50 + i % 4) * 8) % (WINDOW_HEIGHT + 30)) - 15
-        r = 7 + i % 3
-        pygame.draw.circle(screen, (255, 195, 50), (px, py), r)
-        pygame.draw.circle(screen, (255, 230, 120), (px, py), r, 1)
-
-    # Petites balises « SOLDE » flottantes sur les bords
-    sale_spots = ((55, 90), (WINDOW_WIDTH - 55, 90), (55, WINDOW_HEIGHT - 55), (WINDOW_WIDTH - 55, WINDOW_HEIGHT - 55))
-    for i, (bx, by) in enumerate(sale_spots):
-        x = int(bx + math.sin(t * 1.2 + i) * 4)
-        y = int(by + math.cos(t + i) * 4)
-        rect = pygame.Rect(x - 22, y - 10, 44, 20)
-        pygame.draw.rect(screen, (220, 40, 40), rect, border_radius=3)
-        pygame.draw.rect(screen, (255, 220, 80), rect, 1, border_radius=3)
-
-    # Étincelles
-    for i in range(36):
-        px = (i * 51 + int(t * 18)) % WINDOW_WIDTH
-        py = int((i * 67 + t * 40) % (WINDOW_HEIGHT + 20)) - 10
-        c = 200 + (i * 9) % 55
-        pygame.draw.circle(screen, (c, c - 40, 40), (px, py), 1 + i % 2)
-
-    # Voile léger derrière la colonne de boutons
-    veil = pygame.Surface((180, 380), pygame.SRCALPHA)
-    veil.fill((40, 20, 0, 40))
-    screen.blit(veil, (cx - 90, 180))
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 16 + i * 12),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
-def draw_exceptional_poche_background(screen, t):
-    """Fond unique de la poche — devises partout, centre rempli mais texte lisible."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
-
-    # Dégradé émeraude / trésor
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        pulse = 0.5 + 0.5 * math.sin(t * 0.5 + k * 2.2)
-        r = int(4 + 10 * k)
-        g = int(18 + 45 * k + 12 * pulse)
-        b = int(16 + 30 * k)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
-
-    # Grand sac / poche watermark au centre
-    bag = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    bag_y = 250
-    # Corps du sac
-    pygame.draw.ellipse(bag, (40, 90, 60, 55), (cx - 110, bag_y - 20, 220, 180))
-    pygame.draw.ellipse(bag, (60, 130, 80, 40), (cx - 90, bag_y - 50, 180, 70))
-    # Ouverture
-    pygame.draw.ellipse(bag, (20, 50, 35, 70), (cx - 70, bag_y - 55, 140, 40))
-    # Coutures
-    for i in range(5):
-        sx = cx - 60 + i * 30
-        pygame.draw.line(bag, (80, 160, 100, 50), (sx, bag_y + 20), (sx, bag_y + 120), 2)
-    screen.blit(bag, (0, 0))
-
-    # Anneaux de richesse autour du centre
-    for i in range(4):
-        radius = 70 + i * 38 + int(8 * math.sin(t * 1.4 + i))
-        color = ((255, 200, 60), (255, 150, 180), (0, 230, 230), (200, 120, 255))[i]
-        start = t * (0.7 + i * 0.15) + i
-        pygame.draw.arc(
-            screen, color,
-            (cx - radius, 260 - radius, radius * 2, radius * 2),
-            start, start + 1.8, 3,
-        )
-
-    # Orbite centrale : pacoins / gemmes / mini-couronnes (remplit le vide)
-    for i in range(18):
-        ang = t * 0.85 + i * (math.pi * 2 / 18)
-        dist = 55 + (i % 3) * 28 + 6 * math.sin(t * 2 + i)
-        x = cx + int(math.cos(ang) * dist)
-        y = 260 + int(math.sin(ang) * dist * 0.75)
-        kind = i % 3
-        if kind == 0:
-            r = 7
-            pygame.draw.circle(screen, (255, 160, 190), (x, y), r)
-            pygame.draw.circle(screen, (255, 220, 235), (x, y), r, 1)
-        elif kind == 1:
-            diamond = ((x, y - 8), (x + 6, y), (x, y + 8), (x - 6, y))
-            color = (0, 240, 240) if i % 2 else (210, 110, 255)
-            pygame.draw.polygon(screen, color, diamond)
-        else:
-            pts = [
-                (x - 8, y + 5), (x - 8, y - 1), (x - 4, y + 2),
-                (x, y - 7), (x + 4, y + 2), (x + 8, y - 1), (x + 8, y + 5),
-            ]
-            pygame.draw.polygon(screen, (255, 210, 60), pts)
-
-    # Tas de pièces derrière les compteurs (halo)
-    for i in range(12):
-        ang = i * (math.pi * 2 / 12) + t * 0.3
-        x = cx + int(math.cos(ang) * 28)
-        y = 250 + int(math.sin(ang) * 12)
-        pygame.draw.circle(screen, (255, 200, 70), (x, y), 6)
-        pygame.draw.circle(screen, (255, 230, 140), (x, y), 6, 1)
-
-    # Léger voile pour lisibilité du texte (après les effets centraux)
-    panel = pygame.Surface((300, 200), pygame.SRCALPHA)
-    panel.fill((0, 15, 12, 45))
-    screen.blit(panel, (cx - 150, 170))
-
-    # Pacoins sur les bords
-    for i in range(14):
-        side = -1 if i % 2 == 0 else 1
-        base_x = 40 if side < 0 else WINDOW_WIDTH - 40
-        base_y = 90 + (i // 2) * 75
-        x = int(base_x + math.sin(t * 1.1 + i) * 5)
-        y = int(base_y + math.cos(t * 1.3 + i * 0.7) * 6)
-        r = 9 + (i % 3)
-        pygame.draw.circle(screen, (255, 150, 180), (x, y), r)
-        pygame.draw.circle(screen, (255, 210, 230), (x, y), r, 2)
-
-    # Couronnes coins
-    crown_spots = (
-        (70, 55), (WINDOW_WIDTH - 70, 55),
-        (55, WINDOW_HEIGHT - 70), (WINDOW_WIDTH - 55, WINDOW_HEIGHT - 70),
-    )
-    for i, (bx, by) in enumerate(crown_spots):
-        x = int(bx + math.sin(t * 0.9 + i) * 4)
-        y = int(by + math.cos(t * 1.1 + i) * 4)
-        pts = [
-            (x - 14, y + 8), (x - 14, y - 2), (x - 7, y + 4),
-            (x, y - 10), (x + 7, y + 4), (x + 14, y - 2), (x + 14, y + 8),
-        ]
-        pygame.draw.polygon(screen, (255, 200, 50), pts)
-        pygame.draw.polygon(screen, (255, 240, 150), pts, 1)
-        pygame.draw.circle(screen, (255, 80, 80), (x, y - 2), 2)
-
-    # Gemmes bords
-    gem_spots = (
-        (42, 200), (42, 380),
-        (WINDOW_WIDTH - 42, 220), (WINDOW_WIDTH - 42, 400),
-        (160, WINDOW_HEIGHT - 40), (WINDOW_WIDTH - 160, WINDOW_HEIGHT - 40),
-    )
-    for i, (bx, by) in enumerate(gem_spots):
-        x = int(bx + math.sin(t * 1.2 + i) * 5)
-        y = int(by + math.cos(t * 1.0 + i * 0.9) * 5)
-        color = (0, 255, 255) if i % 2 == 0 else (200, 100, 255)
-        diamond = ((x, y - 12), (x + 9, y), (x, y + 12), (x - 9, y))
-        pygame.draw.polygon(screen, color, diamond)
-        pygame.draw.polygon(screen, WHITE, diamond, 1)
-
-    # Étincelles
-    for i in range(40):
-        px = (i * 47 + int(t * 22)) % WINDOW_WIDTH
-        py = int((i * 59 + t * (35 + i % 5) * 7) % (WINDOW_HEIGHT + 20)) - 10
-        bright = 180 + (i * 11) % 75
-        pygame.draw.circle(screen, (bright, bright - 30, 60), (px, py), 1 + i % 2)
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 16 + i * 12),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
-def draw_exceptional_inventory_background(screen, t):
-    """Fond unique de l'inventaire — style coffre / emplacements (pas une copie des autres menus)."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
-
-    # Dégradé bleu-ardoise (thème inventaire)
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        pulse = 0.5 + 0.5 * math.sin(t * 0.45 + k * 2.5)
-        r = int(6 + 12 * k)
-        g = int(10 + 22 * k + 8 * pulse)
-        b = int(28 + 55 * k + 15 * pulse)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
-
-    # Grille d'emplacements qui pulse doucement (Minecraft-like)
-    cell = 36
-    offset = int((t * 12) % cell)
-    for gx in range(-cell + offset, WINDOW_WIDTH + cell, cell):
-        for gy in range(-cell + (offset // 2), WINDOW_HEIGHT + cell, cell):
-            # Cases plus visibles sur les bords, plus discrètes au centre (là où est la grille UI)
-            dist_c = abs(gx - cx) + abs(gy - cy)
-            alpha_boost = 1.0 if dist_c > 180 else 0.35
-            shade = int((35 + 25 * abs(math.sin(t + gx * 0.02 + gy * 0.02))) * alpha_boost)
-            pygame.draw.rect(screen, (shade, shade + 8, shade + 28), (gx, gy, 24, 24), 1)
-
-    # Coffres flottants sur les bords seulement (ne passent jamais au centre)
-    chest_spots = (
-        (48, 120), (48, 260), (48, 400),
-        (WINDOW_WIDTH - 48, 140), (WINDOW_WIDTH - 48, 280),
-        (WINDOW_WIDTH - 48, 420), (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 42),
-    )
-    for i, (base_x, base_y) in enumerate(chest_spots):
-        bx = int(base_x + math.sin(t * 0.9 + i * 1.1) * 6)
-        by = int(base_y + math.cos(t * 1.05 + i * 0.8) * 5)
-        w, h = 44, 28
-        body = (139, 90, 43)
-        lid = (180, 120, 55)
-        lock = (255, 210, 60)
-        pygame.draw.rect(screen, body, (bx - w // 2, by, w, h), border_radius=3)
-        pygame.draw.rect(screen, lid, (bx - w // 2 - 2, by - 10, w + 4, 12), border_radius=3)
-        pygame.draw.rect(screen, lock, (bx - 4, by + 6, 8, 10), border_radius=1)
-        pygame.draw.rect(screen, (255, 255, 255), (bx - w // 2, by, w, h), 1, border_radius=3)
-
-    # Étincelles de rareté (vert / bleu / violet / or)
-    rarity_colors = (
-        (0, 255, 100),     # rare
-        (60, 140, 255),    # super rare
-        (180, 60, 255),    # épique
-        (255, 215, 40),    # légendaire
-    )
-    for i in range(40):
-        color = rarity_colors[i % 4]
-        px = (i * 53 + int(t * (25 + i % 5) * 6)) % (WINDOW_WIDTH + 20) - 10
-        py = int((i * 71 + t * (30 + i % 6) * 8) % (WINDOW_HEIGHT + 20)) - 10
-        # Petites croix / sparkles
-        s = 2 + (i % 3)
-        pygame.draw.line(screen, color, (px - s, py), (px + s, py), 1)
-        pygame.draw.line(screen, color, (px, py - s), (px, py + s), 1)
-        if i % 5 == 0:
-            pygame.draw.circle(screen, color, (px, py), 2)
-
-    # Icônes d'équipement stylisées qui flottent (épée, bouclier, potion)
-    for i in range(5):
-        ang = t * 0.55 + i * 1.25
-        x = int(50 + (WINDOW_WIDTH - 100) * ((i + 0.5) / 5) + math.sin(ang) * 10)
-        y = int(WINDOW_HEIGHT - 55 + math.cos(ang * 1.3) * 8)
-        kind = i % 3
-        if kind == 0:
-            # Épée
-            pygame.draw.line(screen, (200, 200, 220), (x - 8, y + 10), (x + 10, y - 12), 3)
-            pygame.draw.line(screen, (180, 140, 60), (x - 4, y + 2), (x + 4, y - 2), 3)
-        elif kind == 1:
-            # Bouclier
-            pts = ((x, y - 12), (x + 10, y - 4), (x + 8, y + 10), (x, y + 14), (x - 8, y + 10), (x - 10, y - 4))
-            pygame.draw.polygon(screen, (70, 120, 200), pts)
-            pygame.draw.polygon(screen, (200, 220, 255), pts, 1)
-        else:
-            # Potion
-            pygame.draw.rect(screen, (180, 60, 200), (x - 5, y - 2, 10, 14), border_radius=3)
-            pygame.draw.rect(screen, (220, 220, 240), (x - 3, y - 10, 6, 8), border_radius=2)
-            pygame.draw.circle(screen, (255, 180, 255), (x, y + 4), 3)
-
-    # Halo doux derrière la zone centrale (lisibilité grille)
-    glow = pygame.Surface((220, 420), pygame.SRCALPHA)
-    glow.fill((20, 30, 70, 50))
-    screen.blit(glow, (cx - 110, 90))
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 16 + i * 12),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
+_PAGE_BG_GRADIENTS = {}
+_THEME_BASE_CACHE = {}
+_GLOW_CACHE = {}
 _REWARDS_BG_BASE_CACHE = None
 
+# Configuration des bases atmosphériques pré-rendues (dégradé 3 tons + nébuleuse + lumières + motif)
+_THEME_SPECS = {
+    "menu": {
+        "stops": ((4, 7, 22), (10, 22, 58), (5, 10, 30)),
+        "nebula": (35, 110, 220),
+        "glows": ((0.50, 0.44, 0.48, (30, 170, 220), 0.34), (0.18, 0.16, 0.34, (80, 60, 210), 0.24), (0.84, 0.84, 0.38, (0, 140, 240), 0.22)),
+        "pattern": "hex", "pat_col": (80, 185, 255, 16), "vig": 0.48,
+    },
+    "start": {
+        "stops": ((8, 5, 24), (22, 10, 52), (6, 8, 28)),
+        "nebula": (140, 65, 215),
+        "glows": ((0.50, 0.26, 0.46, (85, 210, 245), 0.24), (0.20, 0.72, 0.42, (195, 70, 220), 0.26), (0.82, 0.62, 0.38, (70, 110, 255), 0.24)),
+        "pattern": "waves", "pat_col": (160, 120, 255, 16), "vig": 0.50,
+    },
+    "shop": {
+        "stops": ((26, 10, 5), (56, 26, 9), (18, 8, 4)),
+        "nebula": (210, 125, 30),
+        "glows": ((0.50, 0.24, 0.48, (255, 195, 70), 0.32), (0.16, 0.74, 0.36, (220, 85, 35), 0.22), (0.84, 0.74, 0.36, (255, 175, 45), 0.22)),
+        "pattern": "artdeco", "pat_col": (255, 205, 95, 16), "vig": 0.46,
+    },
+    "boutique": {
+        "stops": ((20, 5, 32), (52, 12, 78), (14, 4, 26)),
+        "nebula": (190, 70, 230),
+        "glows": ((0.50, 0.52, 0.48, (195, 85, 255), 0.30), (0.22, 0.20, 0.34, (255, 185, 75), 0.20), (0.82, 0.80, 0.36, (0, 210, 255), 0.20)),
+        "pattern": "waves", "pat_col": (220, 130, 255, 17), "vig": 0.46,
+    },
+    "poche": {
+        "stops": ((4, 20, 16), (9, 52, 38), (3, 16, 14)),
+        "nebula": (35, 195, 135),
+        "glows": ((0.50, 0.42, 0.46, (255, 205, 75), 0.26), (0.18, 0.78, 0.38, (20, 225, 175), 0.24), (0.84, 0.22, 0.36, (50, 230, 140), 0.22)),
+        "pattern": "artdeco", "pat_col": (110, 245, 185, 16), "vig": 0.46,
+    },
+    "inventory": {
+        "stops": ((6, 10, 24), (15, 28, 58), (6, 10, 26)),
+        "nebula": (60, 125, 225),
+        "glows": ((0.50, 0.46, 0.48, (70, 145, 245), 0.26), (0.14, 0.20, 0.34, (130, 80, 235), 0.18), (0.86, 0.82, 0.36, (40, 215, 215), 0.20)),
+        "pattern": "circuit", "pat_col": (115, 175, 255, 17), "vig": 0.48,
+    },
+    "pass": {
+        "stops": ((28, 10, 4), (66, 26, 7), (18, 7, 4)),
+        "nebula": (240, 120, 25),
+        "glows": ((0.50, 0.16, 0.54, (255, 205, 70), 0.38), (0.18, 0.68, 0.38, (255, 95, 30), 0.24), (0.82, 0.68, 0.38, (255, 170, 45), 0.24)),
+        "pattern": "artdeco", "pat_col": (255, 195, 85, 18), "vig": 0.44,
+    },
+    "music": {
+        "stops": ((7, 6, 26), (20, 12, 60), (6, 8, 28)),
+        "nebula": (95, 65, 220),
+        "glows": ((0.22, 0.24, 0.42, (0, 195, 255), 0.26), (0.78, 0.28, 0.42, (220, 65, 195), 0.26), (0.50, 0.86, 0.48, (65, 140, 255), 0.30)),
+        "pattern": "waves", "pat_col": (110, 175, 255, 17), "vig": 0.45,
+    },
+    "creative": {
+        "stops": ((3, 18, 22), (8, 46, 52), (3, 16, 20)),
+        "nebula": (15, 190, 175),
+        "glows": ((0.50, 0.38, 0.48, (0, 225, 195), 0.26), (0.18, 0.82, 0.36, (40, 160, 240), 0.22), (0.84, 0.18, 0.34, (70, 245, 170), 0.20)),
+        "pattern": "blueprint", "pat_col": (75, 235, 210, 20), "vig": 0.42,
+    },
+    "ranked": {
+        "stops": ((18, 4, 30), (46, 10, 68), (12, 4, 24)),
+        "nebula": (175, 45, 225),
+        "glows": ((0.50, 0.26, 0.50, (215, 70, 255), 0.32), (0.16, 0.72, 0.38, (255, 170, 50), 0.22), (0.84, 0.72, 0.38, (255, 65, 135), 0.22)),
+        "pattern": "hex", "pat_col": (215, 130, 255, 17), "vig": 0.48,
+    },
+    "trophy": {
+        "stops": ((20, 14, 5), (54, 36, 10), (14, 10, 4)),
+        "nebula": (225, 170, 35),
+        "glows": ((0.50, 0.16, 0.54, (255, 225, 95), 0.36), (0.20, 0.76, 0.38, (210, 135, 30), 0.22), (0.80, 0.76, 0.38, (255, 200, 70), 0.22)),
+        "pattern": "artdeco", "pat_col": (255, 220, 110, 18), "vig": 0.46,
+    },
+    "settings": {
+        "stops": ((10, 14, 22), (24, 33, 50), (9, 13, 20)),
+        "nebula": (95, 145, 200),
+        "glows": ((0.50, 0.24, 0.46, (110, 175, 240), 0.24), (0.16, 0.80, 0.38, (75, 125, 195), 0.20), (0.86, 0.28, 0.34, (130, 195, 240), 0.20)),
+        "pattern": "blueprint", "pat_col": (150, 190, 230, 17), "vig": 0.44,
+    },
+    "tutorial": {
+        "stops": ((4, 12, 28), (10, 38, 82), (4, 14, 34)),
+        "nebula": (40, 155, 245),
+        "glows": ((0.50, 0.30, 0.50, (55, 185, 255), 0.30), (0.18, 0.78, 0.36, (40, 230, 210), 0.22), (0.84, 0.72, 0.36, (110, 120, 255), 0.22)),
+        "pattern": "circuit", "pat_col": (115, 205, 255, 18), "vig": 0.44,
+    },
+    "rewards": {
+        "stops": ((4, 24, 18), (9, 54, 34), (3, 18, 13)),
+        "nebula": (30, 195, 115),
+        "glows": ((0.50, 0.21, 0.44, (255, 212, 90), 0.34), (0.50, 0.71, 0.40, (45, 235, 155), 0.24)),
+        "pattern": "artdeco", "pat_col": (95, 235, 160, 16), "vig": 0.44,
+    },
+    "perso": {
+        "stops": ((22, 6, 22), (56, 15, 50), (14, 6, 26)),
+        "nebula": (225, 75, 160),
+        "glows": ((0.24, 0.24, 0.44, (255, 95, 175), 0.28), (0.78, 0.32, 0.44, (90, 195, 255), 0.24), (0.50, 0.80, 0.44, (255, 195, 110), 0.22)),
+        "pattern": "waves", "pat_col": (255, 160, 215, 17), "vig": 0.45,
+    },
+    "play": {
+        "stops": ((8, 5, 22), (32, 10, 48), (6, 8, 28)),
+        "nebula": (165, 45, 140),
+        "glows": ((0.50, 0.36, 0.52, (255, 75, 125), 0.34), (0.20, 0.22, 0.36, (60, 165, 255), 0.24), (0.82, 0.22, 0.36, (180, 70, 255), 0.24)),
+        "pattern": "hex", "pat_col": (130, 150, 255, 14), "vig": 0.46,
+    },
+}
+
+
+# ——— Primitives de rendu haute qualité (halos additifs, bases NumPy, motifs) ———
+
+def _get_glow_sprite(color, radius):
+    """Halo radial gaussien pré-rendu (lissé, utilisé pour de vrais effets de bloom néon)."""
+    r = max(8, int(radius))
+    # Quantifie légèrement pour réutiliser le cache au maximum
+    rq = ((r + 3) // 4) * 4
+    key = (int(color[0]), int(color[1]), int(color[2]), rq)
+    surf = _GLOW_CACHE.get(key)
+    if surf is not None:
+        return surf
+    size = rq * 2
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    if _HAS_NUMPY:
+        ys, xs = np.mgrid[-rq:rq, -rq:rq]
+        dist = np.sqrt(xs * xs + ys * ys) / float(rq)
+        falloff = np.clip(1.0 - dist, 0.0, 1.0) ** 2.35
+        rgba = np.zeros((size, size, 4), dtype=np.uint8)
+        rgba[:, :, 0] = key[0]
+        rgba[:, :, 1] = key[1]
+        rgba[:, :, 2] = key[2]
+        rgba[:, :, 3] = np.clip(falloff * 255.0, 0, 255).astype(np.uint8)
+        # pygame.surfarray attend (w, h, 4)
+        buf = np.transpose(rgba, (1, 0, 2)).copy()
+        surf = pygame.image.frombuffer(buf.tobytes(), (size, size), "RGBA").convert_alpha()
+    else:
+        for step in range(rq, 2, -max(2, rq // 12)):
+            f = (1.0 - step / float(rq)) ** 2.0
+            pygame.draw.circle(surf, (key[0], key[1], key[2], int(200 * f)), (rq, rq), step)
+    if len(_GLOW_CACHE) > 220:
+        _GLOW_CACHE.clear()
+    _GLOW_CACHE[key] = surf
+    return surf
+
+
+def _blit_glow(screen, cx, cy, color, radius, alpha=120):
+    """Dessine un vrai halo lumineux centré en (cx, cy)."""
+    spr = _get_glow_sprite(color, radius)
+    if alpha < 255:
+        spr = spr.copy()
+        spr.set_alpha(max(0, min(255, int(alpha))))
+    screen.blit(spr, spr.get_rect(center=(int(cx), int(cy))))
+
+
+def _draw_pattern_overlay(surf, kind, color):
+    """Dessine une texture architecturale subtile sur la base pré-rendue."""
+    w, h = surf.get_size()
+    pat = pygame.Surface((w, h), pygame.SRCALPHA)
+    r, g, b, a = color
+    if kind == "hex":
+        rad = 26
+        dx = int(rad * 1.5)
+        dy = int(rad * math.sqrt(3))
+        for col_i, x in enumerate(range(-rad, w + rad * 2, dx)):
+            y_off = (dy // 2) if (col_i % 2) else 0
+            for y in range(-dy + y_off, h + dy, dy):
+                pts = [
+                    (x + int(rad * math.cos(math.radians(60 * k))),
+                     y + int(rad * math.sin(math.radians(60 * k))))
+                    for k in range(6)
+                ]
+                pygame.draw.polygon(pat, (r, g, b, a), pts, 1)
+    elif kind == "artdeco":
+        step = 44
+        for gx in range(-step, w + step, step):
+            for gy in range(-step, h + step, step):
+                ox = gx + ((gy // step) % 2) * (step // 2)
+                pts = ((ox, gy - 15), (ox + 15, gy), (ox, gy + 15), (ox - 15, gy))
+                pygame.draw.polygon(pat, (r, g, b, a), pts, 1)
+                pygame.draw.circle(pat, (r, g, b, min(255, a + 12)), (ox, gy - 15), 1)
+    elif kind == "blueprint":
+        minor = 24
+        major = 96
+        for x in range(0, w, minor):
+            is_maj = (x % major == 0)
+            pygame.draw.line(pat, (r, g, b, a + (14 if is_maj else -4)), (x, 0), (x, h), 1)
+        for y in range(0, h, minor):
+            is_maj = (y % major == 0)
+            pygame.draw.line(pat, (r, g, b, a + (14 if is_maj else -4)), (0, y), (w, y), 1)
+        for x in range(major, w, major):
+            for y in range(major, h, major):
+                pygame.draw.line(pat, (r, g, b, min(255, a + 28)), (x - 5, y), (x + 5, y), 1)
+                pygame.draw.line(pat, (r, g, b, min(255, a + 28)), (x, y - 5), (x, y + 5), 1)
+    elif kind == "circuit":
+        step = 56
+        for x in range(28, w, step):
+            for y in range(28, h, step):
+                pygame.draw.circle(pat, (r, g, b, min(255, a + 10)), (x, y), 2)
+                if (x + y) % (step * 2) == 0:
+                    pygame.draw.lines(pat, (r, g, b, a), False, [(x, y), (x + 22, y), (x + 34, y + 12), (x + step, y + 12)], 1)
+                else:
+                    pygame.draw.line(pat, (r, g, b, max(6, a - 4)), (x, y), (x, y + step // 2), 1)
+    elif kind == "waves":
+        for row in range(12):
+            base_y = int(30 + row * (h / 11.5))
+            pts = []
+            for x in range(0, w + 16, 16):
+                y = base_y + int(math.sin(x * 0.014 + row * 0.85) * 14 + math.cos(x * 0.007 - row * 0.4) * 8)
+                pts.append((x, y))
+            pygame.draw.lines(pat, (r, g, b, a), False, pts, 1)
+    surf.blit(pat, (0, 0))
+
+
+def _get_rich_base(theme):
+    """Base atmosphérique HD pré-rendue avec NumPy (dégradé 3 tons + nébuleuse + lumières + motif + vignette)."""
+    theme = theme if theme in _THEME_SPECS else "menu"
+    cached = _THEME_BASE_CACHE.get(theme)
+    if cached is not None:
+        return cached
+
+    spec = _THEME_SPECS[theme]
+    w, h = WINDOW_WIDTH, WINDOW_HEIGHT
+
+    if _HAS_NUMPY:
+        top, mid, bot = [np.array(c, dtype=np.float32) for c in spec["stops"]]
+        y = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+        x = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+
+        # Dégradé velouté 3 points + subtile variation diagonale
+        diag = np.clip(y * 0.88 + x * 0.12, 0.0, 1.0)
+        upper = np.clip(diag / 0.48, 0.0, 1.0)[:, :, None]
+        lower = np.clip((diag - 0.48) / 0.52, 0.0, 1.0)[:, :, None]
+        img = np.where(
+            diag[:, :, None] < 0.48,
+            top * (1.0 - upper) + mid * upper,
+            mid * (1.0 - lower) + bot * lower,
+        )
+
+        # Nébuleuse atmosphérique douce multi-octaves (évite tout fond plat)
+        seed_phase = sum(ord(ch) for ch in theme) * 0.37
+        neb = (
+            0.50 * np.sin(x * 5.2 + y * 3.8 + seed_phase)
+            + 0.30 * np.cos(x * 8.4 - y * 6.2 + seed_phase * 1.7)
+            + 0.20 * np.sin((x + y) * 11.5 - seed_phase)
+        )
+        neb = np.clip((neb + 1.0) * 0.5, 0.0, 1.0) ** 1.8
+        neb_col = np.array(spec["nebula"], dtype=np.float32)
+        img += neb[:, :, None] * neb_col * 0.14
+
+        # Halos de lumière ambiante radiaux
+        for gx, gy, rad, col, strength in spec["glows"]:
+            dx = (x - gx)
+            dy = (y - gy)
+            dist = np.sqrt(dx * dx + dy * dy) / max(0.08, rad)
+            fall = np.clip(1.0 - dist, 0.0, 1.0) ** 2.1
+            img += fall[:, :, None] * np.array(col, dtype=np.float32) * strength
+
+        # Vignette radiale cinématographique (renforce le contraste central)
+        vx = (x - 0.5) * 2.0
+        vy = (y - 0.5) * 2.0
+        v_dist = np.sqrt(vx * vx + vy * vy)
+        v_mask = 1.0 - spec["vig"] * np.clip((v_dist - 0.52) / 0.92, 0.0, 1.0) ** 1.7
+        img *= v_mask[:, :, None]
+
+        rgb = np.clip(img, 0, 255).astype(np.uint8)
+        surf = pygame.surfarray.make_surface(np.transpose(rgb, (1, 0, 2)))
+    else:
+        surf = pygame.Surface((w, h))
+        top, mid, bot = spec["stops"]
+        for row in range(0, h, 2):
+            k = row / max(1, h - 1)
+            if k < 0.5:
+                u = k * 2.0
+                col = tuple(int(top[i] + (mid[i] - top[i]) * u) for i in range(3))
+            else:
+                u = (k - 0.5) * 2.0
+                col = tuple(int(mid[i] + (bot[i] - mid[i]) * u) for i in range(3))
+            pygame.draw.line(surf, col, (0, row), (w, row), 2)
+
+    _draw_pattern_overlay(surf, spec["pattern"], spec["pat_col"])
+
+    # Faisceau de lumière douce sur la tranche haute (finition verre/arcade)
+    top_sheen = pygame.Surface((w, 60), pygame.SRCALPHA)
+    for row in range(60):
+        a = int(22 * (1.0 - row / 60.0) ** 2)
+        pygame.draw.line(top_sheen, (255, 255, 255, a), (0, row), (w, row))
+    surf.blit(top_sheen, (0, 0))
+
+    _THEME_BASE_CACHE[theme] = surf
+    return surf
+
+
+def _get_page_bg_gradient(theme):
+    """Compatibilité : retourne la base pré-rendue du thème."""
+    surf = _PAGE_BG_GRADIENTS.get(theme)
+    if surf is not None:
+        return surf
+    surf = _get_rich_base(theme)
+    _PAGE_BG_GRADIENTS[theme] = surf
+    return surf
+
+
 def _get_rewards_bg_base():
-    """Base pré-rendue (dégradé émeraude profond, motif salle du trésor, halos et vignette)."""
+    """Base pré-rendue haute qualité pour l'écran Récompenses."""
     global _REWARDS_BG_BASE_CACHE
     if _REWARDS_BG_BASE_CACHE is not None:
         return _REWARDS_BG_BASE_CACHE
+    _REWARDS_BG_BASE_CACHE = _get_rich_base("rewards")
+    return _REWARDS_BG_BASE_CACHE
 
-    surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
-    cx = WINDOW_WIDTH // 2
 
-    # Dégradé émeraude velouté : nuit forêt → émeraude royal → sapin sombre
-    top = (4, 24, 18)
-    mid = (9, 54, 34)
-    bot = (3, 18, 13)
-    for y in range(WINDOW_HEIGHT):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        if k < 0.48:
-            t_k = k / 0.48
-            col = tuple(int(top[i] + (mid[i] - top[i]) * t_k) for i in range(3))
-        else:
-            t_k = (k - 0.48) / 0.52
-            col = tuple(int(mid[i] + (bot[i] - mid[i]) * t_k) for i in range(3))
-        pygame.draw.line(surf, col, (0, y), (WINDOW_WIDTH, y))
+def _draw_neon_arc(surface, color, center, radius, start, end, width=3, glow_alpha=55):
+    """Arc néon en 2 couches (halo externe doux + cœur lumineux)."""
+    cx, cy = int(center[0]), int(center[1])
+    r = max(4, int(radius))
+    rect = (cx - r, cy - r, r * 2, r * 2)
+    pygame.draw.arc(surface, (*color, glow_alpha), rect, start, end, width + 5)
+    pygame.draw.arc(surface, (*color, min(255, glow_alpha + 110)), rect, start, end, width)
 
-    # Motif géométrique losanges art-déco subtil (texture salle aux trésors)
-    pattern = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    step = 42
-    for gx in range(-step, WINDOW_WIDTH + step, step):
-        for gy in range(-step, WINDOW_HEIGHT + step, step):
-            ox = gx + ((gy // step) % 2) * (step // 2)
-            pts = (
-                (ox, gy - 14),
-                (ox + 14, gy),
-                (ox, gy + 14),
-                (ox - 14, gy),
-            )
-            pygame.draw.polygon(pattern, (95, 235, 160, 15), pts, 1)
-            pygame.draw.circle(pattern, (255, 220, 115, 24), (ox, gy - 14), 1)
-    surf.blit(pattern, (0, 0))
 
-    # Halos radiaux chauds (derrière le coffre du jour et la bande basse)
-    glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for r in range(250, 18, -14):
-        alpha = int(14 * (1.0 - r / 260.0))
-        pygame.draw.circle(glow, (255, 210, 90, alpha), (cx, 134), r)
-    for r in range(220, 18, -14):
-        alpha = int(11 * (1.0 - r / 230.0))
-        pygame.draw.circle(glow, (40, 230, 150, alpha), (cx, 446), r)
-    surf.blit(glow, (0, 0))
+def _draw_god_rays(screen, cx, cy, t, count, col_a, col_b, length=460, spread=0.10, speed=0.14):
+    """Faisceaux lumineux volumétriques rotatifs."""
+    rays = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(count):
+        ang = t * speed + i * (math.pi * 2 / count)
+        col = col_a if i % 2 == 0 else col_b
+        p1 = (cx + math.cos(ang - spread) * length, cy + math.sin(ang - spread) * length)
+        p2 = (cx + math.cos(ang + spread) * length, cy + math.sin(ang + spread) * length)
+        pygame.draw.polygon(rays, col, ((cx, cy), p1, p2))
+    screen.blit(rays, (0, 0))
 
-    # Vignette douce sur les bords pour le contraste de l'UI
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(7):
-        inset_x = i * 12
-        inset_y = i * 12
-        alpha = max(6, 56 - i * 8)
-        pygame.draw.rect(
-            vignette,
-            (0, 8, 5, alpha),
-            (inset_x, inset_y, WINDOW_WIDTH - inset_x * 2, WINDOW_HEIGHT - inset_y * 2),
-            12,
+
+def _draw_crystal_diamond(screen, cx, cy, rx, ry, col, highlight=WHITE, alpha=210):
+    """Diamant / cristal à facettes translucide avec reflet."""
+    w, h = rx * 2 + 8, ry * 2 + 8
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    ox, oy = w // 2, h // 2
+    outer = ((ox, oy - ry), (ox + rx, oy), (ox, oy + ry), (ox - rx, oy))
+    top_f = ((ox, oy - ry), (ox + int(rx * 0.55), oy - int(ry * 0.12)), (ox, oy + int(ry * 0.15)), (ox - int(rx * 0.55), oy - int(ry * 0.12)))
+    pygame.draw.polygon(s, (*col, alpha), outer)
+    pygame.draw.polygon(s, (*highlight, min(255, int(alpha * 0.55))), top_f)
+    pygame.draw.polygon(s, (*highlight, min(255, alpha + 30)), outer, 1)
+    screen.blit(s, s.get_rect(center=(int(cx), int(cy))))
+
+
+def _draw_cogwheel(screen, cx, cy, outer_r, teeth, angle, color, rim_color):
+    """Roue dentée mécanique précise (dents trapézoïdales, rayons internes et moyeu)."""
+    pts = []
+    inner_r = outer_r * 0.78
+    step = (math.pi * 2) / teeth
+    for i in range(teeth):
+        a0 = angle + i * step
+        a1 = a0 + step * 0.18
+        a2 = a0 + step * 0.42
+        a3 = a0 + step * 0.60
+        pts.append((cx + int(math.cos(a0) * inner_r), cy + int(math.sin(a0) * inner_r)))
+        pts.append((cx + int(math.cos(a1) * outer_r), cy + int(math.sin(a1) * outer_r)))
+        pts.append((cx + int(math.cos(a2) * outer_r), cy + int(math.sin(a2) * outer_r)))
+        pts.append((cx + int(math.cos(a3) * inner_r), cy + int(math.sin(a3) * inner_r)))
+    layer = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    pygame.draw.polygon(layer, (*color, 95), pts)
+    pygame.draw.polygon(layer, (*rim_color, 175), pts, 2)
+    pygame.draw.circle(layer, (*color, 45), (int(cx), int(cy)), int(inner_r * 0.76))
+    pygame.draw.circle(layer, (*rim_color, 160), (int(cx), int(cy)), int(inner_r * 0.72), 2)
+    # 4 rayons internes
+    for k in range(4):
+        a = angle + k * (math.pi / 2)
+        pygame.draw.line(
+            layer, (*rim_color, 130),
+            (cx + int(math.cos(a) * inner_r * 0.24), cy + int(math.sin(a) * inner_r * 0.24)),
+            (cx + int(math.cos(a) * inner_r * 0.72), cy + int(math.sin(a) * inner_r * 0.72)),
+            3,
         )
-    surf.blit(vignette, (0, 0))
+    pygame.draw.circle(layer, (*rim_color, 195), (int(cx), int(cy)), max(5, int(inner_r * 0.26)), 2)
+    pygame.draw.circle(layer, (14, 20, 32, 220), (int(cx), int(cy)), max(3, int(inner_r * 0.16)))
+    screen.blit(layer, (0, 0))
 
-    _REWARDS_BG_BASE_CACHE = surf
-    return surf
+
+# ——— Icônes décoratives partagées ———
+
+def _draw_bg_star(screen, x, y, radius, color):
+    pts = []
+    for i in range(5):
+        a = (i * 2 * math.pi / 5) - math.pi / 2
+        pts.append((x + int(radius * math.cos(a)), y + int(radius * math.sin(a))))
+        a += math.pi / 5
+        pts.append((x + int(radius * 0.42 * math.cos(a)), y + int(radius * 0.42 * math.sin(a))))
+    pygame.draw.polygon(screen, color, pts)
+
+
+def _draw_bg_ghost(screen, x, y, color):
+    _blit_glow(screen, x, y, color, 26, alpha=58)
+    draw_hunter_body(screen, x, y, 14, color)
+
+
+def _draw_bg_pacman(screen, x, y, radius=18):
+    _blit_glow(screen, x, y, MUNCHER_TEAL, int(radius * 1.9), alpha=65)
+    draw_muncher_body(screen, x, y, radius, MUNCHER_TEAL, (1, 0), True, (6, 6, 18))
+
+
+def _draw_music_note(screen, x, y, scale, color):
+    """Note de musique lumineuse (halo + tête inclinée + hampe + crochet)."""
+    _blit_glow(screen, x + 6 * scale, y - 4 * scale, color, int(22 * scale), alpha=52)
+    hw, hh = int(12 * scale), int(8 * scale)
+    stem_h = int(24 * scale)
+    head = pygame.Rect(int(x), int(y), hw, hh)
+    pygame.draw.ellipse(screen, color, head)
+    pygame.draw.ellipse(screen, WHITE, head.inflate(-4, -3), 1)
+    stem_x = head.right - 1
+    w_line = max(2, int(2.4 * scale))
+    pygame.draw.line(screen, color, (stem_x, head.centery), (stem_x, head.centery - stem_h), w_line)
+    flag_top = (stem_x, head.centery - stem_h)
+    pygame.draw.lines(
+        screen, color, False,
+        [flag_top, (stem_x + int(9 * scale), flag_top[1] + int(6 * scale)),
+         (stem_x + int(4 * scale), flag_top[1] + int(13 * scale))],
+        w_line,
+    )
+
 
 def _draw_rewards_chest(screen, cx, cy, scale=1.0, body=(22, 115, 68), lid=(36, 158, 92), trim=(255, 206, 70), glow=(80, 255, 160)):
-    """Coffre au trésor détaillé avec aura, couvercle bombé, ferrures dorées et serrure."""
+    """Coffre au trésor détaillé avec aura lumineuse, couvercle bombé, ferrures dorées et serrure."""
+    _blit_glow(screen, cx, cy, glow, int(48 * scale), alpha=85)
     w = int(46 * scale)
     h = int(28 * scale)
     lid_h = int(15 * scale)
@@ -545,44 +472,28 @@ def _draw_rewards_chest(screen, cx, cy, scale=1.0, body=(22, 115, 68), lid=(36, 
     s = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
     ox, oy = surf_w // 2, surf_h // 2 + int(4 * scale)
 
-    # Aura radiale douce derrière le coffre
-    max_r = int(w * 1.05)
-    for step_i in range(8, 0, -1):
-        r = int(max_r * (step_i / 8.0))
-        a = int(11 * (1.0 - step_i / 9.5))
-        pygame.draw.circle(s, (*glow, a), (ox, oy - int(2 * scale)), r)
+    pygame.draw.ellipse(s, (0, 10, 8, 130), (ox - w // 2 - 2, oy + h // 2 - 2, w + 4, int(10 * scale)))
 
-    # Ombre douce sous le coffre
-    pygame.draw.ellipse(s, (0, 12, 8, 125), (ox - w // 2 - 2, oy + h // 2 - 2, w + 4, int(10 * scale)))
-
-    # Corps du coffre
     body_rect = pygame.Rect(ox - w // 2, oy - h // 2 + int(3 * scale), w, h)
     pygame.draw.rect(s, body, body_rect, border_radius=max(3, int(5 * scale)))
-    # Ombre basse sur le corps
     shade_rect = pygame.Rect(body_rect.x + 2, body_rect.centery + 2, body_rect.width - 4, body_rect.height // 2 - 2)
     pygame.draw.rect(s, (max(0, body[0] - 18), max(0, body[1] - 35), max(0, body[2] - 25)), shade_rect, border_radius=max(2, int(3 * scale)))
 
-    # Couvercle bombé
     lid_rect = pygame.Rect(ox - w // 2 - 2, body_rect.top - lid_h + int(4 * scale), w + 4, lid_h)
     pygame.draw.rect(s, lid, lid_rect, border_radius=max(4, int(7 * scale)))
-    # Reflet brillant sur le couvercle
     gloss_rect = pygame.Rect(lid_rect.x + 5, lid_rect.y + 2, lid_rect.width - 10, max(3, lid_h // 3))
-    pygame.draw.rect(s, (min(255, lid[0] + 65), min(255, lid[1] + 65), min(255, lid[2] + 65), 140), gloss_rect, border_radius=3)
+    pygame.draw.rect(s, (min(255, lid[0] + 65), min(255, lid[1] + 65), min(255, lid[2] + 65), 145), gloss_rect, border_radius=3)
 
-    # Ferrures verticales dorées
     band_w = max(3, int(5 * scale))
     for bx in (body_rect.left + int(7 * scale), body_rect.right - int(7 * scale) - band_w):
         pygame.draw.rect(s, trim, (bx, lid_rect.top + 1, band_w, lid_rect.height + body_rect.height - int(4 * scale)), border_radius=2)
 
-    # Bande horizontale dorée entre couvercle et corps
     sep_h = max(3, int(4 * scale))
     pygame.draw.rect(s, trim, (lid_rect.left, body_rect.top - 1, lid_rect.width, sep_h), border_radius=2)
 
-    # Contours nets
     pygame.draw.rect(s, (255, 240, 170), body_rect, 1, border_radius=max(3, int(5 * scale)))
     pygame.draw.rect(s, (255, 245, 190), lid_rect, 1, border_radius=max(4, int(7 * scale)))
 
-    # Serrure centrale dorée et brillante
     lock_w = max(7, int(10 * scale))
     lock_h = max(9, int(12 * scale))
     lock_rect = pygame.Rect(ox - lock_w // 2, body_rect.top - int(2 * scale), lock_w, lock_h)
@@ -592,15 +503,13 @@ def _draw_rewards_chest(screen, cx, cy, scale=1.0, body=(22, 115, 68), lid=(36, 
 
     screen.blit(s, s.get_rect(center=(int(cx), int(cy))))
 
+
 def _draw_rewards_gem(screen, cx, cy, r=14, col=(35, 225, 245), light=(190, 252, 255)):
     """Gemme à facettes avec aura lumineuse."""
-    size = r * 4
+    _blit_glow(screen, cx, cy, col, int(r * 2.5), alpha=95)
+    size = r * 3 + 4
     s = pygame.Surface((size, size), pygame.SRCALPHA)
     ox = oy = size // 2
-    for step_i in range(6, 0, -1):
-        gr = int(r * (0.75 + step_i * 0.22))
-        ga = int(14 * (1.0 - step_i / 7.0))
-        pygame.draw.circle(s, (*col, ga), (ox, oy), gr)
     outer = ((ox, oy - r), (ox + int(r * 0.8), oy - int(r * 0.15)), (ox, oy + r), (ox - int(r * 0.8), oy - int(r * 0.15)))
     top_facet = ((ox, oy - r), (ox + int(r * 0.45), oy - int(r * 0.18)), (ox, oy + int(r * 0.1)), (ox - int(r * 0.45), oy - int(r * 0.18)))
     pygame.draw.polygon(s, col, outer)
@@ -608,17 +517,15 @@ def _draw_rewards_gem(screen, cx, cy, r=14, col=(35, 225, 245), light=(190, 252,
     pygame.draw.polygon(s, (235, 255, 255), outer, 1)
     screen.blit(s, s.get_rect(center=(int(cx), int(cy))))
 
+
 def _draw_rewards_crown(screen, cx, cy, scale=1.0):
     """Couronne dorée avec joyaux et halo."""
+    _blit_glow(screen, cx, cy, (255, 208, 65), int(34 * scale), alpha=85)
     w = int(34 * scale)
     h = int(24 * scale)
-    size = max(w, h) * 3
+    size = max(w, h) * 2 + 8
     s = pygame.Surface((size, size), pygame.SRCALPHA)
     ox = oy = size // 2
-    for step_i in range(6, 0, -1):
-        gr = int(w * (0.45 + step_i * 0.11))
-        ga = int(12 * (1.0 - step_i / 7.0))
-        pygame.draw.circle(s, (255, 210, 70, ga), (ox, oy), gr)
     pts = (
         (ox - w // 2, oy + h // 2),
         (ox - w // 2 - int(2 * scale), oy - int(h * 0.15)),
@@ -636,6 +543,7 @@ def _draw_rewards_crown(screen, cx, cy, scale=1.0):
     pygame.draw.circle(s, (55, 235, 170), (ox + int(w * 0.28), oy + int(h * 0.22)), max(2, int(2.2 * scale)))
     screen.blit(s, s.get_rect(center=(int(cx), int(cy))))
 
+
 def _draw_rewards_sparkle(screen, x, y, size, color):
     """Étoile scintillante à 4 branches."""
     if size < 2:
@@ -652,42 +560,508 @@ def _draw_rewards_sparkle(screen, x, y, size, color):
     )
     pygame.draw.polygon(screen, color, pts)
 
+
+def _draw_procedural_pacman_logo(screen, cx, y, t):
+    """Titre ORBERUSH néon premium avec halo, emblème lumineux et soulignement laser."""
+    pulse = 0.72 + 0.28 * math.sin(t * 2.4)
+    _blit_glow(screen, cx + 10, y, (30, 215, 235), 140, alpha=int(62 * pulse))
+    _blit_glow(screen, cx - 146, y, (255, 215, 60), 42, alpha=int(95 * pulse))
+
+    # Muncher icône à gauche du titre
+    icon_x = cx - 148
+    draw_muncher_body(screen, icon_x, y, 18, MUNCHER_TEAL, (1, 0), abs(math.sin(t * 6.0)) > 0.25, (8, 10, 28))
+
+    font = pygame.font.SysFont("segoeuiblack", 42, bold=True)
+    if font is None:
+        font = pygame.font.Font(None, 54)
+    label = "ORBERUSH"
+    shadow = font.render(label, True, (18, 6, 46))
+    screen.blit(shadow, shadow.get_rect(center=(cx + 21, y + 3)))
+    edge = font.render(label, True, (20, 140, 200))
+    main = font.render(label, True, (115, 250, 240))
+    rect = main.get_rect(center=(cx + 18, y))
+    screen.blit(edge, (rect.x, rect.y + 2))
+    screen.blit(main, rect)
+
+    # Soulignement néon pulsant avec point lumineux voyageur
+    w = main.get_width()
+    x0 = cx + 18 - w // 2
+    x1 = x0 + w
+    pygame.draw.line(screen, (35, 130, 215), (x0, y + 26), (x1, y + 26), 2)
+    comet_x = x0 + int(((t * 0.45) % 1.0) * w)
+    _blit_glow(screen, comet_x, y + 26, (130, 245, 255), 18, alpha=140)
+    pygame.draw.line(screen, (150, 250, 255), (max(x0, comet_x - 24), y + 26), (min(x1, comet_x + 24), y + 26), 3)
+
+
+# ——— 16 Fonds thématiques exceptionnels ———
+
+def draw_exceptional_main_menu_background(screen, t):
+    """Menu principal — Cathédrale arcade néon (rayons doux, anneaux holographiques, piste lumineuse)."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("menu"), (0, 0))
+
+    # Faisceaux volumétriques subtils depuis le centre
+    _draw_god_rays(screen, cx, cy, t, 10, (40, 185, 255, 9), (120, 80, 255, 7), length=440, spread=0.12, speed=0.10)
+
+    # Emblème Muncher holographique subtil au centre
+    pulse = 0.5 + 0.5 * math.sin(t * 1.6)
+    _blit_glow(screen, cx, cy, (30, 200, 235), int(165 + 12 * pulse), alpha=55)
+
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    ring_specs = (
+        (92, (40, 225, 240), 0.55, 2.3),
+        (134, (90, 145, 255), -0.42, 2.0),
+        (178, (170, 95, 255), 0.30, 1.8),
+        (224, (40, 200, 255), -0.22, 1.5),
+    )
+    for idx, (rad, col, spd, arc_len) in enumerate(ring_specs):
+        r = rad + int(5 * math.sin(t * 1.3 + idx))
+        start = t * spd + idx * 1.1
+        _draw_neon_arc(rings, col, (cx, cy), r, start, start + arc_len, width=2, glow_alpha=38)
+        _draw_neon_arc(rings, col, (cx, cy), r, start + math.pi, start + math.pi + arc_len * 0.65, width=2, glow_alpha=28)
+    screen.blit(rings, (0, 0))
+
+    # Orbes lumineuses en orbite douce (sans encombrer les boutons centraux)
+    orb_colors = ((80, 230, 255), (255, 215, 75), (185, 110, 255), (80, 245, 170))
+    for i in range(12):
+        ang = t * (0.38 if i % 2 == 0 else -0.32) + i * (math.pi * 2 / 12)
+        dist = 195 + (i % 3) * 34 + 6 * math.sin(t * 1.8 + i)
+        ox = cx + int(math.cos(ang) * dist)
+        oy = cy + int(math.sin(ang) * dist * 0.88)
+        col = orb_colors[i % len(orb_colors)]
+        _blit_glow(screen, ox, oy, col, 18, alpha=70)
+        pygame.draw.circle(screen, col, (ox, oy), 3)
+
+    # Pistes néon arcade haut et bas (double couche glow + cœur)
+    lane_y = (96, WINDOW_HEIGHT - 56)
+    lanes = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for ly in lane_y:
+        pygame.draw.line(lanes, (25, 110, 255, 55), (24, ly), (WINDOW_WIDTH - 24, ly), 10)
+        pygame.draw.line(lanes, (75, 195, 255, 170), (24, ly), (WINDOW_WIDTH - 24, ly), 2)
+    for lx in (24, WINDOW_WIDTH - 24):
+        pygame.draw.line(lanes, (25, 110, 255, 45), (lx, 44), (lx, WINDOW_HEIGHT - 44), 8)
+        pygame.draw.line(lanes, (75, 195, 255, 130), (lx, 44), (lx, WINDOW_HEIGHT - 44), 1)
+    screen.blit(lanes, (0, 0))
+
+    # Pastilles & super-orbes lumineuses sur les pistes
+    for row_i, ly in enumerate(lane_y):
+        for i in range(18):
+            px = int((i * 42 + t * (58 if row_i == 0 else -46)) % (WINDOW_WIDTH - 56)) + 28
+            big = ((i + row_i) % 6 == 0)
+            if big:
+                _blit_glow(screen, px, ly, (255, 230, 95), 20, alpha=110)
+                pygame.draw.circle(screen, (255, 242, 145), (px, ly), 6)
+                pygame.draw.circle(screen, WHITE, (px, ly), 3)
+            else:
+                pygame.draw.circle(screen, (255, 215, 95), (px, ly), 3)
+
+    # Poursuite iconique Muncher + 4 fantômes sur la piste inférieure (propre et dégagée)
+    chase_y = lane_y[1]
+    pac_x = int((t * 95 + 240) % (WINDOW_WIDTH + 90)) - 45
+    _blit_glow(screen, pac_x, chase_y, MUNCHER_TEAL, 32, alpha=85)
+    draw_muncher_body(screen, pac_x, chase_y, 15, MUNCHER_TEAL, (1, 0), abs(math.sin(t * 10)) > 0.3, (6, 10, 28))
+    for i, gc in enumerate((RED, BLUE, GHOST_ORANGE, GHOST_PINK)):
+        gx = pac_x - 44 - i * 36
+        if gx < -24:
+            gx += WINDOW_WIDTH + 130
+        _draw_bg_ghost(screen, gx, chase_y, gc)
+
+    # Champ d'étoiles scintillantes multi-profondeurs
+    for i in range(44):
+        sx = (i * 73 + int(t * (6 + i % 4))) % WINDOW_WIDTH
+        sy = (i * 97 + int(math.sin(t * 0.8 + i) * 3)) % WINDOW_HEIGHT
+        tw = 0.35 + 0.65 * abs(math.sin(t * 2.4 + i * 0.9))
+        if i % 7 == 0 and tw > 0.6:
+            _draw_rewards_sparkle(screen, sx, sy, int(3 + tw * 3), (170, 235, 255))
+        else:
+            c = int(130 + 115 * tw)
+            pygame.draw.circle(screen, (c, min(255, c + 15), 255), (sx, sy), 1 if i % 3 else 2)
+
+    _draw_procedural_pacman_logo(screen, cx, 40, t)
+
+
+def draw_animated_screen_font_background(screen, t):
+    """Écran Comptes — Aurore cosmique fluide, cristaux lumineux et orbites arcade."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("start"), (0, 0))
+
+    # Rideaux d'aurores boréales fluides (rubans translucides cyan / violet / magenta)
+    aurora = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    ribbon_defs = (
+        (135, (60, 220, 245, 24), 0.75, 0.011, 28),
+        (230, (175, 85, 255, 22), -0.60, 0.009, 34),
+        (465, (230, 85, 195, 18), 0.50, 0.012, 26),
+    )
+    for base_y, col, spd, freq, amp in ribbon_defs:
+        top_pts = []
+        bot_pts = []
+        for x in range(0, WINDOW_WIDTH + 24, 24):
+            y1 = base_y + int(math.sin(x * freq + t * spd) * amp + math.cos(x * freq * 0.5 - t * spd * 0.6) * 14)
+            top_pts.append((x, y1))
+            bot_pts.append((x, y1 + 48))
+        pygame.draw.polygon(aurora, col, top_pts + bot_pts[::-1])
+        pygame.draw.lines(aurora, (col[0], col[1], col[2], min(255, col[3] * 3)), False, top_pts, 2)
+    screen.blit(aurora, (0, 0))
+
+    # Anneaux holographiques doux autour du centre
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(4):
+        r = 115 + i * 54 + int(math.sin(t * 0.9 + i) * 6)
+        col = ((110, 225, 255), (190, 105, 255), (255, 120, 210), (90, 175, 255))[i]
+        st = t * (0.35 if i % 2 == 0 else -0.28) + i * 1.4
+        _draw_neon_arc(rings, col, (cx, cy), r, st, st + 2.1, width=2, glow_alpha=30)
+    screen.blit(rings, (0, 0))
+
+    # Cristaux prismatiques flottants sur la périphérie
+    crystal_cols = ((90, 225, 255), (210, 115, 255), (255, 195, 95), (95, 245, 185))
+    for i in range(10):
+        ang = t * 0.24 + i * (math.pi * 2 / 10)
+        rx = WINDOW_WIDTH * 0.43
+        ry = WINDOW_HEIGHT * 0.41
+        x = cx + int(math.cos(ang) * rx)
+        y = cy + int(math.sin(ang) * ry)
+        col = crystal_cols[i % len(crystal_cols)]
+        _blit_glow(screen, x, y, col, 22, alpha=55)
+        _draw_crystal_diamond(screen, x, y, 7 + i % 3, 11 + i % 4, col, alpha=185)
+
+    # Fantômes et Muncher en orbite périphérique élégante
+    orbit = t * 0.48
+    for i, gcolor in enumerate((RED, BLUE, GHOST_ORANGE, GHOST_PINK)):
+        ang = orbit + i * (math.pi / 2)
+        gx = cx + int(math.cos(ang) * (WINDOW_WIDTH * 0.40))
+        gy = cy + int(math.sin(ang) * (WINDOW_HEIGHT * 0.36))
+        _draw_bg_ghost(screen, gx, gy, gcolor)
+
+    # Poussière stellaire scintillante
+    for i in range(42):
+        sx = (i * 67 + int(t * (10 + i % 4))) % WINDOW_WIDTH
+        sy = (i * 83 + int(math.sin(t + i) * 6)) % WINDOW_HEIGHT
+        tw = 0.4 + 0.6 * abs(math.sin(t * 2.5 + i))
+        if i % 6 == 0:
+            _draw_rewards_sparkle(screen, sx, sy, int(2 + tw * 4), (215, 235, 255))
+        else:
+            pygame.draw.circle(screen, (int(190 * tw), int(210 * tw), 255), (sx, sy), 1 + (i % 2))
+
+
+def draw_exceptional_play_menu_background(screen, t):
+    """Menu Modes — Synthwave 3D perspective + portails dimensionnels lumineux."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("play"), (0, 0))
+
+    # Soleil / halo d'horizon cyber
+    horizon = int(WINDOW_HEIGHT * 0.37)
+    _blit_glow(screen, cx, horizon, (255, 70, 140), 210, alpha=110)
+    _blit_glow(screen, cx, horizon - 10, (255, 190, 95), 95, alpha=80)
+
+    # Sol perspective 3D synthwave défilant vers le joueur
+    grid = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    pygame.draw.rect(grid, (12, 6, 30, 165), (0, horizon, WINDOW_WIDTH, WINDOW_HEIGHT - horizon))
+    vanishing_x = cx + int(math.sin(t * 0.45) * 18)
+
+    # Lignes horizontales animées en perspective exponentielle
+    scroll = (t * 0.85) % 1.0
+    for i in range(15):
+        frac = ((i + scroll) / 15.0) ** 2.1
+        y = horizon + int(frac * (WINDOW_HEIGHT - horizon))
+        alpha = int(35 + 150 * frac)
+        col = (int(90 + 145 * frac), int(50 + 70 * frac), 255, alpha)
+        pygame.draw.line(grid, col, (0, y), (WINDOW_WIDTH, y), 1 if frac < 0.55 else 2)
+
+    # Rayons fuyants
+    for i in range(-10, 11):
+        x0 = vanishing_x + i * 10
+        x1 = cx + i * 86
+        pygame.draw.line(grid, (130, 75, 235, 95), (x0, horizon), (x1, WINDOW_HEIGHT), 1)
+
+    # Ligne d'horizon lumineuse
+    pygame.draw.line(grid, (255, 120, 190, 210), (0, horizon), (WINDOW_WIDTH, horizon), 2)
+    screen.blit(grid, (0, 0))
+
+    # Portails dimensionnels sur les côtés (alignés avec les modes)
+    portal_colors = (
+        (55, 145, 255),   # classique
+        (195, 75, 255),   # classé
+        (0, 225, 175),    # créatif
+        (255, 165, 50),   # concours / fantôme
+    )
+    portal_ys = (195, 275, 355, 435)
+    arcs = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, (col, py) in enumerate(zip(portal_colors, portal_ys)):
+        pulse = 0.75 + 0.25 * math.sin(t * 2.2 + i)
+        rad = int(30 + 5 * pulse)
+        for side_x in (cx - 215, cx + 215):
+            _blit_glow(screen, side_x, py, col, int(rad * 2.3), alpha=int(85 * pulse))
+            st = t * (1.3 if side_x < cx else -1.3) + i * 1.2
+            _draw_neon_arc(arcs, col, (side_x, py), rad, st, st + 2.4, width=2, glow_alpha=60)
+            _draw_neon_arc(arcs, WHITE, (side_x, py), rad - 7, -st * 1.2, -st * 1.2 + 1.4, width=1, glow_alpha=50)
+    screen.blit(arcs, (0, 0))
+
+    # Étoiles dans le ciel au-dessus de l'horizon + braises montantes
+    for i in range(38):
+        sx = (i * 59 + int(t * 8)) % WINDOW_WIDTH
+        sy = (i * 37) % max(40, horizon - 10)
+        tw = 0.4 + 0.6 * abs(math.sin(t * 2.6 + i))
+        pygame.draw.circle(screen, (int(200 * tw), int(215 * tw), 255), (sx, sy), 1 + (i % 2))
+    for i in range(24):
+        px = (i * 61 + int(math.sin(t + i) * 14)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 49 + t * (28 + i % 5 * 7)) % (WINDOW_HEIGHT - 30)))
+        col = (255, 130, 195) if i % 2 == 0 else (95, 220, 255)
+        pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+    # Petit Muncher lumineux qui patrouille en bas
+    zig_x = int(WINDOW_WIDTH * (0.5 + 0.36 * math.sin(t * 0.95)))
+    zig_y = WINDOW_HEIGHT - 44 + int(math.sin(t * 3.0) * 4)
+    facing = 1 if math.cos(t * 0.95) >= 0 else -1
+    _blit_glow(screen, zig_x, zig_y, MUNCHER_TEAL, 26, alpha=70)
+    draw_muncher_body(screen, zig_x, zig_y, 13, MUNCHER_TEAL, (facing, 0), abs(math.sin(t * 11)) > 0.3, (12, 8, 28))
+
+
+def draw_exceptional_shop_background(screen, t):
+    """Magasin — Bazar doré lumineux, auvent élégant, rayons chauds et pièces scintillantes."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("shop"), (0, 0))
+
+    # Faisceaux dorés chaleureux depuis le haut
+    _draw_god_rays(screen, cx, 70, t, 12, (255, 205, 80, 11), (255, 145, 45, 8), length=520, spread=0.10, speed=0.09)
+
+    # Auvent festonné élégant (demi-cercles doux + galon doré)
+    awning = pygame.Surface((WINDOW_WIDTH, 76), pygame.SRCALPHA)
+    scallops = 12
+    sw = WINDOW_WIDTH // scallops
+    for i in range(scallops + 1):
+        x = i * sw
+        col_top = (155, 32, 36, 215) if i % 2 == 0 else (195, 140, 32, 215)
+        col_hi = (210, 62, 58, 130) if i % 2 == 0 else (245, 198, 72, 130)
+        pygame.draw.rect(awning, col_top, (x, 0, sw + 1, 34))
+        pygame.draw.circle(awning, col_top, (x + sw // 2, 34), sw // 2 + 1)
+        pygame.draw.line(awning, col_hi, (x + 4, 4), (x + 4, 34), 2)
+        pygame.draw.arc(awning, (255, 224, 115, 180), (x, 34 - sw // 2, sw, sw), math.pi, math.pi * 2, 2)
+        pygame.draw.circle(awning, (255, 228, 120, 220), (x, 42), 3)
+    screen.blit(awning, (0, 0))
+
+    # Lanternes dorées suspendues aux deux coins supérieurs
+    for lx in (56, WINDOW_WIDTH - 56):
+        sway = int(math.sin(t * 1.4 + lx * 0.01) * 3)
+        ly = 84
+        pygame.draw.line(screen, (215, 165, 65), (lx, 44), (lx + sway, ly - 12), 2)
+        _blit_glow(screen, lx + sway, ly, (255, 195, 65), 44, alpha=110)
+        pygame.draw.ellipse(screen, (255, 175, 45), (lx + sway - 11, ly - 13, 22, 26))
+        pygame.draw.ellipse(screen, (255, 240, 170), (lx + sway - 6, ly - 8, 12, 16))
+        pygame.draw.rect(screen, (150, 90, 20), (lx + sway - 7, ly - 16, 14, 4), border_radius=2)
+        pygame.draw.rect(screen, (150, 90, 20), (lx + sway - 6, ly + 12, 12, 4), border_radius=2)
+
+    # Anneaux dorés fins et lumineux derrière la zone centrale
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(3):
+        r = 120 + i * 52 + int(6 * math.sin(t * 1.1 + i))
+        st = t * (0.45 if i % 2 == 0 else -0.35) + i * 1.3
+        _draw_neon_arc(rings, (255, 200, 75), (cx, 330), r, st, st + 2.0, width=2, glow_alpha=34)
+    screen.blit(rings, (0, 0))
+
+    # Lumières d'ambiance par catégorie sur les flancs
+    cat_colors = ((60, 145, 255), (235, 75, 255), (45, 230, 115), (255, 175, 45))
+    for i, col in enumerate(cat_colors):
+        by = 215 + i * 82
+        pulse = 0.72 + 0.28 * math.sin(t * 1.9 + i * 0.9)
+        _blit_glow(screen, 82, by, col, 64, alpha=int(55 * pulse))
+        _blit_glow(screen, WINDOW_WIDTH - 82, by, col, 64, alpha=int(55 * pulse))
+
+    # Pièces d'or & gemmes flottantes sur les bords
+    for i in range(10):
+        side = -1 if i % 2 == 0 else 1
+        bx = 44 if side < 0 else WINDOW_WIDTH - 44
+        py = int((i * 68 + t * (26 + (i % 3) * 8)) % (WINDOW_HEIGHT - 80)) + 64
+        px = int(bx + math.sin(t * 1.3 + i) * 7)
+        if i % 3 == 0:
+            _draw_rewards_gem(screen, px, py, r=9, col=(55, 225, 255), light=(205, 252, 255))
+        else:
+            _blit_glow(screen, px, py, (255, 205, 65), 18, alpha=65)
+            pygame.draw.circle(screen, (255, 200, 52), (px, py), 7)
+            pygame.draw.circle(screen, (255, 242, 165), (px, py), 7, 1)
+            pygame.draw.circle(screen, (195, 130, 20), (px, py), 3, 1)
+
+    # Braises dorées & scintillements
+    for i in range(30):
+        px = (i * 53 + int(math.sin(t * 0.9 + i) * 14)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 61 + t * (20 + i % 4 * 6)) % (WINDOW_HEIGHT + 20)))
+        tw = 0.5 + 0.5 * math.sin(t * 3.0 + i)
+        if i % 5 == 0 and tw > 0.65:
+            _draw_rewards_sparkle(screen, px, py, int(3 + tw * 4), (255, 238, 155))
+        else:
+            pygame.draw.circle(screen, (255, int(195 + 45 * tw), int(75 + 55 * tw)), (px, py), 1 + (i % 2))
+
+
+def draw_exceptional_boutique_background(screen, t):
+    """Boutique d'échange — Salon améthyste, anneaux d'échange néon et gemmes en orbite."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("boutique"), (0, 0))
+
+    _draw_god_rays(screen, cx, cy + 20, t, 10, (205, 95, 255, 10), (255, 200, 85, 7), length=440, spread=0.11, speed=-0.11)
+
+    # Grands anneaux d'échange lumineux (magenta ↔ or ↔ cyan)
+    exchange = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, col in enumerate(((210, 105, 255), (255, 205, 85), (55, 230, 255))):
+        r = 105 + i * 40 + int(5 * math.sin(t * 1.4 + i))
+        st = t * (0.65 if i % 2 == 0 else -0.50) + i * 0.9
+        _draw_neon_arc(exchange, col, (cx, cy + 24), r, st, st + 2.3, width=3, glow_alpha=44)
+        _draw_neon_arc(exchange, col, (cx, cy + 24), r, st + math.pi, st + math.pi + 1.8, width=2, glow_alpha=32)
+    screen.blit(exchange, (0, 0))
+
+    # Devises élégantes en orbite (pacoins rose, couronnes or, gemmes cyan)
+    for i in range(12):
+        ang = t * 0.52 + i * (math.pi * 2 / 12)
+        dist = 155 + (i % 3) * 32 + 5 * math.sin(t * 1.8 + i)
+        x = cx + int(math.cos(ang) * dist)
+        y = cy + 24 + int(math.sin(ang) * dist * 0.80)
+        kind = i % 3
+        if kind == 0:
+            _blit_glow(screen, x, y, (255, 130, 190), 20, alpha=70)
+            pygame.draw.circle(screen, (255, 145, 195), (x, y), 8)
+            pygame.draw.circle(screen, (255, 230, 245), (x, y), 8, 1)
+        elif kind == 1:
+            _draw_rewards_crown(screen, x, y, scale=0.62)
+        else:
+            _draw_rewards_gem(screen, x, y, r=9, col=(35, 230, 255), light=(205, 252, 255))
+
+    # Cristaux améthyste flottants le long des colonnes latérales
+    for i in range(6):
+        for sx in (38, WINDOW_WIDTH - 38):
+            y = int(85 + i * 86 + math.sin(t * 1.1 + i + sx * 0.02) * 7)
+            col = (195, 95, 255) if i % 2 == 0 else (240, 150, 255)
+            _blit_glow(screen, sx, y, col, 20, alpha=60)
+            _draw_crystal_diamond(screen, sx, y, 8, 13, col, alpha=195)
+
+    # Poussière de cristal montante
+    for i in range(30):
+        px = (i * 49 + int(math.sin(t * 0.8 + i) * 12)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 57 + t * (22 + i % 4 * 6)) % (WINDOW_HEIGHT + 20)))
+        col = (225, 145, 255) if i % 3 else (255, 220, 110)
+        if i % 6 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, col)
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+
+def draw_exceptional_poche_background(screen, t):
+    """Poche / Trésor — Salle émeraude, rayons d'or, gemmes et couronnes scintillantes."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("poche"), (0, 0))
+
+    _draw_god_rays(screen, cx, 250, t, 12, (255, 215, 90, 11), (55, 240, 165, 9), length=460, spread=0.11, speed=0.11)
+
+    # Anneaux de richesse lumineux
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, col in enumerate(((255, 210, 75), (75, 245, 180), (0, 235, 255), (255, 150, 200))):
+        r = 95 + i * 42 + int(6 * math.sin(t * 1.3 + i))
+        st = t * (0.50 if i % 2 == 0 else -0.42) + i * 1.1
+        _draw_neon_arc(rings, col, (cx, 260), r, st, st + 2.1, width=2, glow_alpha=38)
+    screen.blit(rings, (0, 0))
+
+    # Trésors détaillés aux quatre coins et flancs
+    _draw_rewards_crown(screen, 72, 74 + math.sin(t * 1.3) * 5, scale=0.95)
+    _draw_rewards_crown(screen, WINDOW_WIDTH - 72, 74 + math.sin(t * 1.3 + 2.1) * 5, scale=0.95)
+    _draw_rewards_chest(screen, 78, WINDOW_HEIGHT - 86 + math.sin(t * 1.2 + 0.8) * 5, scale=0.92)
+    _draw_rewards_chest(
+        screen, WINDOW_WIDTH - 78, WINDOW_HEIGHT - 86 + math.sin(t * 1.2 + 2.5) * 5,
+        scale=0.92, body=(28, 92, 130), lid=(48, 140, 190), trim=(255, 215, 80), glow=(80, 230, 255),
+    )
+
+    for i, (gx, gy, col) in enumerate((
+        (46, 235, (0, 240, 255)), (46, 375, (255, 145, 195)),
+        (WINDOW_WIDTH - 46, 235, (210, 115, 255)), (WINDOW_WIDTH - 46, 375, (80, 250, 165)),
+    )):
+        _draw_rewards_gem(screen, gx, gy + math.sin(t * 1.5 + i) * 5, r=11, col=col)
+
+    # Étincelles d'or et d'émeraude montantes
+    for i in range(34):
+        px = (i * 51 + int(math.sin(t + i) * 12)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 59 + t * (22 + i % 5 * 5)) % (WINDOW_HEIGHT + 20)))
+        col = (255, 230, 115) if i % 2 == 0 else (115, 255, 190)
+        if i % 5 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, col)
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+
+def draw_exceptional_inventory_background(screen, t):
+    """Inventaire — Armurerie cyber-holographique avec balayage scanner et coffres lumineux."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    screen.blit(_get_rich_base("inventory"), (0, 0))
+
+    # Faisceau scanner holographique doux qui balaie verticalement
+    scan_y = int(((t * 68) % (WINDOW_HEIGHT + 120)) - 60)
+    scan = pygame.Surface((WINDOW_WIDTH, 76), pygame.SRCALPHA)
+    for row in range(76):
+        dist = abs(row - 38) / 38.0
+        a = int(34 * (1.0 - dist) ** 2.2)
+        pygame.draw.line(scan, (85, 190, 255, a), (0, row), (WINDOW_WIDTH, row))
+    pygame.draw.line(scan, (160, 230, 255, 95), (0, 38), (WINDOW_WIDTH, 38), 1)
+    screen.blit(scan, (0, scan_y - 38))
+
+    # Conduits holographiques latéraux reliant les emplacements de coffres
+    conduits = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for sx in (56, WINDOW_WIDTH - 56):
+        pygame.draw.line(conduits, (75, 165, 255, 65), (sx, 90), (sx, WINDOW_HEIGHT - 85), 2)
+        for gy in (150, 330, 495):
+            pts = [(sx + int(math.cos(math.radians(60 * k)) * 34), gy + int(math.sin(math.radians(60 * k)) * 34)) for k in range(6)]
+            pygame.draw.polygon(conduits, (85, 175, 255, 45), pts, 1)
+    # Emblème de grille technique discret au centre
+    for col_i in range(4):
+        for row_i in range(3):
+            rx = 165 + col_i * 100
+            ry = 175 + row_i * 110
+            pulse = 0.4 + 0.6 * math.sin(t * 1.4 + col_i * 0.7 + row_i * 0.9)
+            pygame.draw.rect(conduits, (90, 170, 255, int(14 + 14 * pulse)), (rx - 30, ry - 30, 60, 60), 1, border_radius=8)
+    screen.blit(conduits, (0, 0))
+
+    # Coffres stylisés sur les flancs (jamais sur la grille centrale)
+    chest_spots = (
+        (56, 150, (32, 76, 138), (55, 118, 198), (95, 195, 255)),
+        (56, 330, (82, 46, 138), (128, 76, 205), (195, 130, 255)),
+        (WINDOW_WIDTH - 56, 150, (24, 115, 78), (44, 168, 115), (90, 255, 180)),
+        (WINDOW_WIDTH - 56, 330, (145, 88, 28), (198, 128, 46), (255, 210, 85)),
+    )
+    for i, (bx, by, body, lid, glow) in enumerate(chest_spots):
+        _draw_rewards_chest(
+            screen, bx, by + math.sin(t * 1.15 + i * 1.4) * 5,
+            scale=0.82, body=body, lid=lid, trim=(255, 215, 85), glow=glow,
+        )
+
+    # Particules de rareté lumineuses (rare / super rare / épique / légendaire)
+    rarity_colors = ((60, 245, 135), (80, 175, 255), (195, 95, 255), (255, 215, 70))
+    for i in range(34):
+        col = rarity_colors[i % 4]
+        px = (i * 57 + int(math.sin(t * 0.9 + i) * 10)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 63 + t * (20 + i % 5 * 6)) % (WINDOW_HEIGHT + 24)))
+        if i % 4 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, col)
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+
 def draw_exceptional_rewards_background(screen, t):
-    """Fond salle aux trésors pour l'écran Récompenses : rayons dorés, coffres en relief et poussière d'or."""
+    """Salle aux trésors pour l'écran Récompenses : rayons dorés, coffres en relief et poussière d'or."""
     cx = WINDOW_WIDTH // 2
     screen.blit(_get_rewards_bg_base(), (0, 0))
 
-    # Faisceaux lumineux tournants (god-rays) en deux couches derrière le coffre du jour
     ray_cx, ray_cy = cx, 134
+    _draw_god_rays(screen, ray_cx, ray_cy, t, 12, (255, 218, 100, 13), (90, 255, 175, 9), length=480, spread=0.11, speed=0.14)
+
     rays = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    num_rays = 12
-    spread = 0.11
-    for i in range(num_rays):
-        ang = t * 0.14 + i * (math.pi * 2 / num_rays)
-        col_long = (255, 215, 95, 11) if i % 2 == 0 else (90, 255, 170, 8)
-        col_near = (255, 224, 120, 14) if i % 2 == 0 else (110, 255, 185, 10)
-        for ray_len, col in ((470, col_long), (245, col_near)):
-            p1 = (ray_cx + math.cos(ang - spread) * ray_len, ray_cy + math.sin(ang - spread) * ray_len)
-            p2 = (ray_cx + math.cos(ang + spread) * ray_len, ray_cy + math.sin(ang + spread) * ray_len)
-            pygame.draw.polygon(rays, col, ((ray_cx, ray_cy), p1, p2))
-
-    # Anneau lumineux doux qui respire derrière le coffre du jour
     pulse_r = int(170 + 10 * math.sin(t * 1.8))
-    pygame.draw.circle(rays, (255, 215, 95, 24), (ray_cx, ray_cy), pulse_r, 2)
-    pygame.draw.circle(rays, (90, 255, 170, 18), (ray_cx, ray_cy), pulse_r + 22, 1)
+    pygame.draw.circle(rays, (255, 215, 95, 28), (ray_cx, ray_cy), pulse_r, 2)
+    pygame.draw.circle(rays, (90, 255, 170, 20), (ray_cx, ray_cy), pulse_r + 22, 1)
 
-    # Arche dorée élégante dans la bande libre sous les paliers (entre y=400 et y=490)
     arc_pts = []
     for k in range(25):
         frac = k / 24.0
         ax = int(58 + frac * (WINDOW_WIDTH - 116))
         ay = int(448 - math.sin(frac * math.pi) * 20 + math.sin(t * 1.4 + frac * 4.0) * 2.5)
         arc_pts.append((ax, ay))
-    pygame.draw.lines(rays, (255, 215, 100, 48), False, arc_pts, 2)
-    pygame.draw.lines(rays, (95, 255, 175, 26), False, [(x, y + 4) for x, y in arc_pts], 1)
+    pygame.draw.lines(rays, (255, 218, 105, 55), False, arc_pts, 2)
+    pygame.draw.lines(rays, (95, 255, 175, 28), False, [(x, y + 4) for x, y in arc_pts], 1)
     screen.blit(rays, (0, 0))
 
-    # Coffres flottants dans les espaces dégagés (flancs du coffre du jour + bande basse)
     _draw_rewards_chest(
         screen, 84, 152 + math.sin(t * 1.35) * 6,
         scale=1.05, body=(20, 118, 70), lid=(42, 172, 104), trim=(255, 210, 74), glow=(70, 255, 160),
@@ -701,14 +1075,12 @@ def draw_exceptional_rewards_background(screen, t):
         scale=1.18, body=(148, 36, 48), lid=(208, 56, 68), trim=(255, 214, 78), glow=(255, 195, 75),
     )
 
-    # Trésors latéraux dans les espaces libres (bande basse et flancs de la 2e rangée)
     _draw_rewards_gem(screen, 118, 444 + math.sin(t * 1.6 + 0.4) * 5, r=14, col=(35, 225, 245), light=(195, 252, 255))
     _draw_rewards_crown(screen, WINDOW_WIDTH - 118, 444 + math.sin(t * 1.5 + 2.3) * 5, scale=1.05)
     _draw_rewards_gem(screen, 48, 368 + math.sin(t * 1.7 + 1.2) * 4, r=10, col=(65, 235, 145), light=(205, 255, 225))
     _draw_rewards_gem(screen, WINDOW_WIDTH - 48, 368 + math.sin(t * 1.7 + 3.1) * 4, r=10, col=(255, 130, 195), light=(255, 225, 242))
 
-    # Poussière d'or montante douce
-    for i in range(28):
+    for i in range(30):
         speed = 16 + (i % 5) * 6
         px = int((i * 59 + math.sin(t * 0.9 + i) * 14) % WINDOW_WIDTH)
         py = int((WINDOW_HEIGHT - ((i * 47 + t * speed) % (WINDOW_HEIGHT + 24))) + 12)
@@ -721,7 +1093,6 @@ def draw_exceptional_rewards_background(screen, t):
             col = (int(255 * twinkle), int(245 * twinkle), int(195 * twinkle))
         pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
 
-    # Étoiles scintillantes (sparkles) autour des trésors
     sparkle_spots = (
         (54, 108, 0.0), (118, 190, 1.1), (WINDOW_WIDTH - 54, 112, 2.2), (WINDOW_WIDTH - 118, 192, 3.0),
         (185, 434, 0.7), (WINDOW_WIDTH - 185, 434, 1.8), (cx - 48, 460, 2.6), (cx + 48, 428, 3.8),
@@ -734,461 +1105,377 @@ def draw_exceptional_rewards_background(screen, t):
             col = (255, 238, 150) if phase < 2.0 else (165, 255, 205)
             _draw_rewards_sparkle(screen, sx, sy, sz, col)
 
-def draw_exceptional_play_menu_background(screen, t):
-    """Fond unique du menu modes (après JEU) — différent du menu principal."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
 
-    # Dégradé vertical noir → indigo (pas le rouge du menu principal)
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        wave = 0.5 + 0.5 * math.sin(t * 0.5 + k * 4)
-        r = int(6 + 10 * wave)
-        g = int(8 + 28 * k)
-        b = int(30 + 90 * k + 20 * wave)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
+def _draw_pass_background(screen, t):
+    """Passe de combat — Temple solaire doré, chevrons montants et pluie de braises."""
+    cx = WINDOW_WIDTH // 2
+    _draw_god_rays(screen, cx, 78, t, 14, (255, 210, 75, 13), (255, 120, 35, 9), length=560, spread=0.09, speed=0.12)
 
-    # Grille perspective (sol type arcade / tunnel)
-    horizon = int(WINDOW_HEIGHT * 0.38)
-    pygame.draw.rect(screen, (8, 12, 40), (0, horizon, WINDOW_WIDTH, WINDOW_HEIGHT - horizon))
-    vanishing_x = cx + int(math.sin(t * 0.4) * 20)
-    for i in range(14):
-        y = horizon + int((i / 13.0) ** 1.6 * (WINDOW_HEIGHT - horizon))
-        shade = 30 + i * 8
-        pygame.draw.line(screen, (20, 40, min(255, shade + 40)), (0, y), (WINDOW_WIDTH, y), 1)
-    for i in range(-10, 11):
-        x0 = vanishing_x + i * 8
-        x1 = cx + i * 70
-        pygame.draw.line(
-            screen, (40, 70, 140),
-            (x0, horizon), (x1, WINDOW_HEIGHT), 1,
-        )
+    # Arche solaire dorée en haut
+    solar = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    _draw_neon_arc(solar, (255, 205, 75), (cx, 82), 145, 0.25, math.pi - 0.25, width=2, glow_alpha=42)
+    _draw_neon_arc(solar, (255, 155, 50), (cx, 82), 175, 0.35, math.pi - 0.35, width=1, glow_alpha=28)
+    screen.blit(solar, (0, 0))
 
-    # Portails / modes : cercles flottants derrière les boutons
-    portal_colors = (
-        (40, 100, 255),   # classique
-        (180, 60, 255),   # classé
-        (0, 200, 150),    # créatif
-        (255, 150, 40),   # concours
-    )
-    portal_ys = (170 + 29, 245 + 29, 320 + 29, 395 + 29)
-    for i, (color, py) in enumerate(zip(portal_colors, portal_ys)):
-        pulse = 0.7 + 0.3 * math.sin(t * 2.2 + i)
-        radius = int(36 + 6 * pulse)
-        # Glow
-        glow = pygame.Surface((radius * 4, radius * 4), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (*color, 35), (radius * 2, radius * 2), radius * 2)
-        pygame.draw.circle(glow, (*color, 90), (radius * 2, radius * 2), radius)
-        screen.blit(glow, (cx - radius * 2 - 160, py - radius * 2))
-        # Anneau tournant
-        for a in range(3):
-            start = t * (1.5 + i * 0.2) + a * 2.1
-            pygame.draw.arc(
-                screen, color,
-                (cx - 160 - radius, py - radius, radius * 2, radius * 2),
-                start, start + 1.2, 3,
-            )
-
-    # Pluie de points qui tombent (pas d'orbites comme le menu principal)
-    for i in range(55):
-        speed = 40 + (i % 7) * 18
-        px = (i * 37 + int(t * 15)) % WINDOW_WIDTH
-        py = int((i * 53 + t * speed) % (WINDOW_HEIGHT + 40)) - 20
-        size = 2 + (i % 3)
-        bright = 180 + (i * 13) % 75
-        pygame.draw.circle(screen, (bright, bright - 40, 80), (px, py), size)
-
-    # Fantômes qui traversent horizontalement à différentes hauteurs (pas une poursuite)
-    ghost_rows = (
-        (130, RED, 55),
-        (WINDOW_HEIGHT - 100, BLUE, -70),
-        (WINDOW_HEIGHT // 2 + 20, GHOST_ORANGE, 40),
-    )
-    for gy, gcolor, speed in ghost_rows:
-        gx = int((t * speed) % (WINDOW_WIDTH + 60)) - 30
-        if speed < 0:
-            gx = WINDOW_WIDTH - gx
-        _draw_bg_ghost(screen, gx, gy + int(math.sin(t * 2 + gy) * 6), gcolor)
-
-    # Petit Muncher qui zigzague en bas
-    zig_x = int(WINDOW_WIDTH * (0.5 + 0.4 * math.sin(t * 1.1)))
-    zig_y = WINDOW_HEIGHT - 48 + int(math.sin(t * 3.5) * 6)
-    facing = 1 if math.cos(t * 1.1) >= 0 else -1
-    draw_muncher_body(
-        screen, zig_x, zig_y, 14, MUNCHER_TEAL, (facing, 0),
-        abs(math.sin(t * 12)) > 0.3, (8, 8, 24),
-    )
-
-    # Éclairs / traits d'énergie latéraux
-    for i in range(6):
-        side = -1 if i % 2 == 0 else 1
-        x = cx + side * (180 + i * 12)
-        y0 = int(80 + (i * 90 + t * 80) % (WINDOW_HEIGHT - 120))
-        pygame.draw.line(
-            screen, (100, 180, 255),
-            (x, y0), (x + side * 25, y0 + 40), 2,
-        )
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 16 + i * 12),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
-def draw_exceptional_main_menu_background(screen, t):
-    """Font d'écran exceptionnel du menu principal — 100% dessiné (pas d'images)."""
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
-
-    # Ciel arcade profond animé
-    for y in range(0, WINDOW_HEIGHT, 2):
-        k = y / max(1, WINDOW_HEIGHT - 1)
-        pulse = 0.5 + 0.5 * math.sin(t * 0.55 + k * 3.2)
-        r = int(4 + 18 * k + 10 * pulse)
-        g = int(2 + 8 * (1 - k))
-        b = int(18 + 70 * k + 25 * pulse)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
-
-    # Léger voile central sous les effets (lisibilité sans trou vide)
-    veil = pygame.Surface((280, 320), pygame.SRCALPHA)
-    veil.fill((0, 0, 30, 40))
-    screen.blit(veil, (cx - 140, cy - 160))
-
-    # Grand Muncher watermark au centre
-    big_r = 118 + int(8 * math.sin(t * 1.3))
-    pac_layer = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    mouth_open = 0.4 + 0.2 * abs(math.sin(t * 6))
-    rx, ry = int(big_r * 1.1), int(big_r * 0.85)
-    pygame.draw.ellipse(pac_layer, (40, 220, 200, 45), (cx - rx, cy - ry, rx * 2, ry * 2))
-    mouth = [
-        (cx, cy),
-        (cx + rx, cy - int(ry * mouth_open)),
-        (cx + rx, cy + int(ry * mouth_open)),
-    ]
-    pygame.draw.polygon(pac_layer, (6, 6, 22, 70), mouth)
-    pygame.draw.circle(pac_layer, (20, 20, 40, 90), (cx + 18, cy - 40), 10)
-    screen.blit(pac_layer, (0, 0))
-
-    # Anneaux néon autour du centre
-    for i in range(5):
-        radius = 70 + i * 34 + int(10 * math.sin(t * 1.4 + i))
-        hue = t * 50 + i * 55
-        r = int(100 + 120 * abs(math.sin(math.radians(hue))))
-        g = int(80 + 100 * abs(math.sin(math.radians(hue + 90))))
-        b = int(160 + 80 * abs(math.sin(math.radians(hue + 180))))
-        start = t * (0.8 + i * 0.15) + i * 0.4
-        pygame.draw.arc(
-            screen, (r, g, b),
-            (cx - radius, cy - radius, radius * 2, radius * 2),
-            start, start + 2.0, 3,
-        )
-
-    # Carrés / gemmes qui orbitent dans le centre
-    palette = (
-        (255, 70, 90), (80, 200, 255), (255, 210, 60),
-        (160, 90, 255), (70, 230, 160), (255, 140, 40),
-    )
-    for i in range(16):
-        ang = t * (0.7 + (i % 3) * 0.15) + i * (math.pi * 2 / 16)
-        dist = 95 + (i % 4) * 28 + 8 * math.sin(t * 2 + i)
-        x = cx + int(math.cos(ang) * dist)
-        y = cy + int(math.sin(ang) * dist * 0.85)
-        size = 10 + (i % 4) * 4
-        color = palette[i % len(palette)]
-        rot = t * 40 + i * 25
-        rad = math.radians(rot)
-        half = size / 2
-        pts = []
-        for dx, dy in ((-half, -half), (half, -half), (half, half), (-half, half)):
-            rx = dx * math.cos(rad) - dy * math.sin(rad)
-            ry = dx * math.sin(rad) + dy * math.cos(rad)
-            pts.append((x + int(rx), y + int(ry)))
-        pygame.draw.polygon(screen, color, pts)
-        pygame.draw.polygon(screen, (255, 255, 255), pts, 1)
-
-    # Points / pacgommes qui tournent près du centre
-    for i in range(24):
-        ang = -t * 1.1 + i * (math.pi * 2 / 24)
-        dist = 55 + 12 * math.sin(t * 3 + i)
-        x = cx + int(math.cos(ang) * dist)
-        y = cy + int(math.sin(ang) * dist)
-        big = i % 6 == 0
-        pygame.draw.circle(screen, (255, 230, 100), (x, y), 7 if big else 3)
-
-    # Halo doré doux
-    halo = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(12, 0, -1):
-        radius = int(60 + i * 14 + 6 * math.sin(t * 1.2))
-        a = max(0, 12 - i)
-        pygame.draw.circle(halo, (40, 200, 180, a), (cx, cy), radius)
-    screen.blit(halo, (0, 0))
-
-    # Couloirs de labyrinthe neon (style arcade)
-    maze_blue = (20, 40, int(160 + 60 * math.sin(t)))
-    maze_glow = (60, 120, 255)
-    lane_y = [88, WINDOW_HEIGHT - 70]
-    for ly in lane_y:
-        pygame.draw.line(screen, maze_blue, (20, ly), (WINDOW_WIDTH - 20, ly), 6)
-        pygame.draw.line(screen, maze_glow, (20, ly), (WINDOW_WIDTH - 20, ly), 2)
-    for lx in (28, WINDOW_WIDTH - 28):
-        pygame.draw.line(screen, maze_blue, (lx, 40), (lx, WINDOW_HEIGHT - 40), 5)
-        pygame.draw.line(screen, maze_glow, (lx, 40), (lx, WINDOW_HEIGHT - 40), 1)
-
-    # Points qui défilent dans les couloirs
-    for row_i, ly in enumerate(lane_y):
-        for i in range(22):
-            px = int((i * 38 + t * (70 if row_i == 0 else -55)) % (WINDOW_WIDTH - 40)) + 20
-            big = ((i + row_i) % 8 == 0)
-            r = 8 if big else 3
-            col = (255, 240, 120) if big else (255, 210, 60)
-            pygame.draw.circle(screen, col, (px, ly), r)
-            if big:
-                pygame.draw.circle(screen, (255, 255, 200), (px, ly), r + 3, 1)
-
-    # Poursuite : Muncher + fantômes sur la piste du haut
-    chase_y = lane_y[0]
-    pac_x = int((t * 110) % (WINDOW_WIDTH + 80)) - 40
-    mouth_open = abs(math.sin(t * 10)) > 0.3
-    draw_muncher_body(screen, pac_x, chase_y, 16, MUNCHER_TEAL, (1, 0), mouth_open, (4, 4, 16))
-    ghost_cols = (RED, BLUE, GHOST_ORANGE, GHOST_PINK)
-    for i, gc in enumerate(ghost_cols):
-        gx = pac_x - 45 - i * 38
-        if gx < -20:
-            gx += WINDOW_WIDTH + 120
-        _draw_bg_ghost(screen, gx, chase_y, gc)
-
-    # Étoiles partout (y compris centre, plus discrètes)
-    for i in range(56):
-        sx = (i * 73 + int(t * 12)) % WINDOW_WIDTH
-        sy = (i * 97 + int(math.sin(t + i) * 4)) % WINDOW_HEIGHT
-        twinkle = 0.4 + 0.6 * abs(math.sin(t * 3 + i * 0.7))
-        near_center = abs(sx - cx) < 130 and abs(sy - cy) < 150
-        size = 1 + int((1 if near_center else 2) * twinkle)
-        c = int((120 if near_center else 160) + 95 * twinkle)
-        pygame.draw.circle(screen, (c, c, min(255, c + 40)), (sx, sy), size)
-
-    # Logo ORBERUSH procédural en haut
-    _draw_procedural_pacman_logo(screen, cx, 40, t)
-
-    # Vignette
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i in range(6):
-        pygame.draw.rect(
-            vignette, (0, 0, 0, 18 + i * 14),
-            (i * 14, i * 12, WINDOW_WIDTH - i * 28, WINDOW_HEIGHT - i * 24),
-            14,
-        )
-    screen.blit(vignette, (0, 0))
-
-def _draw_procedural_pacman_logo(screen, cx, y, t):
-    """Titre ORBERUSH stylé, dessiné sans police image."""
-    # Halo sous le titre
-    glow = pygame.Surface((340, 70), pygame.SRCALPHA)
-    pulse = 0.6 + 0.4 * math.sin(t * 2.2)
-    pygame.draw.ellipse(glow, (40, 220, 200, int(50 * pulse)), (0, 10, 340, 50))
-    screen.blit(glow, (cx - 170, y - 28))
-
-    # Muncher icône à gauche du titre
-    icon_x = cx - 148
-    draw_muncher_body(screen, icon_x, y, 18, MUNCHER_TEAL, (1, 0), True, (8, 8, 24))
-
-    # Lettres en blocs néon
-    font = pygame.font.SysFont("segoeuiblack", 42, bold=True)
-    if font is None:
-        font = pygame.font.Font(None, 54)
-    label = "ORBERUSH"
-    # Ombre
-    shadow = font.render(label, True, (40, 10, 80))
-    screen.blit(shadow, shadow.get_rect(center=(cx + 18 + 3, y + 3)))
-    # Dégradé simulé : 2 couches
-    main = font.render(label, True, (80, 240, 220))
-    edge = font.render(label, True, (30, 160, 180))
-    rect = main.get_rect(center=(cx + 18, y))
-    screen.blit(edge, (rect.x, rect.y + 2))
-    screen.blit(main, rect)
-    # Soulignement animé
-    w = main.get_width()
-    dash = int((t * 80) % max(1, w + 40))
-    pygame.draw.line(
-        screen, (80, 180, 255),
-        (cx + 18 - w // 2, y + 26),
-        (cx + 18 - w // 2 + min(w, dash), y + 26),
-        3,
-    )
-
-def draw_animated_screen_font_background(screen, t):
-    """Fond d'écran du menu comptes : entièrement dessiné (aucune image font)."""
-    # Dégradé animé sombre → violet / bleu nuit
-    for y in range(0, WINDOW_HEIGHT, 2):
-        wave = 0.5 + 0.5 * math.sin(t * 0.4 + y * 0.015)
-        r = int(8 + 22 * wave)
-        g = int(4 + 10 * (1.0 - wave))
-        b = int(28 + 55 * wave)
-        pygame.draw.line(screen, (r, g, b), (0, y), (WINDOW_WIDTH, y), 2)
-
-    # Grille de néon qui pulse
-    grid_alpha_pulse = 0.55 + 0.45 * math.sin(t * 1.1)
-    grid_color = (
-        int(40 + 50 * grid_alpha_pulse),
-        int(20 + 30 * grid_alpha_pulse),
-        int(90 + 80 * grid_alpha_pulse),
-    )
-    spacing = 36
-    offset = int((t * 18) % spacing)
-    for x in range(-spacing + offset, WINDOW_WIDTH + spacing, spacing):
-        pygame.draw.line(screen, grid_color, (x, 0), (x, WINDOW_HEIGHT), 1)
-    for y in range(-spacing + offset, WINDOW_HEIGHT + spacing, spacing):
-        pygame.draw.line(screen, grid_color, (0, y), (WINDOW_WIDTH, y), 1)
-
-    # Anneaux concentriques tournants
-    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
-    for i in range(6):
-        radius = 70 + i * 48 + int(math.sin(t * 0.9 + i) * 10)
-        hue = (t * 40 + i * 50) % 360
-        # Approximation RGB à partir d'un angle
-        r = int(120 + 100 * math.sin(math.radians(hue)))
-        g = int(80 + 90 * math.sin(math.radians(hue + 120)))
-        b = int(160 + 80 * math.sin(math.radians(hue + 240)))
-        start = t * (0.6 + i * 0.12) + i
-        pygame.draw.arc(
-            screen, (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
-            (cx - radius, cy - radius, radius * 2, radius * 2),
-            start, start + 1.8, 3,
-        )
-
-    # Carrés flottants générés (style "font" sans image)
-    palette = (
-        (255, 70, 90), (80, 200, 255), (255, 210, 60),
-        (160, 90, 255), (70, 230, 160), (255, 140, 40),
-    )
-    for i in range(18):
-        color = palette[i % len(palette)]
-        size = 18 + (i % 5) * 10
-        speed = 0.35 + (i % 4) * 0.1
-        phase = i * 1.3
-        x = int((0.5 + 0.45 * math.sin(t * speed + phase)) * WINDOW_WIDTH)
-        y = int((0.5 + 0.4 * math.cos(t * speed * 0.85 + phase * 1.2)) * WINDOW_HEIGHT)
-        angle = t * (25 + i * 5) + i * 20
-        # Carré tourné via polygone
-        rad = math.radians(angle)
-        half = size / 2
-        pts = []
-        for dx, dy in ((-half, -half), (half, -half), (half, half), (-half, half)):
-            rx = dx * math.cos(rad) - dy * math.sin(rad)
-            ry = dx * math.sin(rad) + dy * math.cos(rad)
-            pts.append((x + int(rx), y + int(ry)))
-        pygame.draw.polygon(screen, color, pts)
-        pygame.draw.polygon(screen, (255, 255, 255), pts, 1)
-
-    # Particules / points style pacgommes
-    for i in range(40):
-        px = (i * 89 + int(t * (30 + i % 6) * 10)) % (WINDOW_WIDTH + 30) - 15
-        py = int((i * 47 + math.sin(t * 1.8 + i) * 14) % WINDOW_HEIGHT)
-        big = (i % 7 == 0)
-        radius = 7 if big else 3
-        color = (255, 230, 90) if big else (255, 200, 60)
-        pygame.draw.circle(screen, color, (px, py), radius)
-
-    # Fantômes en orbite + Pac-Man
-    orbit = t * 0.7
-    ghost_colors = (RED, BLUE, GHOST_ORANGE, GHOST_PINK)
-    for i, gcolor in enumerate(ghost_colors):
-        ang = orbit + i * (math.pi / 2)
-        gx = cx + int(math.cos(ang) * (WINDOW_WIDTH * 0.36))
-        gy = cy + int(math.sin(ang) * (WINDOW_HEIGHT * 0.30))
-        _draw_bg_ghost(screen, gx, gy, gcolor)
-    px = cx + int(math.cos(orbit * 1.3) * (WINDOW_WIDTH * 0.18))
-    py = 64 + int(math.sin(t * 2.0) * 10)
-    _draw_bg_pacman(screen, px, py, 22)
-
-    # Vignette pour lisibilité des comptes
-    vignette = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    # Chevrons d'ascension lumineux le long des flancs
+    chev = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
     for i in range(7):
-        a = 20 + i * 16
-        pygame.draw.rect(
-            vignette, (0, 0, 0, a),
-            (i * 12, i * 10, WINDOW_WIDTH - i * 24, WINDOW_HEIGHT - i * 20),
-            12,
-        )
-    screen.blit(vignette, (0, 0))
+        y = int(WINDOW_HEIGHT - ((i * 92 + t * 38) % (WINDOW_HEIGHT + 40)))
+        a = int(35 + 55 * (1.0 - abs(y - WINDOW_HEIGHT * 0.5) / (WINDOW_HEIGHT * 0.55)))
+        a = max(12, min(110, a))
+        for sx in (36, WINDOW_WIDTH - 36):
+            pts = ((sx - 14, y + 10), (sx, y - 6), (sx + 14, y + 10))
+            pygame.draw.lines(chev, (255, 200, 70, a), False, pts, 3)
+            pygame.draw.lines(chev, (255, 245, 180, a // 2), False, ((sx - 9, y + 14), (sx, y + 3), (sx + 9, y + 14)), 1)
+    screen.blit(chev, (0, 0))
 
-def _draw_music_note(screen, x, y, scale, color):
-    """Note de musique simple (tête + hampe + crochet)."""
-    hw, hh = int(11 * scale), int(8 * scale)
-    stem_h = int(22 * scale)
-    head = pygame.Rect(int(x), int(y), hw, hh)
-    pygame.draw.ellipse(screen, color, head)
-    stem_x = head.right - 1
-    pygame.draw.line(screen, color, (stem_x, head.centery), (stem_x, head.centery - stem_h), max(2, int(2 * scale)))
-    flag_top = (stem_x, head.centery - stem_h)
-    pygame.draw.lines(
-        screen, color, False,
-        [flag_top, (stem_x + int(8 * scale), flag_top[1] + int(6 * scale)),
-         (stem_x + int(3 * scale), flag_top[1] + int(12 * scale))],
-        max(2, int(2 * scale)),
+    # Étoiles dorées lumineuses flottantes
+    for i in range(8):
+        ang = t * 0.7 + i * 0.9
+        x = 52 if i % 2 == 0 else WINDOW_WIDTH - 52
+        y = int(95 + (i // 2) * 135 + math.sin(ang) * 7)
+        _blit_glow(screen, x, y, (255, 200, 55), 24, alpha=65)
+        _draw_bg_star(screen, x, y, 10 + (i % 2) * 3, (255, 220, 85))
+
+    # Braises dorées ascendantes
+    for i in range(36):
+        px = (i * 53 + int(math.sin(t * 1.1 + i) * 14)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 47 + t * (28 + i % 5 * 7)) % (WINDOW_HEIGHT + 20)))
+        col = (255, 225, 105) if i % 2 == 0 else (255, 145, 45)
+        if i % 6 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, (255, 240, 165))
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+
+def _draw_music_background(screen, t, playing=False):
+    """Menu Musique — Studio néon, vinyles brillants, ondes sonores et égaliseur lumineux."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 12
+
+    # Ondes concentriques pulsantes avec halo doux
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    ring_speed = 76 if playing else 36
+    for i in range(7):
+        radius = int((t * ring_speed + i * 52) % 360) + 16
+        fade = max(0.0, 1.0 - radius / 375.0)
+        col = (60, 195, 255) if i % 2 == 0 else (205, 95, 255)
+        pygame.draw.circle(rings, (*col, int(68 * fade)), (cx, cy), radius, 2)
+    screen.blit(rings, (0, 0))
+
+    # Onde sonore sinusoïdale en fond
+    wave_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    amp_w = 24 if playing else 10
+    for w_i, (col, spd, freq) in enumerate((
+        ((60, 210, 255, 65), 3.6, 0.022),
+        ((215, 95, 255, 55), -2.8, 0.017),
+    )):
+        pts = []
+        for x in range(0, WINDOW_WIDTH + 12, 12):
+            env = math.sin(math.pi * (x / WINDOW_WIDTH))
+            y = cy + int(math.sin(x * freq + t * spd) * amp_w * env)
+            pts.append((x, y))
+        pygame.draw.lines(wave_surf, col, False, pts, 2)
+    screen.blit(wave_surf, (0, 0))
+
+    # Vinyles réalistes avec reflets spéculaires
+    def draw_vinyl(vx, vy, radius, spin, accent):
+        _blit_glow(screen, vx, vy, accent, int(radius * 1.65), alpha=65 if playing else 35)
+        pygame.draw.circle(screen, (14, 14, 24), (vx, vy), radius)
+        pygame.draw.circle(screen, (55, 65, 95), (vx, vy), radius, 2)
+        for r in range(16, radius - 5, 5):
+            pygame.draw.circle(screen, (36, 40, 64), (vx, vy), r, 1)
+        # Reflets brillants tournants
+        sheen = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
+        oc = radius + 4
+        for off in (0.0, math.pi):
+            pygame.draw.arc(sheen, (180, 220, 255, 70), (6, 6, radius * 2 - 4, radius * 2 - 4), spin + off, spin + off + 0.7, 5)
+        screen.blit(sheen, (vx - oc, vy - oc))
+        pygame.draw.circle(screen, accent, (vx, vy), max(11, radius // 4))
+        pygame.draw.circle(screen, (255, 225, 115), (vx, vy), max(4, radius // 11))
+        pygame.draw.circle(screen, (16, 16, 26), (vx, vy), 2)
+
+    spin = t * (2.6 if playing else 0.45)
+    draw_vinyl(62, WINDOW_HEIGHT - 92, 58, spin, (210, 65, 130))
+    draw_vinyl(WINDOW_WIDTH - 58, 86, 46, -spin * 0.85, (45, 185, 235))
+
+    # Notes lumineuses flottantes
+    note_specs = (
+        (68, 150, 1.10, 0.85, (90, 185, 255)),
+        (145, 430, 0.90, 1.10, (195, 110, 255)),
+        (WINDOW_WIDTH - 115, 210, 1.05, 0.75, (85, 230, 235)),
+        (WINDOW_WIDTH - 86, 455, 0.85, 1.25, (255, 165, 105)),
+        (44, 305, 0.78, 0.95, (235, 115, 195)),
     )
+    for ox, oy, scale, speed, color in note_specs:
+        _draw_music_note(screen, ox + math.sin(t * speed) * 12, oy + math.cos(t * speed * 0.8) * 16, scale, color)
 
-_BG_THEMES = {
-    "menu": ((6, 6, 18), (0, 16, 52), (0, 55, 175), (70, 140, 255)),
-    "start": ((12, 6, 22), (32, 8, 48), (150, 70, 200), (230, 160, 255)),
-    "shop": ((18, 10, 2), (52, 28, 6), (180, 110, 20), (255, 200, 70)),
-    "boutique": ((18, 4, 28), (48, 8, 70), (160, 50, 200), (230, 140, 255)),
-    "poche": ((4, 16, 14), (6, 42, 32), (20, 160, 110), (80, 230, 170)),
-    "inventory": ((8, 10, 24), (14, 22, 50), (70, 100, 190), (140, 180, 255)),
-    "pass": ((22, 10, 0), (55, 26, 4), (220, 100, 0), (255, 180, 60)),
-    "music": ((8, 6, 22), (14, 8, 46), (0, 50, 150), (40, 120, 220)),
-    "creative": ((2, 18, 16), (4, 40, 34), (0, 170, 140), (70, 255, 210)),
-    "ranked": ((16, 4, 28), (40, 8, 58), (150, 50, 220), (220, 140, 255)),
-    "trophy": ((18, 14, 2), (42, 32, 4), (200, 160, 20), (255, 220, 80)),
-    "settings": ((10, 12, 16), (22, 26, 34), (90, 100, 120), (170, 185, 205)),
-    "tutorial": ((4, 10, 24), (8, 28, 62), (0, 100, 200), (80, 180, 255)),
-    "rewards": ((4, 24, 18), (8, 52, 34), (20, 195, 110), (255, 215, 95)),
-    "perso": ((22, 8, 16), (50, 14, 36), (200, 70, 140), (255, 150, 200)),
-    "play": ((20, 6, 6), (48, 10, 12), (190, 40, 40), (255, 110, 80)),
-}
+    # Égaliseur stéréo lumineux avec crêtes flottantes + reflet doux
+    n_bars = 28
+    bar_w, gap = 12, 7
+    total = n_bars * (bar_w + gap) - gap
+    x0 = (WINDOW_WIDTH - total) // 2
+    amp = 54 if playing else 18
+    eq_speed = 4.6 if playing else 1.4
+    base_y = WINDOW_HEIGHT - 16
+    eq_layer = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(n_bars):
+        phase = t * eq_speed + i * 0.42
+        h_val = 8 + (math.sin(phase) * 0.5 + 0.5) * amp
+        h_val += (math.sin(phase * 0.37 + i * 0.73) * 0.5 + 0.5) * (16 if playing else 6)
+        h_int = int(h_val)
+        mix = i / max(1, n_bars - 1)
+        col = (int(45 + mix * 185), int(215 - mix * 95), int(255 - mix * 35))
+        bx = x0 + i * (bar_w + gap)
+        # Halo sous la barre
+        pygame.draw.rect(eq_layer, (*col, 55), (bx - 2, base_y - h_int - 2, bar_w + 4, h_int + 4), border_radius=4)
+        pygame.draw.rect(eq_layer, (*col, 225), (bx, base_y - h_int, bar_w, h_int), border_radius=3)
+        # Crête lumineuse au sommet
+        pygame.draw.rect(eq_layer, (235, 250, 255, 240), (bx, base_y - h_int - 5, bar_w, 3), border_radius=1)
+        # Reflet bas
+        ref_h = max(3, h_int // 4)
+        pygame.draw.rect(eq_layer, (*col, 45), (bx, base_y + 2, bar_w, min(12, ref_h)), border_radius=2)
+    screen.blit(eq_layer, (0, 0))
 
-_PAGE_BG_GRADIENTS = {}
 
-def _get_page_bg_gradient(theme):
-    surf = _PAGE_BG_GRADIENTS.get(theme)
-    if surf is not None:
-        return surf
-    top, bot, _, _ = _BG_THEMES.get(theme, _BG_THEMES["menu"])
-    surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
-    for i in range(0, WINDOW_HEIGHT, 8):
-        k = i / max(1, WINDOW_HEIGHT)
-        col = (
-            int(top[0] + (bot[0] - top[0]) * k),
-            int(top[1] + (bot[1] - top[1]) * k),
-            int(top[2] + (bot[2] - top[2]) * k),
+def _draw_creative_background(screen, t):
+    """Mode Créatif — Atelier blueprint holographique, compas néon et faisceau d'analyse."""
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+
+    # Faisceau scanner horizontal turquoise
+    scan_x = int(((t * 85) % (WINDOW_WIDTH + 140)) - 70)
+    scan = pygame.Surface((90, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for col_x in range(90):
+        d = abs(col_x - 45) / 45.0
+        a = int(30 * (1.0 - d) ** 2.2)
+        pygame.draw.line(scan, (40, 245, 215, a), (col_x, 0), (col_x, WINDOW_HEIGHT))
+    pygame.draw.line(scan, (150, 255, 240, 90), (45, 0), (45, WINDOW_HEIGHT), 1)
+    screen.blit(scan, (scan_x - 45, 0))
+
+    # Cercles de compas d'architecte tournants
+    draft = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, r in enumerate((130, 200, 265)):
+        st = t * (0.28 if i % 2 == 0 else -0.22) + i * 1.2
+        _draw_neon_arc(draft, (45, 235, 205), (cx, cy), r, st, st + 1.8, width=1, glow_alpha=26)
+    screen.blit(draft, (0, 0))
+
+    # Règles graduées d'architecte le long des bords gauche et bas
+    ruler = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for y in range(40, WINDOW_HEIGHT - 40, 16):
+        tick = 11 if (y % 64 == 0) else 5
+        pygame.draw.line(ruler, (90, 245, 220, 90), (14, y), (14 + tick, y), 1)
+    for x in range(40, WINDOW_WIDTH - 40, 16):
+        tick = 11 if (x % 64 == 0) else 5
+        pygame.draw.line(ruler, (90, 245, 220, 90), (x, WINDOW_HEIGHT - 14), (x, WINDOW_HEIGHT - 14 - tick), 1)
+    screen.blit(ruler, (0, 0))
+
+    # Hexagones wireframe flottants sur les bords
+    for i, (bx, by, rad) in enumerate(((60, 130, 20), (WINDOW_WIDTH - 62, 160, 24), (58, WINDOW_HEIGHT - 120, 22), (WINDOW_WIDTH - 60, WINDOW_HEIGHT - 110, 19))):
+        ang = t * (0.45 if i % 2 == 0 else -0.40) + i
+        y = by + int(math.sin(t * 1.1 + i) * 7)
+        pts = [(bx + int(math.cos(ang + k * math.pi / 3) * rad), y + int(math.sin(ang + k * math.pi / 3) * rad)) for k in range(6)]
+        _blit_glow(screen, bx, y, (0, 235, 200), rad * 2, alpha=48)
+        pygame.draw.polygon(screen, (90, 255, 225), pts, 2)
+
+    for i in range(26):
+        px = (i * 61 + int(t * 14)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 53 + t * (18 + i % 4 * 5)) % (WINDOW_HEIGHT + 20)))
+        pygame.draw.circle(screen, (110, 255, 235), (px, py), 1 + (i % 2))
+
+
+def _draw_ranked_background(screen, t):
+    """Classé — Arène impériale améthyste, chevrons néon, éclairs et braises de combat."""
+    cx = WINDOW_WIDTH // 2
+    _draw_god_rays(screen, cx, 110, t, 12, (200, 75, 255, 11), (255, 185, 65, 8), length=520, spread=0.10, speed=0.13)
+
+    # Chevrons de rang néon montants sur les deux côtés
+    chev = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(6):
+        y = int(WINDOW_HEIGHT - ((i * 105 + t * 44) % (WINDOW_HEIGHT + 60)))
+        a = max(18, min(135, int(130 - abs(y - WINDOW_HEIGHT * 0.5) * 0.35)))
+        col = (210, 95, 255, a) if i % 2 == 0 else (255, 195, 75, a)
+        for sx in (42, WINDOW_WIDTH - 42):
+            pygame.draw.lines(chev, col, False, ((sx - 18, y + 12), (sx, y - 6), (sx + 18, y + 12)), 3)
+            pygame.draw.lines(chev, (255, 235, 255, a // 2), False, ((sx - 11, y + 17), (sx, y + 5), (sx + 11, y + 17)), 1)
+    screen.blit(chev, (0, 0))
+
+    # Anneau d'arène pulsant
+    rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, col in enumerate(((210, 85, 255), (255, 185, 70))):
+        r = 148 + i * 48 + int(5 * math.sin(t * 1.8 + i))
+        st = t * (0.55 if i == 0 else -0.45)
+        _draw_neon_arc(rings, col, (cx, WINDOW_HEIGHT // 2), r, st, st + 2.4, width=2, glow_alpha=36)
+    screen.blit(rings, (0, 0))
+
+    # Braises violettes & dorées
+    for i in range(34):
+        px = (i * 59 + int(math.sin(t * 1.2 + i) * 16)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 49 + t * (28 + i % 5 * 7)) % (WINDOW_HEIGHT + 24)))
+        col = (225, 125, 255) if i % 3 else (255, 210, 85)
+        if i % 6 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, col)
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
+
+
+def _draw_trophy_background(screen, t):
+    """Trophées / Arbre de succès — Panthéon doré, rayons célestes et couronnes scintillantes."""
+    cx = WINDOW_WIDTH // 2
+    _draw_god_rays(screen, cx, 72, t, 14, (255, 225, 105, 13), (255, 180, 55, 8), length=540, spread=0.09, speed=0.10)
+
+    # Couronnes et étoiles lumineuses sur les flancs
+    _draw_rewards_crown(screen, 62, 110 + math.sin(t * 1.2) * 5, scale=0.88)
+    _draw_rewards_crown(screen, WINDOW_WIDTH - 62, 110 + math.sin(t * 1.2 + 2.0) * 5, scale=0.88)
+
+    for i in range(8):
+        sx = 46 if i % 2 == 0 else WINDOW_WIDTH - 46
+        sy = int(205 + (i // 2) * 105 + math.sin(t * 1.1 + i) * 6)
+        _blit_glow(screen, sx, sy, (255, 215, 70), 22, alpha=60)
+        _draw_bg_star(screen, sx, sy, 9 + (i % 2) * 3, (255, 228, 105))
+
+    # Poussière d'or triomphale
+    for i in range(34):
+        px = (i * 53 + int(math.sin(t * 0.9 + i) * 12)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 57 + t * (20 + i % 4 * 6)) % (WINDOW_HEIGHT + 24)))
+        tw = 0.5 + 0.5 * math.sin(t * 2.8 + i)
+        if i % 5 == 0 and tw > 0.6:
+            _draw_rewards_sparkle(screen, px, py, int(3 + tw * 4), (255, 245, 175))
+        else:
+            pygame.draw.circle(screen, (255, int(205 + 40 * tw), int(85 + 65 * tw)), (px, py), 1 + (i % 2))
+
+
+def _draw_settings_background(screen, t):
+    """Paramètres — Horlogerie cyber-mécanique avec engrenages dentés synchronisés."""
+    # Engrenages imbriqués dans les coins (tournent en sens opposés, synchronisés)
+    _draw_cogwheel(screen, 62, 118, 42, 10, t * 0.45, (50, 75, 110), (140, 190, 235))
+    _draw_cogwheel(screen, 112, 168, 28, 8, -t * 0.56 + 0.3, (40, 62, 95), (120, 170, 215))
+
+    _draw_cogwheel(screen, WINDOW_WIDTH - 64, WINDOW_HEIGHT - 102, 48, 12, -t * 0.38, (50, 75, 110), (140, 190, 235))
+    _draw_cogwheel(screen, WINDOW_WIDTH - 122, WINDOW_HEIGHT - 54, 30, 8, t * 0.57 + 0.2, (40, 62, 95), (120, 170, 215))
+
+    _draw_cogwheel(screen, WINDOW_WIDTH - 58, 122, 32, 8, t * 0.42, (45, 68, 100), (130, 180, 225))
+    _draw_cogwheel(screen, 68, WINDOW_HEIGHT - 88, 34, 9, -t * 0.40, (45, 68, 100), (130, 180, 225))
+
+    # Poussière lumineuse froide
+    for i in range(22):
+        px = (i * 67 + int(t * 10)) % WINDOW_WIDTH
+        py = (i * 59 + int(math.sin(t + i) * 5)) % WINDOW_HEIGHT
+        pygame.draw.circle(screen, (150, 195, 235), (px, py), 1 + (i % 2))
+
+
+def _draw_tutorial_background(screen, t):
+    """Tutoriel — Académie cyber-azur avec constellations lumineuses et nœuds de guidage."""
+    base_nodes = (
+        (68, 92), (185, 62), (448, 72), (558, 108),
+        (54, 245), (576, 252),
+        (72, 415), (552, 428),
+        (172, 556), (455, 548),
+    )
+    nodes = [
+        (
+            int(bx + math.sin(t * 0.75 + i * 1.1) * 10),
+            int(by + math.cos(t * 0.65 + i * 1.4) * 10),
         )
-        pygame.draw.rect(surf, col, (0, i, WINDOW_WIDTH, 8))
-    _PAGE_BG_GRADIENTS[theme] = surf
-    return surf
+        for i, (bx, by) in enumerate(base_nodes)
+    ]
 
-def _draw_bg_star(screen, x, y, radius, color):
-    pts = []
-    for i in range(5):
-        a = (i * 2 * math.pi / 5) - math.pi / 2
-        pts.append((x + int(radius * math.cos(a)), y + int(radius * math.sin(a))))
-        a += math.pi / 5
-        pts.append((x + int(radius * 0.4 * math.cos(a)), y + int(radius * 0.4 * math.sin(a))))
-    pygame.draw.polygon(screen, color, pts)
+    # Anneaux holographiques doux au centre
+    cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    holo = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i, r in enumerate((120, 185, 248)):
+        st = t * (0.30 if i % 2 == 0 else -0.24) + i * 1.3
+        _draw_neon_arc(holo, (75, 200, 255), (cx, cy), r, st, st + 1.9, width=2, glow_alpha=28)
+    screen.blit(holo, (0, 0))
 
-def _draw_bg_ghost(screen, x, y, color):
-    draw_hunter_body(screen, x, y, 14, color)
+    net = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    for i in range(len(nodes)):
+        for j in range(i + 1, len(nodes)):
+            d = math.hypot(nodes[i][0] - nodes[j][0], nodes[i][1] - nodes[j][1])
+            if d < 235:
+                a = int(68 * (1.0 - d / 235.0))
+                pygame.draw.line(net, (95, 205, 255, a), nodes[i], nodes[j], 1)
+    screen.blit(net, (0, 0))
 
-def _draw_bg_pacman(screen, x, y, radius=18):
-    draw_muncher_body(screen, x, y, radius, MUNCHER_TEAL, (1, 0), True, (6, 6, 18))
+    font_q = get_game_font(18)
+    for i, (x, y) in enumerate(nodes):
+        _blit_glow(screen, x, y, (50, 195, 255), 24, alpha=68)
+        pygame.draw.circle(screen, (18, 58, 122), (x, y), 12)
+        pygame.draw.circle(screen, (125, 225, 255), (x, y), 12, 2)
+        q = font_q.render("?", True, (205, 245, 255))
+        screen.blit(q, q.get_rect(center=(x, y)))
+
+    for i in range(24):
+        px = (i * 67 + int(t * 10)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 53 + t * (16 + i % 4 * 5)) % (WINDOW_HEIGHT + 20)))
+        pygame.draw.circle(screen, (140, 225, 255), (px, py), 1 + (i % 2))
+
+
+def _draw_perso_background(screen, t):
+    """Profil & Skins — Galerie prisme rose-or, projecteurs croisés et podium holographique."""
+    cx = WINDOW_WIDTH // 2
+    # Projecteurs croisés doux depuis les coins supérieurs
+    spots = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    sway = math.sin(t * 0.55) * 65
+    pygame.draw.polygon(spots, (255, 110, 195, 20), ((0, 0), (int(230 + sway), WINDOW_HEIGHT), (int(420 + sway), WINDOW_HEIGHT)))
+    pygame.draw.polygon(spots, (90, 200, 255, 18), ((WINDOW_WIDTH, 0), (int(WINDOW_WIDTH - 420 - sway), WINDOW_HEIGHT), (int(WINDOW_WIDTH - 230 - sway), WINDOW_HEIGHT)))
+    # Podium holographique elliptique en bas
+    for i, (rx, ry, a) in enumerate(((190, 34, 48), (145, 24, 75), (95, 15, 95))):
+        col = (255, 130, 205, a) if i % 2 == 0 else (110, 215, 255, a)
+        pygame.draw.ellipse(spots, col, (cx - rx, WINDOW_HEIGHT - 74 - ry, rx * 2, ry * 2), 2)
+    screen.blit(spots, (0, 0))
+    _blit_glow(screen, cx, WINDOW_HEIGHT - 74, (255, 120, 200), 110, alpha=52)
+
+    # Bokeh lumineux & cristaux périphériques
+    bokeh_cols = ((255, 105, 185), (95, 205, 255), (255, 200, 105), (195, 115, 255))
+    perim_spots = (
+        (56, 125), (574, 130), (48, 285), (582, 295),
+        (64, 455), (566, 465), (145, 86), (485, 88),
+        (135, 535), (495, 535),
+    )
+    for i, (bx, by) in enumerate(perim_spots):
+        col = bokeh_cols[i % len(bokeh_cols)]
+        px = int(bx + math.sin(t * 0.7 + i) * 10)
+        py = int(by + math.cos(t * 0.6 + i * 1.1) * 10)
+        rad = 22 + (i % 3) * 8
+        _blit_glow(screen, px, py, col, rad, alpha=60)
+        if i % 2 == 0:
+            _draw_crystal_diamond(screen, px, py, 7, 11, col, alpha=185)
+
+    # Scintillements rose-or
+    for i in range(28):
+        px = (i * 59 + int(math.sin(t + i) * 10)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 51 + t * (18 + i % 4 * 5)) % (WINDOW_HEIGHT + 20)))
+        if i % 5 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, (255, 225, 245))
+        else:
+            pygame.draw.circle(screen, (255, 185, 225), (px, py), 1 + (i % 2))
+
+
+def _draw_luxury_frame(screen, frame, frame2):
+    """Cadre biseauté néon discret + équerres lumineuses aux 4 coins."""
+    w, h = screen.get_size()
+    overlay = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.draw.rect(overlay, (*frame, 130), (4, 4, w - 8, h - 8), 2, border_radius=14)
+    pygame.draw.rect(overlay, (*frame2, 70), (10, 10, w - 20, h - 20), 1, border_radius=11)
+
+    # Équerres lumineuses aux 4 coins
+    cl = 22
+    m = 8
+    corners = (
+        ((m, m + cl), (m, m), (m + cl, m)),
+        ((w - m - cl, m), (w - m, m), (w - m, m + cl)),
+        ((m, h - m - cl), (m, h - m), (m + cl, h - m)),
+        ((w - m - cl, h - m), (w - m, h - m), (w - m, h - m - cl)),
+    )
+    for pts in corners:
+        pygame.draw.lines(overlay, (*frame2, 210), False, pts, 3)
+    screen.blit(overlay, (0, 0))
+
 
 def _draw_page_background(screen, theme="menu", playing=False):
-    """Fond décoratif selon le type de page."""
+    """Fond décoratif animé haute qualité selon le type de page."""
     t = pygame.time.get_ticks() / 1000.0
     theme = theme if theme in _BG_THEMES else "menu"
     _, _, frame, frame2 = _BG_THEMES[theme]
-    screen.blit(_get_page_bg_gradient(theme), (0, 0))
 
     if theme == "menu":
         draw_exceptional_main_menu_background(screen, t)
@@ -1202,103 +1489,78 @@ def _draw_page_background(screen, theme="menu", playing=False):
         draw_exceptional_poche_background(screen, t)
     elif theme == "inventory":
         draw_exceptional_inventory_background(screen, t)
-    elif theme == "pass":
-        for i in range(9):
-            x = 40 + (i * 71) % (WINDOW_WIDTH - 70)
-            y = int(60 + (i * 67) % (WINDOW_HEIGHT - 100) + math.sin(t + i) * 6)
-            _draw_bg_star(screen, x, y, 10 + (i % 3) * 3, (255, 150, 40) if i % 2 else (255, 210, 80))
-    elif theme == "music":
-        cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 24
-        ring_speed = 70 if playing else 48
-        for i in range(7):
-            radius = int((t * ring_speed + i * 46) % 340) + 12
-            shade = max(22, 78 - radius // 6)
-            pygame.draw.circle(screen, (shade, 24, min(120, shade + 36)), (cx, cy), radius, 2)
-
-        def draw_vinyl(vx, vy, radius, spin):
-            pygame.draw.circle(screen, (14, 14, 22), (vx, vy), radius)
-            pygame.draw.circle(screen, (32, 32, 48), (vx, vy), radius, 2)
-            for r in range(14, radius - 4, 6):
-                pygame.draw.circle(screen, (40, 40, 62), (vx, vy), r, 1)
-            pygame.draw.circle(screen, (170, 55, 95), (vx, vy), max(10, radius // 5))
-            pygame.draw.circle(screen, (230, 190, 80), (vx, vy), 4)
-            pygame.draw.arc(
-                screen, (90, 90, 130),
-                (vx - radius + 6, vy - radius + 6, (radius - 6) * 2, (radius - 6) * 2),
-                spin, spin + 1.15, 2,
-            )
-
-        spin = t * (2.4 if playing else 0.45)
-        draw_vinyl(58, WINDOW_HEIGHT - 78, 64, spin)
-        draw_vinyl(WINDOW_WIDTH - 52, 78, 48, -spin * 0.8)
-        note_specs = (
-            (70, 150, 1.15, 0.85, (88, 130, 210)),
-            (160, 430, 0.9, 1.15, (150, 95, 200)),
-            (WINDOW_WIDTH - 120, 210, 1.05, 0.7, (90, 190, 210)),
-            (WINDOW_WIDTH - 90, 470, 0.8, 1.35, (210, 150, 90)),
-            (40, 300, 0.7, 0.95, (180, 110, 160)),
-            (WINDOW_WIDTH // 2 - 40, WINDOW_HEIGHT - 90, 1.0, 1.05, (110, 200, 150)),
-            (WINDOW_WIDTH // 2 + 90, 130, 0.75, 1.2, (220, 200, 90)),
-        )
-        for ox, oy, scale, speed, color in note_specs:
-            _draw_music_note(screen, ox + math.sin(t * speed) * 14, oy + math.cos(t * speed * 0.8) * 18, scale, color)
-        n_bars = 26
-        bar_w, gap = 12, 8
-        total = n_bars * (bar_w + gap) - gap
-        x0 = (WINDOW_WIDTH - total) // 2
-        amp = 42 if playing else 16
-        eq_speed = 4.4 if playing else 1.3
-        for i in range(n_bars):
-            phase = t * eq_speed + i * 0.42
-            height = 7 + (math.sin(phase) * 0.5 + 0.5) * amp
-            height += (math.sin(phase * 0.33 + i * 0.7) * 0.5 + 0.5) * (12 if playing else 6)
-            mix = i / max(1, n_bars - 1)
-            color = (int(50 + mix * 40), int(140 + mix * 80) if playing else 90, int(220 - mix * 80))
-            pygame.draw.rect(screen, color, (x0 + i * (bar_w + gap), WINDOW_HEIGHT - 8 - height, bar_w, height), border_radius=3)
-    elif theme == "creative":
-        for x in range(20, WINDOW_WIDTH, 30):
-            pygame.draw.line(screen, (10, 50, 44), (x, 20), (x, WINDOW_HEIGHT - 20), 1)
-        for y in range(20, WINDOW_HEIGHT, 30):
-            pygame.draw.line(screen, (10, 50, 44), (20, y), (WINDOW_WIDTH - 20, y), 1)
-        pygame.draw.circle(screen, (0, 200, 160), (WINDOW_WIDTH - 48, WINDOW_HEIGHT - 52), 10, 2)
-    elif theme == "ranked":
-        for i in range(6):
-            y = int(80 + i * 85 + math.sin(t * 1.4 + i) * 8)
-            pygame.draw.polygon(screen, (90, 30, 140), ((20, y), (48, y - 16), (48, y + 16)))
-            pygame.draw.polygon(screen, (90, 30, 140), ((WINDOW_WIDTH - 20, y), (WINDOW_WIDTH - 48, y - 16), (WINDOW_WIDTH - 48, y + 16)))
-    elif theme == "trophy":
-        for i in range(8):
-            x = 36 + (i * 80) % (WINDOW_WIDTH - 60)
-            y = int(70 + (i * 55) % (WINDOW_HEIGHT - 110) + math.sin(t * 0.7 + i) * 5)
-            _draw_bg_star(screen, x, y, 12, (230, 190, 50))
-    elif theme == "settings":
-        for i, (sx, sy) in enumerate(((70, 120), (WINDOW_WIDTH - 70, 180), (90, WINDOW_HEIGHT - 90))):
-            ang = t * (0.6 if i % 2 == 0 else -0.5)
-            pygame.draw.circle(screen, (70, 80, 95), (sx, sy), 22, 3)
-            for k in range(6):
-                a = ang + k * math.pi / 3
-                pygame.draw.line(screen, (90, 100, 120), (sx, sy), (sx + int(math.cos(a) * 28), sy + int(math.sin(a) * 28)), 3)
-    elif theme == "tutorial":
-        for i in range(12):
-            x = 40 + (i * 55) % (WINDOW_WIDTH - 70)
-            y = int(90 + (i * 41) % (WINDOW_HEIGHT - 140) + math.sin(t + i) * 4)
-            pygame.draw.circle(screen, (40, 90, 170), (x, y), 11, 2)
-            q = get_game_font(18).render("?", True, (120, 180, 255))
-            screen.blit(q, q.get_rect(center=(x, y)))
     elif theme == "rewards":
         draw_exceptional_rewards_background(screen, t)
-    elif theme == "perso":
-        for i, col in enumerate(((255, 80, 80), (80, 180, 255), (255, 160, 200), (255, 140, 40))):
-            x = 70 + i * 160
-            y = int(WINDOW_HEIGHT - 80 + math.sin(t + i) * 8)
-            pygame.draw.circle(screen, col, (x % (WINDOW_WIDTH - 40), y), 16)
-            pygame.draw.circle(screen, WHITE, (x % (WINDOW_WIDTH - 40), y), 16, 2)
     elif theme == "play":
         draw_exceptional_play_menu_background(screen, t)
+    else:
+        screen.blit(_get_rich_base(theme), (0, 0))
+        if theme == "pass":
+            _draw_pass_background(screen, t)
+        elif theme == "music":
+            _draw_music_background(screen, t, playing=playing)
+        elif theme == "creative":
+            _draw_creative_background(screen, t)
+        elif theme == "ranked":
+            _draw_ranked_background(screen, t)
+        elif theme == "trophy":
+            _draw_trophy_background(screen, t)
+        elif theme == "settings":
+            _draw_settings_background(screen, t)
+        elif theme == "tutorial":
+            _draw_tutorial_background(screen, t)
+        elif theme == "perso":
+            _draw_perso_background(screen, t)
 
-    pygame.draw.rect(screen, frame, screen.get_rect().inflate(-6, -6), 4, border_radius=14)
-    pygame.draw.rect(screen, frame2, screen.get_rect().inflate(-14, -14), 2, border_radius=12)
+    _draw_luxury_frame(screen, frame, frame2)
+
 
 def _draw_music_listener_background(screen, playing=False):
-    """Fond du menu musique (vinyles, notes, égaliseur)."""
+    """Fond du menu musique (vinyles, notes, égaliseur lumineux)."""
     _draw_page_background(screen, "music", playing=playing)
+
+
+_LIGHT_GALLERY_BASE = None
+
+
+def draw_light_gallery_background(screen, active_tab="skin"):
+    """Fond studio clair perlé/pastel pour les menus Skin/Accessoire/Vente (texte noir lisible)."""
+    global _LIGHT_GALLERY_BASE
+    w, h = screen.get_size()
+    if _LIGHT_GALLERY_BASE is None or _LIGHT_GALLERY_BASE.get_size() != (w, h):
+        if _HAS_NUMPY:
+            y = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+            x = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+            top = np.array((250, 248, 255), dtype=np.float32)
+            bot = np.array((235, 240, 252), dtype=np.float32)
+            img = top * (1.0 - y[:, :, None]) + bot * y[:, :, None]
+            # Doux halos pastel dans les coins
+            for gx, gy, rad, col, st in (
+                (0.14, 0.28, 0.45, (255, 205, 235), 0.20),
+                (0.86, 0.35, 0.45, (195, 230, 255), 0.22),
+                (0.50, 0.90, 0.50, (255, 232, 195), 0.18),
+            ):
+                d = np.sqrt((x - gx) ** 2 + (y - gy) ** 2) / rad
+                f = np.clip(1.0 - d, 0.0, 1.0) ** 2.0
+                img = img * (1.0 - f[:, :, None] * st) + np.array(col, dtype=np.float32) * (f[:, :, None] * st)
+            rgb = np.clip(img, 0, 255).astype(np.uint8)
+            base = pygame.surfarray.make_surface(np.transpose(rgb, (1, 0, 2)))
+        else:
+            base = pygame.Surface((w, h))
+            base.fill((245, 247, 254))
+        _draw_pattern_overlay(base, "waves", (150, 165, 215, 24))
+        _LIGHT_GALLERY_BASE = base
+
+    screen.blit(_LIGHT_GALLERY_BASE, (0, 0))
+    t = pygame.time.get_ticks() / 1000.0
+    accent = (225, 130, 205) if active_tab == "skin" else ((105, 175, 240) if active_tab == "accessoire" else (255, 190, 85))
+    # Douces bulles pastel flottantes très subtiles
+    bubbles = pygame.Surface((w, h), pygame.SRCALPHA)
+    for i in range(10):
+        bx = int(35 + (i * 89 + math.sin(t * 0.5 + i) * 14) % (w - 70))
+        by = int(120 + (i * 71 + math.cos(t * 0.45 + i * 1.2) * 12) % (h - 150))
+        rad = 14 + (i % 3) * 8
+        pygame.draw.circle(bubbles, (*accent, 22), (bx, by), rad)
+        pygame.draw.circle(bubbles, (*accent, 42), (bx, by), rad, 1)
+    screen.blit(bubbles, (0, 0))
+

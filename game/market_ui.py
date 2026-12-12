@@ -2,6 +2,7 @@
 
 import pygame
 
+from game.backgrounds import draw_light_gallery_background
 from game.constants import BLACK, WHITE, WINDOW_HEIGHT, WINDOW_WIDTH
 from game.assets import draw_retour_button, make_retour_button_rect
 from game.catalog import (
@@ -39,7 +40,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
     if market_listings is None:
         market_listings = []
 
-    screen.fill(WHITE)
+    draw_light_gallery_background(screen, active_tab)
 
     retour_button = make_retour_button_rect(10, 8)
     font_retour = pygame.font.Font(None, 32)
