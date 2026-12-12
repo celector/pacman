@@ -162,7 +162,6 @@ from game.entities import (
     calculate_orbe_blast_radius,
     calculate_vision_x_cooldown,
     clear_maze_collectibles,
-    count_pellets,
     count_points,
     despawn_ghost_at_death,
     draw_maze,
@@ -7835,8 +7834,8 @@ def main():
                                 push_orbe_fx(orbe_fx, check_x, check_y, blast_r)
                                 vulnerable_timer = 0
 
-                # Toutes les pastilles mangées → le portail apparaît (sans notif)
-                if count_pellets(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
+                # Pastilles et pacgommes toutes mangées → le portail apparaît
+                if count_points(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
                     place_exit_portal(maze, avoid_positions=[(pacman.x, pacman.y)])
                     play_game_sfx("portal_appear")
                     gameplay_tuto.on_portal_appeared()

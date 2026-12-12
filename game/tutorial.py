@@ -631,7 +631,7 @@ class GameplayTutorial:
             target = _cell_rect(cell[0], cell[1]) if cell else pygame.Rect(WINDOW_WIDTH // 2 - 20, WINDOW_HEIGHT // 2 - 20, 40, 40)
             _draw_finger_spotlight(
                 screen, target,
-                ["Toutes les pastilles mangées ! Le portail de sortie est ouvert", "Passe dedans pour terminer le Niveau 1 !"],
+                ["Pastilles et pacgommes mangées ! Le portail de sortie est ouvert", "Passe dedans pour terminer le Niveau 1 !"],
                 pad=14, subhint="Clic ou Espace pour continuer",
             )
             return

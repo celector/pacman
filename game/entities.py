@@ -1188,7 +1188,7 @@ def count_points(maze):
     return count
 
 def count_pellets(maze):
-    """Pastilles jaunes uniquement (cellule 2) — déclenche le spawn du portail."""
+    """Pastilles jaunes uniquement (cellule 2)."""
     return sum(row.count(2) for row in maze)
 
 def maze_has_exit_portal(maze):
