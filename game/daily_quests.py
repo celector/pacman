@@ -257,10 +257,53 @@ def get_daily_quest_account_key(account, account_index=None):
     return "default"
 
 
-def generate_daily_quests_for_date(date_str=None, account_key="default"):
-    """Tire 3 défis variés (catégories et devises distinctes) pour une date ET un compte donnés."""
+def _quest_title(event, n):
+    """Libellé avec le nombre réel, une fois la difficulté appliquée."""
+    n = max(1, int(n))
+    if event == "eat_dots":
+        return f"Manger {n} pastilles"
+    if event == "eat_orbs":
+        return f"Ramasser {n} orbes"
+    if event == "eat_ghosts":
+        return f"Manger {n} fantômes"
+    if event == "win_level":
+        return "Terminer 1 niveau" if n == 1 else f"Terminer {n} niveaux"
+    if event == "perfect_level":
+        return "Finir 1 niveau sans perdre de vie" if n == 1 else f"Finir {n} niveaux sans perdre de vie"
+    if event == "play_creative":
+        return "Jouer 1 map créative" if n == 1 else f"Jouer {n} maps créatives"
+    if event == "play_games":
+        return "Jouer 1 partie" if n == 1 else f"Jouer {n} parties"
+    if event == "collect_pacoins":
+        return f"Récolter {n} pacoins en partie"
+    return f"{n}"
+
+
+def _pick_template(options, day_index, slot):
+    """Palier le plus simple au 1er défi, plus dur ensuite. Tous les 3 jours, on démarre un palier plus haut."""
+    ordered = sorted(options, key=lambda o: (int(o["target"]), o["id"]))
+    tier = min(len(ordered) - 1, max(0, int(day_index)) // 3 + max(0, int(slot)))
+    return ordered[tier]
+
+
+def _scaled_quest(tpl, day_index, slot):
+    """Le nombre demandé grandit chaque jour, et le 3e défi du jour est le plus exigeant."""
+    base = max(1, int(tpl["target"]))
+    day_factor = min(3.0, 1.0 + max(0, int(day_index)) * 0.15)
+    slot_factor = (1.0, 1.15, 1.3)[min(2, max(0, int(slot)))]
+    target = max(base, int(round(base * day_factor * slot_factor)))
+    reward = max(1, int(round(int(tpl["reward_amount"]) * min(2.0, day_factor) * (1 + slot * 0.08))))
+    return target, reward
+
+
+def generate_daily_quests_for_date(date_str=None, account_key="default", day_index=0):
+    """Tire 3 défis variés. Leur objectif monte avec le jour et dans l'ordre du jour."""
     date_str = date_str or get_today_str()
     account_key = str(account_key or "default").strip() or "default"
+    try:
+        day_index = max(0, int(day_index))
+    except (TypeError, ValueError):
+        day_index = 0
     seed_bytes = hashlib.sha256(
         f"orberush-daily-quests::{date_str}::{account_key}".encode("utf-8")
     ).digest()
@@ -273,36 +316,32 @@ def generate_daily_quests_for_date(date_str=None, account_key="default"):
     categories = sorted(by_category.keys())
     rng.shuffle(categories)
 
-    # Choisir 3 catégories distinctes, idéalement avec des devises différentes
     chosen = []
-    used_kinds = set()
     for cat in categories:
         if len(chosen) >= DAILY_QUEST_COUNT:
             break
-        options = list(by_category[cat])
-        rng.shuffle(options)
-        fresh_kind = [o for o in options if o["reward_kind"] not in used_kinds]
-        pick = fresh_kind[0] if fresh_kind else options[0]
+        pick = _pick_template(by_category[cat], day_index, len(chosen))
         chosen.append(pick)
-        used_kinds.add(pick["reward_kind"])
 
     quests = []
-    for tpl in chosen:
+    for slot, tpl in enumerate(chosen):
+        target, reward = _scaled_quest(tpl, day_index, slot)
         quests.append({
-            "id": tpl["id"],
+            "id": f"{tpl['id']}_d{day_index}_s{slot}",
             "category": tpl["category"],
             "event": tpl["event"],
-            "title": tpl["title"],
-            "target": int(tpl["target"]),
+            "title": _quest_title(tpl["event"], target),
+            "target": target,
             "progress": 0,
             "reward_kind": tpl["reward_kind"],
-            "reward_amount": int(tpl["reward_amount"]),
+            "reward_amount": reward,
             "claimed": False,
         })
 
     return {
         "date": date_str,
         "account_key": account_key,
+        "difficulty_day": day_index,
         "quests": quests,
         "bonus_claimed": False,
     }
@@ -318,21 +357,35 @@ def ensure_daily_quests(account, today_str=None, account_index=None):
     if not isinstance(account, dict):
         return generate_daily_quests_for_date(today_str, account_key=account_key), False
 
+    try:
+        stored_days = max(0, int(account.get("daily_quests_days") or 0))
+    except (TypeError, ValueError):
+        stored_days = 0
+
     dq = account.get("daily_quests")
-    if (
+    same_day = (
         isinstance(dq, dict)
         and dq.get("date") == today_str
         and dq.get("account_key") == account_key
         and isinstance(dq.get("quests"), list)
         and len(dq["quests"]) == DAILY_QUEST_COUNT
-    ):
+    )
+    if same_day:
         changed = False
         if "bonus_claimed" not in dq:
             dq["bonus_claimed"] = False
             changed = True
-        return dq, changed
+        started = any(int(q.get("progress") or 0) > 0 or q.get("claimed") for q in dq["quests"])
+        if "difficulty_day" in dq or started:
+            return dq, changed
+        day_index = int(dq.get("difficulty_day") or 0)
+    else:
+        day_index = stored_days
+        account["daily_quests_days"] = stored_days + 1
 
-    dq = generate_daily_quests_for_date(today_str, account_key=account_key)
+    dq = generate_daily_quests_for_date(today_str, account_key=account_key, day_index=day_index)
+    if not account.get("daily_quests_days"):
+        account["daily_quests_days"] = day_index + 1
     account["daily_quests"] = dq
     return dq, True
 
@@ -532,10 +585,9 @@ def draw_daily_quests_menu(screen, account, draw_bg_fn, draw_retour_fn, today_st
 
     player_name = str((account or {}).get("player_name") or "").strip() if isinstance(account, dict) else ""
     date_part = _format_fr_date(dq["date"])
-    if player_name:
-        sub_str = f"{player_name}  •  {date_part}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
-    else:
-        sub_str = f"{date_part}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
+    day_n = int(dq.get("difficulty_day") or 0) + 1
+    progress = f"{date_part}  •  difficulté {day_n}  •  {done_count}/{DAILY_QUEST_COUNT} terminés"
+    sub_str = f"{player_name}  •  {progress}" if player_name else progress
     sub = _get_font(24).render(sub_str, True, (200, 215, 240))
     screen.blit(sub, sub.get_rect(center=(w // 2, 74)))
 

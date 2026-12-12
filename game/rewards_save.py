@@ -676,8 +676,9 @@ def draw_achievement_toasts(screen, queue):
     kind = toast["kind"]
     toast_w = min(320, WINDOW_WIDTH - 16)
     toast_h = 64
-    x = WINDOW_WIDTH - toast_w - 8 + int(_toast_slide_offset(elapsed, toast_w))
-    y = 8
+    # À gauche, sous le score et les cœurs, pour ne pas couvrir le HUD.
+    x = 8 - int(_toast_slide_offset(elapsed, toast_w))
+    y = 158
     rect = pygame.Rect(x, y, toast_w, toast_h)
     if kind == "challenge":
         fill, border, slot = (28, 10, 28), (210, 70, 210), (48, 18, 48)
