@@ -32,10 +32,16 @@ from game.entities import draw_character_theme, get_equipped_gadget, strip_capac
 from game.market_data import build_vente_entries, capacite_display_name, get_vente_sell_prices
 
 
-def game_gadget_button_rect():
-    """Zone du bouton gadget en partie (bas-droite)."""
-    size = 68
-    return pygame.Rect(WINDOW_WIDTH - size - 14, WINDOW_HEIGHT - size - 78, size, size)
+def game_gadget_button_rect(layout=None):
+    """Zone du bouton gadget en partie (layout mobile ou défaut bas-droite)."""
+    if layout is None:
+        from game.mobile_layout import default_mobile_layout
+        layout = default_mobile_layout()
+    else:
+        from game.mobile_layout import normalize_mobile_layout
+        layout = normalize_mobile_layout(layout)
+    size = int(layout["gadget_size"])
+    return pygame.Rect(int(layout["gadget_x"]), int(layout["gadget_y"]), size, size)
 
 
 def draw_game_gadget_button(
@@ -49,12 +55,13 @@ def draw_game_gadget_button(
     mort_cooldown_max=250,
     bombe_cooldown_max=250,
     mouse_pos=None,
+    layout=None,
 ):
     """Bouton gadget en bas à droite si un gadget est équipé. Retourne le Rect ou None."""
     gadget = get_equipped_gadget(inventaire_items)
     if not gadget:
         return None
-    rect = game_gadget_button_rect()
+    rect = game_gadget_button_rect(layout)
     if mouse_pos is None:
         mouse_pos = pygame.mouse.get_pos()
     hovered = rect.collidepoint(mouse_pos)

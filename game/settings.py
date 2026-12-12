@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = {
     "sfx_volume": 0.6,
     "controls": DEFAULT_CONTROLS.copy(),
     "use_joystick": False,
+    "mobile_layout": None,
 }
 
 CONTROL_LABELS = {
@@ -60,11 +61,14 @@ def _normalize_settings(data):
         # Premier lancement : Mobile auto si appareil tactile / téléphone
         from game.joystick_ui import detect_mobile
         use_joystick = detect_mobile()
+    from game.mobile_layout import normalize_mobile_layout
+    mobile_layout = normalize_mobile_layout(data.get("mobile_layout"))
     return {
         "music_volume": music_volume,
         "sfx_volume": sfx_volume,
         "controls": controls,
         "use_joystick": use_joystick,
+        "mobile_layout": mobile_layout,
     }
 
 
@@ -90,6 +94,9 @@ def save_settings(settings):
 
 def reset_controls(settings):
     settings["controls"] = DEFAULT_CONTROLS.copy()
+    if settings.get("use_joystick"):
+        from game.mobile_layout import reset_mobile_layout
+        reset_mobile_layout(settings)
     return settings
 
 

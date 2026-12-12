@@ -1,4 +1,4 @@
-"""Joystick virtuel (mobile / mode forcé depuis les paramètres).
+"""Joystick virtuel (mode Mobile depuis l'écran des comptes).
 
 Gère correctement le multi-touch : un doigt tient le stick, un second
 peut appuyer ailleurs sans couper le déplacement.
@@ -12,7 +12,8 @@ import sys
 
 import pygame
 
-from game.constants import WHITE, WINDOW_HEIGHT, WINDOW_WIDTH, YELLOW
+from game.constants import WINDOW_HEIGHT, WINDOW_WIDTH
+from game.mobile_layout import draw_joystick_widget, joystick_knob_radius, layout_from_settings
 
 # Identifiants de pointeur réservés (les doigts SDL utilisent 0, 1, 2…).
 MOUSE_POINTER_ID = -1
@@ -66,6 +67,19 @@ class VirtualJoystick:
         self.direction = (0, 0)
         self._finger_owned = False
 
+    def apply_layout(self, layout_or_settings):
+        """Applique le layout mobile (dict layout ou settings complets)."""
+        if isinstance(layout_or_settings, dict) and "joystick_x" in layout_or_settings:
+            layout = layout_or_settings
+        else:
+            layout = layout_from_settings(layout_or_settings)
+        self.base_radius = int(layout["joystick_radius"])
+        self.knob_radius = joystick_knob_radius(self.base_radius)
+        self.home_center = (int(layout["joystick_x"]), int(layout["joystick_y"]))
+        if not self.active:
+            self.center = self.home_center
+            self.knob_pos = self.center
+
     def reset(self):
         self.active = False
         self.pointer_id = None
@@ -87,12 +101,19 @@ class VirtualJoystick:
         return dx * dx + dy * dy <= r * r
 
     def in_activation_zone(self, pos) -> bool:
-        """Zone gauche : permet d'apparaître sous le pouce (stick dynamique)."""
-        return pos[0] <= WINDOW_WIDTH * JOYSTICK_ZONE_RATIO
+        """Zone du côté du stick (home) pour apparaître sous le pouce."""
+        if self.home_center[0] <= WINDOW_WIDTH * 0.5:
+            return pos[0] <= max(WINDOW_WIDTH * JOYSTICK_ZONE_RATIO, self.home_center[0] + self.base_radius * 2)
+        return pos[0] >= min(WINDOW_WIDTH * (1 - JOYSTICK_ZONE_RATIO), self.home_center[0] - self.base_radius * 2)
 
     def _clamp_center(self, pos):
         margin = self.base_radius + 8
-        x = max(margin, min(int(WINDOW_WIDTH * JOYSTICK_ZONE_RATIO) - margin, int(pos[0])))
+        if self.home_center[0] <= WINDOW_WIDTH * 0.5:
+            x_max = max(margin + 1, int(max(WINDOW_WIDTH * JOYSTICK_ZONE_RATIO, self.home_center[0] + self.base_radius * 2)) - margin)
+            x = max(margin, min(x_max, int(pos[0])))
+        else:
+            x_min = min(WINDOW_WIDTH - margin - 1, int(min(WINDOW_WIDTH * (1 - JOYSTICK_ZONE_RATIO), self.home_center[0] - self.base_radius * 2)) + margin)
+            x = max(x_min, min(WINDOW_WIDTH - margin, int(pos[0])))
         y = max(margin, min(WINDOW_HEIGHT - margin, int(pos[1])))
         return (x, y)
 
@@ -210,29 +231,8 @@ class VirtualJoystick:
         self.set_from_direction(dx, dy)
 
     def draw(self, screen):
-        cx, cy = int(self.center[0]), int(self.center[1])
-        overlay = pygame.Surface(
-            (self.base_radius * 2 + 8, self.base_radius * 2 + 8), pygame.SRCALPHA
-        )
-        ox = self.base_radius + 4
-        oy = self.base_radius + 4
-        pygame.draw.circle(overlay, (20, 28, 40, 150), (ox, oy), self.base_radius)
-        pygame.draw.circle(overlay, (90, 200, 255, 210), (ox, oy), self.base_radius, 3)
-        for ang in (0, 90, 180, 270):
-            rad = math.radians(ang)
-            x1 = ox + math.cos(rad) * (self.base_radius - 20)
-            y1 = oy + math.sin(rad) * (self.base_radius - 20)
-            x2 = ox + math.cos(rad) * (self.base_radius - 6)
-            y2 = oy + math.sin(rad) * (self.base_radius - 6)
-            pygame.draw.line(overlay, (255, 255, 255, 100), (x1, y1), (x2, y2), 3)
-        screen.blit(overlay, (cx - ox, cy - oy))
-
-        kx, ky = int(self.knob_pos[0]), int(self.knob_pos[1])
         lit = self.direction != (0, 0)
-        color = YELLOW if lit else (220, 230, 245)
-        pygame.draw.circle(screen, (10, 12, 18), (kx + 2, ky + 3), self.knob_radius)
-        pygame.draw.circle(screen, color, (kx, ky), self.knob_radius)
-        pygame.draw.circle(screen, WHITE, (kx, ky), self.knob_radius, 2)
+        draw_joystick_widget(screen, self.center, self.base_radius, self.knob_pos, lit=lit)
 
 
 def finger_to_screen(event):

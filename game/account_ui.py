@@ -1501,8 +1501,10 @@ def _draw_volume_slider(screen, label, value, y, font_label, font_val):
         screen.blit(t, t.get_rect(center=rect.center))
     return minus_rect, plus_rect, bar_rect
 
-def draw_settings_menu(screen, settings, binding_action=None):
-    """Menu paramètres : son et contrôles."""
+def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=None):
+    """Menu paramètres : son et contrôles (clavier ou photo mobile)."""
+    from game.mobile_layout import draw_mobile_controls_photo, layout_from_settings
+
     _draw_page_background(screen, "settings")
     font_title = pygame.font.Font(None, 56)
     title = font_title.render("PARAMÈTRES", True, (200, 200, 255))
@@ -1522,41 +1524,64 @@ def draw_settings_menu(screen, settings, binding_action=None):
         screen, "Volume effets", settings["sfx_volume"], 175, font_row, font_val
     )
 
-    sec_ctrl = font_section.render("— Contrôles —", True, (255, 180, 0))
+    mobile = bool(settings.get("use_joystick"))
+    sec_label = "— Contrôles mobile —" if mobile else "— Contrôles —"
+    sec_ctrl = font_section.render(sec_label, True, (255, 180, 0))
     screen.blit(sec_ctrl, sec_ctrl.get_rect(center=(WINDOW_WIDTH // 2, 245)))
 
     control_bind_rects = {}
-    row_y = 280
-    row_h = 36
-    for action in CONTROL_ORDER:
-        row_rect = pygame.Rect(40, row_y, WINDOW_WIDTH - 80, row_h)
-        active = binding_action == action
-        bg = (80, 60, 0) if active else (35, 35, 45)
-        pygame.draw.rect(screen, bg, row_rect)
-        pygame.draw.rect(screen, YELLOW if active else WHITE, row_rect, 2 if active else 1)
-        label = CONTROL_LABELS[action]
-        key_name = "Appuyez…" if active else key_display_name(settings["controls"].get(action))
-        left = font_row.render(f"{label} :", True, WHITE)
-        right = font_row.render(key_name, True, YELLOW if active else (180, 220, 255))
-        screen.blit(left, (row_rect.x + 12, row_rect.centery - left.get_height() // 2))
-        screen.blit(right, (row_rect.right - right.get_width() - 12, row_rect.centery - right.get_height() // 2))
-        control_bind_rects[action] = row_rect
-        row_y += row_h + 6
+    preset_arrows = None
+    preset_zqsd = None
+    mobile_photo = None
+    reset_btn = pygame.Rect(WINDOW_WIDTH - 150, WINDOW_HEIGHT - 52, 110, 34)
 
-    preset_y = row_y + 8
-    preset_arrows = pygame.Rect(40, preset_y, 120, 34)
-    preset_zqsd = pygame.Rect(170, preset_y, 110, 34)
-    reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 34)
-    font_preset = pygame.font.Font(None, 26)
-    for rect, text, color in (
-        (preset_arrows, "Flèches", (60, 90, 160)),
-        (preset_zqsd, "ZQSD", (60, 90, 160)),
-        (reset_btn, "Défaut", (120, 60, 60)),
-    ):
-        pygame.draw.rect(screen, color, rect)
-        pygame.draw.rect(screen, WHITE, rect, 2)
-        t = font_preset.render(text, True, WHITE)
-        screen.blit(t, t.get_rect(center=rect.center))
+    if mobile:
+        hint = pygame.font.Font(None, 22).render(
+            "Glisser pour bouger · coin jaune pour redimensionner",
+            True,
+            (200, 210, 230),
+        )
+        screen.blit(hint, hint.get_rect(center=(WINDOW_WIDTH // 2, 262)))
+        mobile_photo = draw_mobile_controls_photo(
+            screen, layout_from_settings(settings), selected=layout_drag_kind
+        )
+        font_preset = pygame.font.Font(None, 26)
+        pygame.draw.rect(screen, (120, 60, 60), reset_btn)
+        pygame.draw.rect(screen, WHITE, reset_btn, 2)
+        t = font_preset.render("Défaut", True, WHITE)
+        screen.blit(t, t.get_rect(center=reset_btn.center))
+    else:
+        row_y = 280
+        row_h = 36
+        for action in CONTROL_ORDER:
+            row_rect = pygame.Rect(40, row_y, WINDOW_WIDTH - 80, row_h)
+            active = binding_action == action
+            bg = (80, 60, 0) if active else (35, 35, 45)
+            pygame.draw.rect(screen, bg, row_rect)
+            pygame.draw.rect(screen, YELLOW if active else WHITE, row_rect, 2 if active else 1)
+            label = CONTROL_LABELS[action]
+            key_name = "Appuyez…" if active else key_display_name(settings["controls"].get(action))
+            left = font_row.render(f"{label} :", True, WHITE)
+            right = font_row.render(key_name, True, YELLOW if active else (180, 220, 255))
+            screen.blit(left, (row_rect.x + 12, row_rect.centery - left.get_height() // 2))
+            screen.blit(right, (row_rect.right - right.get_width() - 12, row_rect.centery - right.get_height() // 2))
+            control_bind_rects[action] = row_rect
+            row_y += row_h + 6
+
+        preset_y = row_y + 8
+        preset_arrows = pygame.Rect(40, preset_y, 120, 34)
+        preset_zqsd = pygame.Rect(170, preset_y, 110, 34)
+        reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 34)
+        font_preset = pygame.font.Font(None, 26)
+        for rect, text, color in (
+            (preset_arrows, "Flèches", (60, 90, 160)),
+            (preset_zqsd, "ZQSD", (60, 90, 160)),
+            (reset_btn, "Défaut", (120, 60, 60)),
+        ):
+            pygame.draw.rect(screen, color, rect)
+            pygame.draw.rect(screen, WHITE, rect, 2)
+            t = font_preset.render(text, True, WHITE)
+            screen.blit(t, t.get_rect(center=rect.center))
 
     retour_button = draw_retour_button(screen)
 
@@ -1572,6 +1597,8 @@ def draw_settings_menu(screen, settings, binding_action=None):
         "preset_arrows": preset_arrows,
         "preset_zqsd": preset_zqsd,
         "reset": reset_btn,
+        "mobile_photo": mobile_photo,
+        "mobile_mode": mobile,
     }
 
 def draw_music_listener_menu(screen, current_track=None):
