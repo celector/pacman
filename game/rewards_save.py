@@ -185,7 +185,34 @@ INFINITE_MONEY_AMOUNT = 999_999_999
 
 STREAK_PAGE_SIZE = 8
 STREAK_DAY_100 = 100
+STREAK_DAY_360 = 360
+STREAK_DAY_500 = 500
+STREAK_DAY_1000 = 1000
 STREAK_MILESTONES = [(day, 'pacoins', 500) for day in range(1, 31)]
+
+# Jalons spéciaux : J100 skin limité ; J360/500/1000 encore plus gros ("INCROYABLE").
+STREAK_SPECIAL_DAYS = {
+    STREAK_DAY_100: "streak_special:100",
+    STREAK_DAY_360: "streak_special:360",
+    STREAK_DAY_500: "streak_special:500",
+    STREAK_DAY_1000: "streak_special:1000",
+}
+
+STREAK_SPECIAL_BUNDLES = {
+    100: {"pacoins": 0, "couronnes": 0, "gemmes": 0, "skin": True, "label": "Skin limité", "tag": None},
+    360: {
+        "pacoins": 75_000, "couronnes": 750, "gemmes": 300, "skin": True,
+        "label": "INCROYABLE", "tag": "INCROYABLE",
+    },
+    500: {
+        "pacoins": 300_000, "couronnes": 3_000, "gemmes": 1_200, "skin": True,
+        "label": "INCROYABLE+", "tag": "INCROYABLE",
+    },
+    1000: {
+        "pacoins": 1_000_000, "couronnes": 10_000, "gemmes": 5_000, "skin": True,
+        "label": "MYTHIQUE", "tag": "INCROYABLE",
+    },
+}
 
 REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin", "argent_infini")
 _SEASONAL_SKIN_IDS = {s["id"] for s in SEASONAL_SKINS}
@@ -196,16 +223,35 @@ def get_infinite_money_rect():
     return pygame.Rect(WINDOW_WIDTH - 168, 12, 156, 36)
 
 
+def is_streak_special_day(day):
+    try:
+        return int(day) in STREAK_SPECIAL_DAYS
+    except (TypeError, ValueError):
+        return False
+
+
+def streak_special_kind(day):
+    try:
+        day_int = int(day)
+    except (TypeError, ValueError):
+        return None
+    return STREAK_SPECIAL_DAYS.get(day_int)
+
+
 def streak_day_100_reward_kind(today=None):
     """Récompense spéciale du jour 100 : le skin limité actuellement en boutique."""
+    return streak_special_kind(STREAK_DAY_100) or "pacoins"
+
+
+def _limited_skin_id(today=None):
     skin = get_limited_rotation_slot(today).get("skin")
     if skin and skin.get("id"):
-        return "skin:" + skin["id"]
+        return skin["id"]
     if SEASONAL_SKINS:
         sid = SEASONAL_SKINS[0].get("id")
         if sid:
-            return "skin:" + sid
-    return "pacoins"
+            return sid
+    return None
 
 
 def has_claimable_streak_reward(login_streak, streak_claimed_milestones):
@@ -307,14 +353,14 @@ def _roll_reward_kind(rng):
 
 def _reward_kind_ok(kind):
     return kind in ("pacoins", "couronnes", "gemmes", "argent_infini") or (
-        isinstance(kind, str) and kind.startswith("skin:")
+        isinstance(kind, str) and (kind.startswith("skin:") or kind.startswith("streak_special:"))
     )
 
 def ensure_reward_rolls(accounts, account_index, days=None):
     """Tire une récompense stable par compte et par jour (1 par jour : J1, J2, J3, ...)."""
     target_days = list(days) if days is not None else streak_days_for_page(0)
     fallback_days = {
-        str(day): (streak_day_100_reward_kind() if int(day) == STREAK_DAY_100 else "pacoins")
+        str(day): (streak_special_kind(day) or "pacoins")
         for day in target_days
     }
     if not accounts or account_index is None or not (0 <= account_index < len(accounts)):
@@ -331,19 +377,13 @@ def ensure_reward_rolls(accounts, account_index, days=None):
     if not isinstance(rolls, dict):
         rolls = {}
         gd["streak_reward_rolls"] = rolls
-    claimed_days = set(gd.get("streak_claimed_milestones") or [])
     for day in target_days:
         day_int = int(day)
         key = str(day_int)
-        if day_int == STREAK_DAY_100:
-            existing = rolls.get(key)
-            existing_is_seasonal = (
-                isinstance(existing, str)
-                and existing.startswith("skin:")
-                and existing.split(":", 1)[1] in _SEASONAL_SKIN_IDS
-            )
-            if not (day_int in claimed_days and existing_is_seasonal):
-                rolls[key] = streak_day_100_reward_kind()
+        special = streak_special_kind(day_int)
+        if special:
+            # Toujours forcer les jalons spéciaux (J100 / J360 / J500 / J1000).
+            rolls[key] = special
             continue
         if key not in rolls or not _reward_kind_ok(rolls.get(key)):
             rng = random.Random(seed + day_int * 97 + 91)
@@ -370,6 +410,16 @@ def reward_kind_text(kind):
         return "10 couronnes", (255, 196, 60)
     if kind == "gemmes":
         return "10 gemmes", (80, 220, 255)
+    if isinstance(kind, str) and kind.startswith("streak_special:"):
+        try:
+            day = int(kind.split(":", 1)[1])
+        except (TypeError, ValueError):
+            day = 0
+        bundle = STREAK_SPECIAL_BUNDLES.get(day, {})
+        tag = bundle.get("tag") or bundle.get("label") or "Spécial"
+        if day == STREAK_DAY_100:
+            return "Skin limité", (255, 170, 60)
+        return f"{tag} · lot", (255, 95, 160)
     if isinstance(kind, str) and kind.startswith("skin:"):
         sid = kind.split(":", 1)[1]
         name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
@@ -410,6 +460,41 @@ def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins
     if kind == "argent_infini":
         amt = INFINITE_MONEY_AMOUNT
         return amt, amt, amt, "Argent infini", (255, 90, 70)
+    if isinstance(kind, str) and kind.startswith("streak_special:"):
+        try:
+            day = int(kind.split(":", 1)[1])
+        except (TypeError, ValueError):
+            day = 0
+        bundle = STREAK_SPECIAL_BUNDLES.get(day) or STREAK_SPECIAL_BUNDLES[STREAK_DAY_100]
+        pac = int(bundle.get("pacoins", 0)) * mult
+        cro = int(bundle.get("couronnes", 0)) * mult
+        gem = int(bundle.get("gemmes", 0)) * mult
+        jeton_poche += pac
+        crown_poche += cro
+        gemme_poche += gem
+        skin_name = None
+        if bundle.get("skin"):
+            sid = _limited_skin_id()
+            if sid:
+                skin_name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
+                if sid not in owned_skins:
+                    owned_skins.append(sid)
+                    remember_cosmetic(accounts, account_index, sid)
+        tag = bundle.get("tag") or bundle.get("label") or "Spécial"
+        bits = []
+        if skin_name:
+            bits.append(f"Skin {skin_name}")
+        elif bundle.get("skin"):
+            bits.append("Skin limité")
+        if pac:
+            bits.append(f"+{pac} pacoins")
+        if cro:
+            bits.append(f"+{cro} couronnes")
+        if gem:
+            bits.append(f"+{gem} gemmes")
+        text = f"{tag} · " + " · ".join(bits) if bits else tag
+        color = (255, 95, 160) if day >= STREAK_DAY_360 else (255, 170, 60)
+        return jeton_poche, crown_poche, gemme_poche, text, color
     if kind == "couronnes":
         amt = 10 * mult
         return jeton_poche, crown_poche + amt, gemme_poche, f"{amt} couronnes", (255, 196, 60)
@@ -603,20 +688,43 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         label, color = reward_kind_text(kind)
         claimed = day_req in streak_claimed_milestones
         unlocked = login_streak >= day_req
-        is_day_100 = day_req == STREAK_DAY_100
+        is_special = is_streak_special_day(day_req)
+        is_incredible = day_req in (STREAK_DAY_360, STREAK_DAY_500, STREAK_DAY_1000)
         if claimed:
             row_color = (40, 42, 48)
             border_c = (80, 80, 90)
         elif unlocked:
-            row_color = (26, 74, 48) if is_day_100 else (18, 70, 48)
-            border_c = (255, 210, 70) if is_day_100 else (80, 220, 120)
+            if is_incredible:
+                row_color = (72, 28, 58)
+                border_c = (255, 90, 170)
+            elif is_special:
+                row_color = (26, 74, 48)
+                border_c = (255, 210, 70)
+            else:
+                row_color = (18, 70, 48)
+                border_c = (80, 220, 120)
         else:
-            row_color = (44, 34, 56) if is_day_100 else (28, 30, 42)
-            border_c = (210, 165, 60) if is_day_100 else (70, 74, 90)
+            if is_incredible:
+                row_color = (52, 22, 44)
+                border_c = (210, 80, 150)
+            elif is_special:
+                row_color = (44, 34, 56)
+                border_c = (210, 165, 60)
+            else:
+                row_color = (28, 30, 42)
+                border_c = (70, 74, 90)
         pygame.draw.rect(screen, row_color, row_rect, border_radius=12)
-        pygame.draw.rect(screen, border_c, row_rect, 2, border_radius=12)
+        border_w = 3 if (is_incredible and not claimed) else 2
+        pygame.draw.rect(screen, border_c, row_rect, border_w, border_radius=12)
         draw_prize_star(screen, row_rect.x + 22, row_rect.centery, 12, color if not claimed else (90, 90, 100))
-        day_surf = font_row.render(f"J{day_req}", True, (255, 220, 90) if (is_day_100 and not claimed) else WHITE)
+        day_col = (
+            (255, 120, 200) if (is_incredible and not claimed)
+            else ((255, 220, 90) if (is_special and not claimed) else WHITE)
+        )
+        day_label = f"J{day_req}"
+        if is_incredible and not claimed:
+            day_label = f"J{day_req} ★"
+        day_surf = font_row.render(day_label, True, day_col)
         screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
         prize_col = color if not claimed else (120, 120, 130)
         max_w = row_rect.width - 44
