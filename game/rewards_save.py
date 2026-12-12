@@ -199,7 +199,7 @@ STREAK_SPECIAL_DAYS = {
 }
 
 STREAK_SPECIAL_BUNDLES = {
-    100: {"pacoins": 0, "couronnes": 0, "gemmes": 0, "skin": True, "label": "Skin limité précédent", "tag": None},
+    100: {"pacoins": 0, "couronnes": 0, "gemmes": 0, "skin": True, "label": "Skin limité saison d'avant", "tag": None},
     360: {
         "pacoins": 75_000, "couronnes": 750, "gemmes": 300, "skin": True,
         "label": "INCROYABLE", "tag": "INCROYABLE",
@@ -239,12 +239,12 @@ def streak_special_kind(day):
 
 
 def streak_day_100_reward_kind(today=None):
-    """Récompense spéciale du jour 100 : le skin limité juste avant l'actuel."""
+    """Récompense spéciale du jour 100 : skin limité de la saison d'avant."""
     return streak_special_kind(STREAK_DAY_100) or "pacoins"
 
 
 def _limited_skin_id(today=None):
-    """Skin limité de la période précédente (jamais l'actuel en boutique)."""
+    """Skin limité de la saison calendaire précédente."""
     skin = get_previous_seasonal_skin(today=today)
     if skin and skin.get("id"):
         return skin["id"]
@@ -432,10 +432,14 @@ def reward_kind_text(kind):
         tag = bundle.get("tag") or bundle.get("label") or "Spécial"
         if day == STREAK_DAY_100:
             sid = _limited_skin_id()
-            name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name") if sid else None
+            skin = SHAPE_SKIN_BY_ID.get(sid) if sid else None
+            name = (skin or {}).get("name")
+            label = (skin or {}).get("season_label")
+            if name and label:
+                return f"Skin {name} ({label})", (255, 170, 60)
             if name:
-                return f"Skin {name} (avant)", (255, 170, 60)
-            return "Skin limité (avant)", (255, 170, 60)
+                return f"Skin {name} (saison d'avant)", (255, 170, 60)
+            return "Skin limité (saison d'avant)", (255, 170, 60)
         return f"{tag} · lot", (255, 95, 160)
     if isinstance(kind, str) and kind.startswith("skin:"):
         sid = kind.split(":", 1)[1]

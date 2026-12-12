@@ -185,44 +185,37 @@ def get_previous_shop_event(today=None):
     return get_limited_rotation_slot(today)["prev_event"]
 
 def get_previous_seasonal_skin(today=None):
-    """Skin limité juste avant l'actuel, en ignorant ceux déjà vendus maintenant (live inclus).
+    """Skin limité de la saison d'avant (printemps/été/automne/hiver), pas l'actuel.
 
-    Ex. si la boutique a un live « Cavalier » et que le créneau précédent est aussi
-    Cavalier, on recule encore d'un cran pour ne pas donner un skin qui a l'air actuel.
+    On remonte la rotation boutique jusqu'au premier skin dont la saison
+    calendaire diffère de celle du limité en cours.
+    Ex. Aurore (hiver) → Cavalier (automne).
     """
-    today = today or get_shop_reference_date()
     slot = get_limited_rotation_slot(today)
+    current = slot.get("skin")
     current_event = slot["event"]
-    # Index du créneau actuel dans la rotation
+    cur_season = (current or {}).get("season")
     cur_idx = 0
     for i, (eid, _dur) in enumerate(_LIMITED_ROTATION_SCHEDULE):
         if eid == current_event:
             cur_idx = i
             break
-    # Noms déjà « maintenant » en boutique (événement actif + lives)
-    refresh_live_event_catalog()
-    now_names = set()
-    now_ids = set()
-    for skin in list(_LIVE_SKINS) + list(SEASONAL_SKINS):
-        if not is_shop_item_available(skin, today=today):
-            continue
-        now_ids.add(skin.get("id"))
-        name = (skin.get("name") or "").strip().lower()
-        if name:
-            now_names.add(name)
     n = len(_LIMITED_ROTATION_SCHEDULE)
     for offset in range(1, n + 1):
         prev_event = _LIMITED_ROTATION_SCHEDULE[(cur_idx - offset) % n][0]
         skin = next((s for s in SEASONAL_SKINS if s.get("event") == prev_event), None)
         if not skin:
             continue
-        sid = skin.get("id")
-        name = (skin.get("name") or "").strip().lower()
-        if sid and sid in now_ids:
-            continue
-        if name and name in now_names:
+        # Même saison calendaire que l'actuel → continuer (ex. 2 hivers d'affilée)
+        if cur_season and skin.get("season") == cur_season:
             continue
         return skin
+    # Repli : créneau immédiatement précédent
+    prev_event = slot.get("prev_event")
+    if prev_event:
+        for skin in SEASONAL_SKINS:
+            if skin.get("event") == prev_event:
+                return skin
     for skin in SEASONAL_SKINS:
         if skin.get("event") != current_event:
             return skin
