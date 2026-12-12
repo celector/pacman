@@ -27,6 +27,7 @@ from game.settings import (
     reset_controls,
     save_settings,
 )
+from game.joystick_ui import VirtualJoystick, finger_to_screen, should_use_joystick
 from game.modes.ghost_mode import GhostHunt, draw_ghost_hunt
 from game.modes.local_concours import (
     LocalConcoursSearcher,
@@ -476,6 +477,8 @@ def main():
     
     current_state = START_MENU  # Commencer par le menu de démarrage
     game_settings = load_settings()
+    virtual_joystick = VirtualJoystick()
+    joystick_press = False
     settings_binding_action = None
     settings_ui_cache = None
     daily_quests_ui_cache = None
@@ -2086,6 +2089,14 @@ def main():
                     ui_press_pos = mouse_pos
                     ui_press_state = current_state
                     ui_skip_next_up = False
+                    if (
+                        should_use_joystick(game_settings)
+                        and current_state in (GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME)
+                        and (game_retour_button is None or not game_retour_button.collidepoint(mouse_pos))
+                        and virtual_joystick.start(mouse_pos, -1)
+                    ):
+                        joystick_press = True
+                        continue
                     if current_state == MENU:
                         silence_radio_since = pygame.time.get_ticks()
                     
@@ -2226,6 +2237,8 @@ def main():
                         if cell is not None:
                             remove_creative_teleport_at(creative_player_teleports, cell[0], cell[1])
             elif event.type == pygame.MOUSEMOTION:
+                if joystick_press or virtual_joystick.active:
+                    virtual_joystick.move(event.pos, -1)
                 if current_state == CREATIVE_EDITOR and pygame.mouse.get_pressed()[0] and not creative_reset_confirm:
                     cell = creative_screen_to_cell(
                         event.pos[0], event.pos[1], creative_tools_panel_open, creative_levels_panel_open
@@ -2253,6 +2266,11 @@ def main():
                     painted_during_drag = creative_paint_active
                     creative_paint_last_cell = None
                     creative_paint_active = False
+                    if joystick_press or virtual_joystick.active:
+                        virtual_joystick.end(-1)
+                        joystick_press = False
+                        ui_press_pos = None
+                        continue
                     # Après une action au mouse-down (changement d'écran), ignorer ce relâchement
                     if ui_skip_next_up:
                         ui_skip_next_up = False
@@ -3999,14 +4017,21 @@ def main():
                             play_game_sfx("ui_buy")
                         elif ui.get("preset_arrows") and ui["preset_arrows"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "arrows")
+                            virtual_joystick.reset()
                             save_settings(game_settings)
                             play_game_sfx("ui_click")
                         elif ui.get("preset_zqsd") and ui["preset_zqsd"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "zqsd")
+                            virtual_joystick.reset()
+                            save_settings(game_settings)
+                            play_game_sfx("ui_click")
+                        elif ui.get("preset_joystick") and ui["preset_joystick"].collidepoint(mouse_pos):
+                            apply_control_preset(game_settings, "joystick")
                             save_settings(game_settings)
                             play_game_sfx("ui_click")
                         elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
                             reset_controls(game_settings)
+                            virtual_joystick.reset()
                             save_settings(game_settings)
                             play_game_sfx("ui_back")
                         else:
@@ -6363,6 +6388,23 @@ def main():
                         else:
                             # Si on clique ailleurs, ne pas changer la description (la laisser telle quelle)
                             pass
+            elif event.type == getattr(pygame, "FINGERDOWN", None):
+                if should_use_joystick(game_settings) and current_state in (
+                    GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME,
+                ):
+                    pos = finger_to_screen(event)
+                    if game_retour_button is None or not game_retour_button.collidepoint(pos):
+                        if virtual_joystick.start(pos, getattr(event, "finger_id", 0)):
+                            joystick_press = True
+            elif event.type == getattr(pygame, "FINGERMOTION", None):
+                if joystick_press or virtual_joystick.active:
+                    virtual_joystick.move(
+                        finger_to_screen(event), getattr(event, "finger_id", 0)
+                    )
+            elif event.type == getattr(pygame, "FINGERUP", None):
+                if joystick_press or virtual_joystick.active:
+                    virtual_joystick.end(getattr(event, "finger_id", 0))
+                    joystick_press = False
             elif event.type == pygame.KEYDOWN:
                 if current_state == MENU and gameplay_tuto.is_menu_tour():
                     if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
@@ -6759,8 +6801,40 @@ def main():
                 play_game_sfx("ui_back", min_interval_ms=90)
             elif current_state != RANKED_RESULT_MENU:
                 play_game_sfx("ui_click", min_interval_ms=70)
+            if current_state not in (GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME):
+                virtual_joystick.reset()
+                joystick_press = False
 
         sync_equipment_trophies()
+
+        # Joystick virtuel : appliquer la direction à chaque frame
+        if should_use_joystick(game_settings):
+            joy_move = virtual_joystick.get_direction()
+            if joy_move is not None:
+                if current_state == GAME and not gameplay_tuto.is_game_paused() and pacman is not None:
+                    if bombe_active:
+                        new_bombe_x = bombe_x + joy_move[0]
+                        new_bombe_y = bombe_y + joy_move[1]
+                        if new_bombe_x < 0:
+                            new_bombe_x = GRID_WIDTH - 1
+                        elif new_bombe_x >= GRID_WIDTH:
+                            new_bombe_x = 0
+                        if new_bombe_y < 0:
+                            new_bombe_y = GRID_HEIGHT - 1
+                        elif new_bombe_y >= GRID_HEIGHT:
+                            new_bombe_y = 0
+                        if 0 <= new_bombe_y < GRID_HEIGHT and 0 <= new_bombe_x < GRID_WIDTH:
+                            if maze[new_bombe_y][new_bombe_x] != 1:
+                                bombe_x = new_bombe_x
+                                bombe_y = new_bombe_y
+                    else:
+                        pacman.set_direction(joy_move)
+                elif current_state == GHOST_MODE and ghost_hunt is not None:
+                    ghost_hunt.queue(joy_move)
+                elif current_state == RANKED_ARENA and arena_match is not None and arena_match.fighters:
+                    arena_match.fighters[0].set_direction(joy_move)
+                elif current_state == LOCAL_CONCOURS_GAME:
+                    local_concours_searcher.send_input(joy_move)
 
         if current_state == GHOST_MODE and ghost_hunt is not None:
             ghost_hunt.tick()
@@ -8978,6 +9052,8 @@ def main():
             )
         elif current_state == GHOST_MODE and ghost_hunt is not None:
             draw_ghost_hunt(screen, ghost_hunt)
+            if should_use_joystick(game_settings):
+                virtual_joystick.draw(screen)
         elif current_state == PLAY_MODE_MENU:
             if not ranked_ui_warmed:
                 warmup_ranked_ui()
@@ -9004,6 +9080,8 @@ def main():
                 current_state = LOCAL_CONCOURS_GAME
             if current_state == LOCAL_CONCOURS_GAME and local_concours_searcher.match is not None:
                 local_concours_retour_button = draw_local_match(screen, local_concours_searcher.match)
+                if should_use_joystick(game_settings):
+                    virtual_joystick.draw(screen)
             else:
                 local_concours_ui_cache = draw_local_concours_search(
                     screen, WINDOW_WIDTH, WINDOW_HEIGHT,
@@ -9018,6 +9096,8 @@ def main():
                 current_state = LOCAL_CONCOURS_SEARCH
             else:
                 local_concours_retour_button = draw_local_match(screen, local_concours_searcher.match)
+                if should_use_joystick(game_settings):
+                    virtual_joystick.draw(screen)
         elif current_state == PERSO_MENU:
             _perso_account = accounts[current_account_index] if current_account_index is not None and 0 <= current_account_index < len(accounts) else {}
             perso_ui_cache = draw_perso_menu(
@@ -9086,6 +9166,8 @@ def main():
                 screen, arena_match, WINDOW_WIDTH, WINDOW_HEIGHT,
                 {"BLACK": BLACK, "WHITE": WHITE, "YELLOW": YELLOW, "RED": RED, "DARK_BLUE": DARK_BLUE},
             )
+            if should_use_joystick(game_settings):
+                virtual_joystick.draw(screen)
         elif current_state == RANKED_RESULT_MENU and ranked_result_info:
             ranked_result_ui_cache = draw_ranked_result(
                 screen, ranked_result_info, WINDOW_WIDTH, WINDOW_HEIGHT,
@@ -9423,6 +9505,8 @@ def main():
             # Bouton retour
             font_button = pygame.font.Font(None, 36)
             game_retour_button = draw_retour_button(screen, right=True, mouse_pos=pygame.mouse.get_pos())
+            if should_use_joystick(game_settings):
+                virtual_joystick.draw(screen)
             
             # Message de transition entre niveaux
             if level_transition and not won:

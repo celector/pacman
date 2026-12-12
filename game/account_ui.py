@@ -7,6 +7,7 @@ from datetime import datetime
 
 from game.music import ALL_TRACKS, TRACK_LABELS
 from game.settings import CONTROL_LABELS, CONTROL_ORDER, key_display_name
+from game.joystick_ui import detect_mobile, should_use_joystick
 from game.modes.ranked_bot import get_tier_info
 
 from game.constants import (
@@ -1535,19 +1536,30 @@ def draw_settings_menu(screen, settings, binding_action=None):
         row_y += row_h + 6
 
     preset_y = row_y + 8
-    preset_arrows = pygame.Rect(40, preset_y, 150, 34)
-    preset_zqsd = pygame.Rect(210, preset_y, 150, 34)
-    reset_btn = pygame.Rect(WINDOW_WIDTH - 190, preset_y, 150, 34)
+    preset_arrows = pygame.Rect(40, preset_y, 120, 34)
+    preset_zqsd = pygame.Rect(170, preset_y, 110, 34)
+    preset_joystick = pygame.Rect(290, preset_y, 130, 34)
+    reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 34)
     font_preset = pygame.font.Font(None, 26)
+    joy_on = should_use_joystick(settings)
     for rect, text, color in (
         (preset_arrows, "Flèches", (60, 90, 160)),
         (preset_zqsd, "ZQSD", (60, 90, 160)),
+        (preset_joystick, "Joystick", (40, 130, 90) if joy_on else (60, 90, 160)),
         (reset_btn, "Défaut", (120, 60, 60)),
     ):
         pygame.draw.rect(screen, color, rect)
-        pygame.draw.rect(screen, WHITE, rect, 2)
+        border = YELLOW if (text == "Joystick" and joy_on) else WHITE
+        pygame.draw.rect(screen, border, rect, 2)
         t = font_preset.render(text, True, WHITE)
         screen.blit(t, t.get_rect(center=rect.center))
+
+    if detect_mobile():
+        joy_hint = font_hint.render("Mobile détecté — joystick en partie", True, (160, 220, 180))
+        screen.blit(joy_hint, joy_hint.get_rect(center=(WINDOW_WIDTH // 2, preset_y + 48)))
+    elif settings.get("use_joystick"):
+        joy_hint = font_hint.render("Mode joystick activé (comme sur mobile)", True, (160, 220, 180))
+        screen.blit(joy_hint, joy_hint.get_rect(center=(WINDOW_WIDTH // 2, preset_y + 48)))
 
     retour_button = draw_retour_button(screen)
 
@@ -1562,6 +1574,7 @@ def draw_settings_menu(screen, settings, binding_action=None):
         "control_bind_rects": control_bind_rects,
         "preset_arrows": preset_arrows,
         "preset_zqsd": preset_zqsd,
+        "preset_joystick": preset_joystick,
         "reset": reset_btn,
     }
 

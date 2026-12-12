@@ -17,6 +17,7 @@ DEFAULT_SETTINGS = {
     "music_volume": 0.48,
     "sfx_volume": 0.6,
     "controls": DEFAULT_CONTROLS.copy(),
+    "use_joystick": False,
 }
 
 CONTROL_LABELS = {
@@ -53,10 +54,12 @@ def _normalize_settings(data):
             key = raw_controls.get(name)
             if isinstance(key, int) and key > 0:
                 controls[name] = key
+    use_joystick = bool(data.get("use_joystick", DEFAULT_SETTINGS["use_joystick"]))
     return {
         "music_volume": music_volume,
         "sfx_volume": sfx_volume,
         "controls": controls,
+        "use_joystick": use_joystick,
     }
 
 
@@ -82,6 +85,7 @@ def save_settings(settings):
 
 def reset_controls(settings):
     settings["controls"] = DEFAULT_CONTROLS.copy()
+    settings["use_joystick"] = False
     return settings
 
 
@@ -128,6 +132,10 @@ def can_bind_key(key_code):
 
 
 def apply_control_preset(settings, preset):
+    if preset == "joystick":
+        settings["use_joystick"] = True
+        return settings
+    settings["use_joystick"] = False
     if preset == "zqsd":
         settings["controls"] = {
             "up": int(pygame.K_z),
