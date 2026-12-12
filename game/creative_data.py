@@ -93,12 +93,16 @@ CREATIVE_GHOST_TOOLS = {
 }
 
 CREATIVE_TILE_COLORS = {
-    CREATIVE_TILE_WALL: DARK_BLUE,
-    CREATIVE_TILE_PATH: (25, 25, 35),
+    CREATIVE_TILE_WALL: (90, 130, 35),       # Vert olive comme le losange
+    CREATIVE_TILE_PATH: BLACK,               # Vide noir hors / dans le losange
     CREATIVE_TILE_DOT: BLACK,
     CREATIVE_TILE_PACGOMME: BLACK,
     CREATIVE_TILE_EXIT: BLACK,
 }
+
+# Couleurs de rendu en partie créative (murs verts du losange)
+CREATIVE_WALL_COLOR = (90, 130, 35)
+CREATIVE_FLOOR_COLOR = BLACK
 
 def get_default_creative_maze():
     """Labyrinthe vide par défaut pour l'éditeur créatif (bordures en murs)."""

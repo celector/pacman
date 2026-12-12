@@ -1144,14 +1144,14 @@ class Ghost:
                 show_eyes=show_eyes, walk_phase=walk,
             )
 
-def draw_maze(screen, maze, ice_tiles=None, fire_tiles=None, is_adventure_mode=False):
+def draw_maze(screen, maze, ice_tiles=None, fire_tiles=None, is_adventure_mode=False, wall_color=None, floor_color=None):
     if ice_tiles is None:
         ice_tiles = {}
     if fire_tiles is None:
         fire_tiles = {}
-    layer_key = (id(maze), is_adventure_mode)
+    layer_key = (id(maze), is_adventure_mode, wall_color, floor_color)
     if _maze_layer_cache["key"] != layer_key:
-        _maze_layer_cache["surface"] = _rebuild_maze_layer(maze, is_adventure_mode)
+        _maze_layer_cache["surface"] = _rebuild_maze_layer(maze, is_adventure_mode, wall_color, floor_color)
         _maze_layer_cache["key"] = layer_key
     screen.blit(_maze_layer_cache["surface"], (0, 0))
     for y in range(GRID_HEIGHT):

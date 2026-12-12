@@ -251,17 +251,21 @@ def invalidate_maze_layer_cache():
     _maze_layer_cache["key"] = None
     _maze_layer_cache["surface"] = None
 
-def _paint_maze_cell(surface, maze, x, y, is_adventure_mode):
+def _paint_maze_cell(surface, maze, x, y, is_adventure_mode, wall_color=None, floor_color=None):
     rect = pygame.Rect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE)
     cell = maze[y][x]
+    wall = wall_color if wall_color is not None else DARK_BLUE
+    floor = floor_color if floor_color is not None else BLACK
     if cell == 1:
-        pygame.draw.rect(surface, DARK_BLUE, rect)
+        pygame.draw.rect(surface, wall, rect)
     elif cell == 2 and not is_adventure_mode:
+        pygame.draw.rect(surface, floor, rect)
         pygame.draw.circle(surface, YELLOW, rect.center, 2)
     elif cell == 3:
+        pygame.draw.rect(surface, floor, rect)
         pygame.draw.circle(surface, YELLOW, rect.center, 6)
     elif cell == EXIT_PORTAL_CELL:
-        pygame.draw.rect(surface, BLACK, rect)
+        pygame.draw.rect(surface, floor, rect)
         cx, cy = rect.center
         pygame.draw.circle(surface, (40, 220, 255), (cx, cy), 10, 2)
         pygame.draw.circle(surface, (120, 255, 255), (cx, cy), 5)
@@ -278,21 +282,28 @@ def _paint_maze_cell(surface, maze, x, y, is_adventure_mode):
             1,
         )
     else:
-        pygame.draw.rect(surface, BLACK, rect)
+        pygame.draw.rect(surface, floor, rect)
 
-def update_maze_cell_display(maze, x, y, is_adventure_mode=False):
-    if _maze_layer_cache["key"] is None or _maze_layer_cache["key"][0] != id(maze):
+def update_maze_cell_display(maze, x, y, is_adventure_mode=False, wall_color=None, floor_color=None):
+    key = _maze_layer_cache.get("key")
+    if key is None or key[0] != id(maze):
         return
     surface = _maze_layer_cache["surface"]
-    if surface is not None:
-        _paint_maze_cell(surface, maze, x, y, is_adventure_mode)
+    if surface is None:
+        return
+    # Reprendre les couleurs du calque en cache si non fournies
+    if wall_color is None and len(key) >= 3:
+        wall_color = key[2]
+    if floor_color is None and len(key) >= 4:
+        floor_color = key[3]
+    _paint_maze_cell(surface, maze, x, y, is_adventure_mode, wall_color, floor_color)
 
-def _rebuild_maze_layer(maze, is_adventure_mode):
+def _rebuild_maze_layer(maze, is_adventure_mode, wall_color=None, floor_color=None):
     surface = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
     surface.fill(BLACK)
     for y in range(GRID_HEIGHT):
         for x in range(GRID_WIDTH):
-            _paint_maze_cell(surface, maze, x, y, is_adventure_mode)
+            _paint_maze_cell(surface, maze, x, y, is_adventure_mode, wall_color, floor_color)
     return surface
 
 def _load_image_cached(path):

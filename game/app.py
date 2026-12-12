@@ -202,6 +202,8 @@ from game.creative_data import (
     CREATIVE_TILE_PACGOMME,
     CREATIVE_TILE_PATH,
     CREATIVE_TILE_WALL,
+    CREATIVE_WALL_COLOR,
+    CREATIVE_FLOOR_COLOR,
     CREATIVE_TOOL_GHOST_BLUE,
     CREATIVE_TOOL_GHOST_ORANGE,
     CREATIVE_TOOL_GHOST_PINK,
@@ -9068,7 +9070,11 @@ def main():
         elif current_state == GAME:
             # Dessiner le jeu
             screen.fill(BLACK)
-            draw_maze(screen, maze, ice_tiles, fire_tiles, is_adventure_mode)
+            draw_maze(
+                screen, maze, ice_tiles, fire_tiles, is_adventure_mode,
+                wall_color=CREATIVE_WALL_COLOR if is_creative_mode else None,
+                floor_color=CREATIVE_FLOOR_COLOR if is_creative_mode else None,
+            )
 
             # Périmètre d'action de la puenteur (rayon 5)
             has_puenteur_draw = (
