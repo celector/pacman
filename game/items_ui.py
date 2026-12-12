@@ -19,7 +19,7 @@ from game.constants import (
     draw_hunter_body,
     draw_muncher_body,
 )
-from game.assets import draw_retour_button
+from game.assets import draw_retour_button, get_game_font
 from game.backgrounds import _draw_page_background
 from game.catalog import (
     ACCESSORY_TYPES,
@@ -28,8 +28,84 @@ from game.catalog import (
     draw_shape_skin,
     resolve_shape_skin,
 )
-from game.entities import draw_character_theme, strip_capacites_from_inventaire
+from game.entities import draw_character_theme, get_equipped_gadget, strip_capacites_from_inventaire
 from game.market_data import build_vente_entries, capacite_display_name, get_vente_sell_prices
+
+
+def game_gadget_button_rect():
+    """Zone du bouton gadget en partie (bas-droite)."""
+    size = 68
+    return pygame.Rect(WINDOW_WIDTH - size - 14, WINDOW_HEIGHT - size - 78, size, size)
+
+
+def draw_game_gadget_button(
+    screen,
+    inventaire_items,
+    *,
+    gadget_cooldown=0,
+    mort_cooldown=0,
+    bombe_cooldown=0,
+    gadget_cooldown_max=250,
+    mort_cooldown_max=250,
+    bombe_cooldown_max=250,
+    mouse_pos=None,
+):
+    """Bouton gadget en bas à droite si un gadget est équipé. Retourne le Rect ou None."""
+    gadget = get_equipped_gadget(inventaire_items)
+    if not gadget:
+        return None
+    rect = game_gadget_button_rect()
+    if mouse_pos is None:
+        mouse_pos = pygame.mouse.get_pos()
+    hovered = rect.collidepoint(mouse_pos)
+
+    gtype = gadget.get("type")
+    if gtype == "mort":
+        current_cd, max_cd = mort_cooldown, mort_cooldown_max or 250
+    elif gtype == "bombe téléguidée":
+        current_cd, max_cd = bombe_cooldown, bombe_cooldown_max or 250
+    else:
+        current_cd, max_cd = gadget_cooldown, gadget_cooldown_max or 250
+    ready = current_cd <= 0
+
+    fill = (36, 78, 48) if ready else (32, 34, 44)
+    if hovered and ready:
+        fill = (48, 110, 62)
+    border = YELLOW if ready else (110, 120, 140)
+    pygame.draw.rect(screen, (8, 10, 14), rect.move(2, 3), border_radius=14)
+    pygame.draw.rect(screen, fill, rect, border_radius=14)
+    pygame.draw.rect(screen, border, rect, 3, border_radius=14)
+
+    icon_rect = pygame.Rect(rect.x + 10, rect.y + 8, rect.w - 20, rect.h - 28)
+    draw_item_icon(screen, gtype, icon_rect)
+
+    label = get_game_font(18).render("GADGET", True, WHITE if ready else (160, 165, 175))
+    screen.blit(label, label.get_rect(midbottom=(rect.centerx, rect.bottom - 6)))
+
+    if not ready and max_cd > 0:
+        pct = max(0.0, min(1.0, 1.0 - (current_cd / max_cd)))
+        overlay = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+        pygame.draw.rect(overlay, (10, 12, 18, 150), overlay.get_rect(), border_radius=14)
+        screen.blit(overlay, rect.topleft)
+        # Anneau de recharge
+        cx, cy = rect.center
+        radius = 22
+        pygame.draw.circle(screen, (50, 55, 65), (cx, cy - 4), radius, 3)
+        if pct > 0:
+            start = -math.pi / 2
+            end = start + (2 * math.pi * pct)
+            pts = [(cx, cy - 4)]
+            steps = max(8, int(36 * pct))
+            for i in range(steps + 1):
+                a = start + (end - start) * (i / steps)
+                pts.append((cx + radius * math.cos(a), (cy - 4) + radius * math.sin(a)))
+            if len(pts) > 2:
+                pygame.draw.polygon(screen, (0, 200, 90), pts)
+        secs = max(1, (current_cd + 9) // 10)
+        cd_txt = get_game_font(22).render(str(secs), True, WHITE)
+        screen.blit(cd_txt, cd_txt.get_rect(center=(cx, cy - 4)))
+
+    return rect
 
 def get_item_rarity(item_type):
     """Retourne la rareté d'un objet et sa couleur

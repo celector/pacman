@@ -300,6 +300,7 @@ from game.market_data import (
 )
 from game.items_ui import (
     draw_boutique,
+    draw_game_gadget_button,
     draw_inventaire,
     draw_item_icon,
     draw_poche,
@@ -779,6 +780,7 @@ def main():
     shop_double_gadget_button = None
     # Variable pour le bouton retour dans le jeu
     game_retour_button = None
+    game_gadget_button = None
     
     # Variable pour le défilement dans l'écran de vente
     vente_scroll_offset = 0
@@ -2099,6 +2101,7 @@ def main():
                         should_use_joystick(game_settings)
                         and current_state in (GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME)
                         and (game_retour_button is None or not game_retour_button.collidepoint(mouse_pos))
+                        and (game_gadget_button is None or not game_gadget_button.collidepoint(mouse_pos))
                         # Sur Android, le 2e doigt synthétise aussi la souris :
                         # ne pas voler un stick déjà tenu par un doigt.
                         and not virtual_joystick.owned_by_finger()
@@ -5847,8 +5850,10 @@ def main():
                                 else:
                                     is_creative_mode = False
                                     current_state = MENU  # Retourner au menu principal
-                        else:
-                            # Activer le gadget équipé dans le slot "gadget" avec le clic gauche (seulement si le temps de recharge est terminé)
+                        elif (
+                            game_gadget_button is not None and game_gadget_button.collidepoint(mouse_pos)
+                        ) or not should_use_joystick(game_settings):
+                            # Bouton gadget (droite) ou clic libre hors mode joystick
                             equipped_gadget = get_equipped_gadget(inventaire_items)
                             if equipped_gadget:
                                 gadget_type = equipped_gadget.get('type')
@@ -6408,9 +6413,10 @@ def main():
                     pos = finger_to_screen(event)
                     fid = getattr(event, "finger_id", 0)
                     if game_retour_button is None or not game_retour_button.collidepoint(pos):
-                        # 1er doigt = stick ; 2e doigt ailleurs n'interrompt pas.
-                        if virtual_joystick.start(pos, fid, from_finger=True):
-                            joystick_press = True
+                        if game_gadget_button is None or not game_gadget_button.collidepoint(pos):
+                            # 1er doigt = stick ; 2e doigt ailleurs n'interrompt pas.
+                            if virtual_joystick.start(pos, fid, from_finger=True):
+                                joystick_press = True
             elif event.type == getattr(pygame, "FINGERMOTION", None):
                 fid = getattr(event, "finger_id", 0)
                 if virtual_joystick.owns(fid):
@@ -9522,6 +9528,17 @@ def main():
             # Bouton retour
             font_button = pygame.font.Font(None, 36)
             game_retour_button = draw_retour_button(screen, right=True, mouse_pos=pygame.mouse.get_pos())
+            game_gadget_button = draw_game_gadget_button(
+                screen,
+                inventaire_items,
+                gadget_cooldown=gadget_cooldown,
+                mort_cooldown=mort_cooldown,
+                bombe_cooldown=bombe_cooldown,
+                gadget_cooldown_max=gadget_cooldown_max,
+                mort_cooldown_max=mort_cooldown_max,
+                bombe_cooldown_max=bombe_cooldown_max,
+                mouse_pos=pygame.mouse.get_pos(),
+            )
             _draw_game_brand(screen, pygame.time.get_ticks() / 1000.0, compact=True)
             if should_use_joystick(game_settings):
                 virtual_joystick.draw(screen)
@@ -9574,64 +9591,6 @@ def main():
                 # Garder le bouton retour visible par-dessus
                 if game_retour_button is not None:
                     draw_retour_button(screen, game_retour_button)
-
-            # Afficher l'indicateur de cooldown du gadget en bas de l'écran
-            equipped_gadget_cooldown = None if won else get_equipped_gadget(inventaire_items)
-            if equipped_gadget_cooldown:
-                # Position du cercle en bas de l'écran (centré horizontalement)
-                circle_x = WINDOW_WIDTH // 2
-                circle_y = WINDOW_HEIGHT - 30
-                circle_radius = 20
-                
-                # Déterminer le temps de recharge approprié selon le gadget équipé
-                gadget_type_cooldown = equipped_gadget_cooldown.get('type')
-                current_cooldown = 0
-                max_cooldown = gadget_cooldown_max or GADGET_COOLDOWN_DURATION
-                if gadget_type_cooldown == 'mort':
-                    current_cooldown = mort_cooldown
-                    max_cooldown = mort_cooldown_max or MORT_COOLDOWN_DURATION
-                elif gadget_type_cooldown == 'bombe téléguidée':
-                    current_cooldown = bombe_cooldown
-                    max_cooldown = bombe_cooldown_max or BOMBE_COOLDOWN_DURATION
-                else:
-                    current_cooldown = gadget_cooldown
-                    max_cooldown = gadget_cooldown_max or GADGET_COOLDOWN_DURATION
-                
-                # Calculer le pourcentage de cooldown restant
-                if current_cooldown > 0:
-                    cooldown_percentage = 1.0 - (current_cooldown / max_cooldown)
-                    # Dessiner le cercle de base en gris
-                    pygame.draw.circle(screen, (80, 80, 80), (circle_x, circle_y), circle_radius)  # Gris foncé
-                    
-                    # Dessiner un secteur de cercle vert pour montrer la progression du cooldown
-                    # L'arc part du haut (-90 degrés) et se remplit dans le sens horaire
-                    if cooldown_percentage > 0:
-                        # Angle de départ (en haut = -90 degrés)
-                        start_angle_deg = -90
-                        # Angle total couvert par la progression
-                        angle_span_deg = 360 * cooldown_percentage
-                        # Nombre de segments pour créer un arc lisse
-                        num_segments = max(30, int(angle_span_deg))
-                        
-                        # Créer les points pour le secteur de cercle (partie remplie)
-                        points = [(circle_x, circle_y)]  # Commencer au centre
-                        for i in range(num_segments + 1):
-                            angle_deg = start_angle_deg + (i * angle_span_deg / num_segments)
-                            angle_rad = math.radians(angle_deg)
-                            px = circle_x + circle_radius * math.cos(angle_rad)
-                            py = circle_y + circle_radius * math.sin(angle_rad)
-                            points.append((px, py))
-                        
-                        # Dessiner le secteur de cercle en vert pour montrer la progression
-                        if len(points) > 2:
-                            pygame.draw.polygon(screen, (0, 180, 0), points)  # Vert pour la partie rechargée
-                    
-                    # Dessiner la bordure du cercle
-                    pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)  # Bordure gris très foncé
-                else:
-                    # Cercle vert quand le gadget est disponible
-                    pygame.draw.circle(screen, (0, 255, 0), (circle_x, circle_y), circle_radius)  # Vert
-                    pygame.draw.circle(screen, (0, 200, 0), (circle_x, circle_y), circle_radius, 2)  # Bordure vert foncé
 
             # Messages en jeu (ÉCLAIR, etc.)
             draw_reward_animation(screen, reward_animations)
