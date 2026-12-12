@@ -73,7 +73,7 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
         screen.blit(pill, (WINDOW_WIDTH // 2 - pill_w // 2, cy - pill_h // 2))
         bal = pygame.font.Font(None, 21)
         parts = (
-            (f"OrbeCoins {jeton_poche}", (255, 224, 95)),
+            (f"Pacoins {jeton_poche}", (255, 224, 95)),
             ("   |   ", (140, 150, 185)),
             (f"Couronnes {crown_poche}", (255, 192, 72)),
             ("   |   ", (140, 150, 185)),

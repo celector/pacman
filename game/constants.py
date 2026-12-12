@@ -633,7 +633,7 @@ SECRET_TROPHY_TREE = {
     },
     TROPHY_SECRET_SIXSEVEN: {
         "name": "six seven",
-        "description": "Atteindre exactement 67 OrbeCoins en hardcore",
+        "description": "Atteindre exactement 67 Pacoins en hardcore",
         "position": (5, 1),
         "parents": [],
     },
@@ -669,13 +669,13 @@ SECRET_TROPHY_TREE = {
     },
     TROPHY_SECRET_FAUCHE: {
         "name": "Fauché",
-        "description": "Après avoir gagné une partie et gagné de la monnaie, descendre à 0 OrbeCoins, couronnes et gemmes",
+        "description": "Après avoir gagné une partie et gagné de la monnaie, descendre à 0 Pacoins, couronnes et gemmes",
         "position": (4, 2),
         "parents": [],
     },
     TROPHY_SECRET_MILLION: {
         "name": "Millionnaire",
-        "description": "Atteindre 1 000 000 OrbeCoins",
+        "description": "Atteindre 1 000 000 Pacoins",
         "position": (5, 2),
         "parents": [],
     },

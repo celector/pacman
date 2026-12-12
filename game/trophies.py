@@ -583,7 +583,7 @@ def secret_trophy_progress_hint(trophy_id, account, login_streak=0, now=None):
     elif trophy_id == TROPHY_SECRET_MILLION:
         n = _secret_progress_int(gd.get("jeton_poche"))
         if n >= MILLIONNAIRE_PACOINS // 10:
-            return f"OrbeCoins : {n}/{MILLIONNAIRE_PACOINS}"
+            return f"Pacoins : {n}/{MILLIONNAIRE_PACOINS}"
     elif trophy_id == TROPHY_SECRET_CHANCE:
         if now.weekday() == 4:
             return "Un vendredi particulier..."

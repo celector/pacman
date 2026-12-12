@@ -1583,7 +1583,7 @@ def draw_vente(screen, inventaire_items=None, jeton_poche=0, crown_poche=0, scro
     
     # Afficher les pacoins et couronnes disponibles
     font_info = pygame.font.Font(None, 36)
-    pacoin_text = font_info.render(f"OrbeCoins: {jeton_poche}", True, WHITE)
+    pacoin_text = font_info.render(f"Pacoins: {jeton_poche}", True, WHITE)
     screen.blit(pacoin_text, (WINDOW_WIDTH//2 - 100, 100))
     crown_text = font_info.render(f"Couronnes: {crown_poche}", True, WHITE)
     screen.blit(crown_text, (WINDOW_WIDTH//2 - 100, 130))
@@ -1732,7 +1732,7 @@ def draw_boutique(screen, jeton_poche=0, crown_poche=0, gemme_poche=0):
     currency_y = 180
     spacing = 40
     
-    pacoins_text = font_currency.render(f"OrbeCoins: {jeton_poche}", True, (255, 192, 203))  # Rose
+    pacoins_text = font_currency.render(f"Pacoins: {jeton_poche}", True, (255, 192, 203))  # Rose
     pacoins_rect = pacoins_text.get_rect(center=(WINDOW_WIDTH//2, currency_y))
     screen.blit(pacoins_text, pacoins_rect)
     
@@ -1752,11 +1752,11 @@ def draw_boutique(screen, jeton_poche=0, crown_poche=0, gemme_poche=0):
     
     # Échange 1: 500 pacoins -> 1 couronne
     exchange1_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y, button_width, button_height)
-    draw_exchange_button(screen, exchange1_button, "500 OrbeCoins", "1 Couronne")
+    draw_exchange_button(screen, exchange1_button, "500 Pacoins", "1 Couronne")
     
     # Échange 2: 1 couronne -> 500 pacoins
     exchange2_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing, button_width, button_height)
-    draw_exchange_button(screen, exchange2_button, "1 Couronne", "500 OrbeCoins")
+    draw_exchange_button(screen, exchange2_button, "1 Couronne", "500 Pacoins")
     
     # Échange 3: 10 gemmes -> 10 couronnes
     exchange3_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 2, button_width, button_height)

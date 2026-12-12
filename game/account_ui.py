@@ -1699,7 +1699,7 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
             ("Rang classé", f"{tier['label']}  ({ranked_stats.get('lp', 0)} LP)", tier["color"]),
             ("Série", f"{login_streak} jour{'s' if login_streak != 1 else ''}", (255, 160, 60)),
             ("Fantômes tués", str(ghosts_killed), (255, 90, 90)),
-            ("OrbeCoins", str(jeton_poche), YELLOW),
+            ("Pacoins", str(jeton_poche), YELLOW),
             ("Couronnes", str(crown_poche), (255, 215, 0)),
             ("Gemmes", str(gemme_poche), (0, 255, 255)),
         )

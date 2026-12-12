@@ -16,7 +16,7 @@ from game.sfx import play_ghost_eat_sfx, play_pellet_sfx, play_sfx
 
 MAGIC = "ORBERUSH_LOCAL_v1"
 UDP_PORT = 27182
-HEARTBEAT_DIR = os.path.join(tempfile.gettempdir(), "orberush_concours")
+HEARTBEAT_DIR = os.path.join(tempfile.gettempdir(), "pacman_concours")
 PEER_TTL = 2.8
 CELL = 30
 GRID_W = 21

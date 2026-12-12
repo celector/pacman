@@ -290,7 +290,7 @@ def _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, cente
     pygame.draw.rect(screen, (195, 130, 45), bar_rect, 2, border_radius=8)
 
     items = (
-        (f"OrbeCoins: {jeton_poche}", YELLOW),
+        (f"Pacoins: {jeton_poche}", YELLOW),
         (f"Couronnes: {crown_poche}", (255, 215, 0)),
         (f"Gemmes: {gemme_poche}", (0, 255, 255)),
     )
@@ -390,7 +390,7 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
     progress_text_rect = progress_text_surface.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height//2))
     screen.blit(progress_text_surface, progress_text_rect)
     
-    # Afficher les OrbeCoins, couronnes et gemmes disponibles au-dessus de la grille
+    # Afficher les Pacoins, couronnes et gemmes disponibles au-dessus de la grille
     _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, progress_y + progress_height + 22)
     
     # Zone des récompenses (niveaux de la passe)
@@ -584,7 +584,7 @@ def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_p
     progress_text_rect = progress_text_surface.get_rect(center=(WINDOW_WIDTH//2, progress_y + progress_height//2))
     screen.blit(progress_text_surface, progress_text_rect)
     
-    # Afficher les OrbeCoins, couronnes et gemmes disponibles au-dessus de la grille
+    # Afficher les Pacoins, couronnes et gemmes disponibles au-dessus de la grille
     _draw_pass_currency_bar(screen, jeton_poche, crown_poche, gemme_poche, progress_y + progress_height + 22)
     
     # Zone des récompenses (niveaux de la passe)
@@ -834,7 +834,7 @@ def draw_shop_pouvoir(screen, jeton_poche=0, pouvoir_items=None, crown_poche=0, 
     
     # Afficher les pacoins et couronnes disponibles
     font_info = pygame.font.Font(None, 36)
-    pacoin_text = font_info.render(f"OrbeCoins: {jeton_poche}", True, WHITE)
+    pacoin_text = font_info.render(f"Pacoins: {jeton_poche}", True, WHITE)
     screen.blit(pacoin_text, (WINDOW_WIDTH//2 - 100, 150))
     crown_text = font_info.render(f"Couronnes: {crown_poche}", True, WHITE)
     screen.blit(crown_text, (WINDOW_WIDTH//2 - 100, 180))
@@ -1317,7 +1317,7 @@ def draw_shop_gadget(screen, jeton_poche=0, gadget_items=None, crown_poche=0, it
     
     # Afficher les pacoins et couronnes disponibles
     font_info = pygame.font.Font(None, 36)
-    pacoin_text = font_info.render(f"OrbeCoins: {jeton_poche}", True, WHITE)
+    pacoin_text = font_info.render(f"Pacoins: {jeton_poche}", True, WHITE)
     screen.blit(pacoin_text, (WINDOW_WIDTH//2 - 100, 150))
     crown_text = font_info.render(f"Couronnes: {crown_poche}", True, WHITE)
     screen.blit(crown_text, (WINDOW_WIDTH//2 - 100, 180))
@@ -1704,7 +1704,7 @@ def draw_shop_capacite(screen, jeton_poche=0, capacite_items=None, crown_poche=0
     
     # Afficher les pacoins et couronnes disponibles
     font_info = pygame.font.Font(None, 36)
-    pacoin_text = font_info.render(f"OrbeCoins: {jeton_poche}", True, WHITE)
+    pacoin_text = font_info.render(f"Pacoins: {jeton_poche}", True, WHITE)
     screen.blit(pacoin_text, (WINDOW_WIDTH//2 - 100, 150))
     crown_text = font_info.render(f"Couronnes: {crown_poche}", True, WHITE)
     screen.blit(crown_text, (WINDOW_WIDTH//2 - 100, 180))
@@ -2193,7 +2193,7 @@ def draw_shop_objet(screen, jeton_poche=0, objet_items=None, crown_poche=0, item
     
     # Afficher les pacoins et couronnes disponibles
     font_info = pygame.font.Font(None, 36)
-    pacoin_text = font_info.render(f"OrbeCoins: {jeton_poche}", True, WHITE)
+    pacoin_text = font_info.render(f"Pacoins: {jeton_poche}", True, WHITE)
     screen.blit(pacoin_text, (WINDOW_WIDTH//2 - 100, 150))
     crown_text = font_info.render(f"Couronnes: {crown_poche}", True, WHITE)
     screen.blit(crown_text, (WINDOW_WIDTH//2 - 100, 180))

@@ -168,6 +168,26 @@ SHOP_HUB_ORDER = (
 SHOP_PAGE_OF = {hub: hub + "_in" for hub in SHOP_HUB_ORDER}
 SHOP_HUB_OF_PAGE = {page: hub for hub, page in SHOP_PAGE_OF.items()}
 
+# Écrans inventaire / poche / récompenses / défis : même logique (entrer puis ressortir).
+PAGE_TOUR_OPEN = {
+    "tour_inventaire": ("tour_inventaire_in", "open_inventaire"),
+    "tour_poche": ("tour_poche_in", "open_poche"),
+    "tour_recompenses": ("tour_recompenses_in", "open_rewards"),
+    "tour_defis": ("tour_defis_in", "open_defis"),
+}
+PAGE_TOUR_IN = (
+    "tour_inventaire_in",
+    "tour_poche_in",
+    "tour_recompenses_in",
+    "tour_defis_in",
+)
+PAGE_TOUR_NEXT = {
+    "tour_inventaire_in": "tour_poche",
+    "tour_poche_in": "tour_recompenses",
+    "tour_recompenses_in": "tour_defis",
+    "tour_defis_in": "tour_passe",
+}
+
 
 class GameplayTutorial:
     """Suite complète du tutoriel avec le doigt : menus -> Niveau 1 -> tour du menu."""
@@ -234,6 +254,10 @@ class GameplayTutorial:
 
     def is_shop_page(self):
         return self.active and self.phase in SHOP_HUB_OF_PAGE
+
+    def is_page_tour(self):
+        """Vrai pendant le tour à l'intérieur d'Inventaire / Poche / Récompenses / Défis."""
+        return self.active and self.phase in PAGE_TOUR_IN
 
     def _open_tip(self, tip_id, **extra):
         self.seen.add(tip_id)
@@ -372,9 +396,14 @@ class GameplayTutorial:
         """Fait avancer le tour du menu au doigt (clic ou touche).
 
         Retourne :
-          "skipped"    -> tuto passé
-          "open_play"  -> dernier écran cliqué sur JEU : ouvrir les modes de jeu
-          "consumed"   -> passé au bouton suivant
+          "skipped"         -> tuto passé
+          "open_shop"       -> ouvrir le magasin
+          "open_inventaire" -> ouvrir l'inventaire
+          "open_poche"      -> ouvrir la poche
+          "open_rewards"    -> ouvrir les récompenses
+          "open_defis"      -> ouvrir les défis
+          "open_play"       -> dernier écran cliqué sur JEU : ouvrir les modes de jeu
+          "consumed"        -> passé au bouton suivant
         """
         if not self.is_menu_tour():
             return None
@@ -384,6 +413,11 @@ class GameplayTutorial:
         if self.phase == "tour_magasin":
             self.phase = SHOP_HUB_ORDER[0]
             return "open_shop"
+
+        if self.phase in PAGE_TOUR_OPEN:
+            next_phase, action = PAGE_TOUR_OPEN[self.phase]
+            self.phase = next_phase
+            return action
 
         idx = MENU_TOUR_STEPS.index(self.phase)
         if self.phase == "tour_done":
@@ -415,6 +449,23 @@ class GameplayTutorial:
             return "menu"
         self.phase = SHOP_HUB_ORDER[idx + 1]
         return "shop"
+
+    def consume_page_tour(self, mouse_pos=None):
+        """Avance le tour à l'intérieur d'Inventaire / Poche / Récompenses / Défis.
+
+        Retourne :
+          "skip"              -> tuto passé
+          "menu"              -> revenir au menu (étape suivante)
+          "claim_daily"       -> récupérer le coffre du jour puis revenir au menu
+          None                -> pas dans ce tour
+        """
+        if not self.is_page_tour():
+            return None
+        if mouse_pos is not None and self.handle_skip_click(mouse_pos):
+            return "skip"
+        action = "claim_daily" if self.phase == "tour_recompenses_in" else "menu"
+        self.phase = PAGE_TOUR_NEXT[self.phase]
+        return action
 
     # --- Rendu sur chaque écran ---
 
@@ -448,7 +499,7 @@ class GameplayTutorial:
             ),
             "tour_poche": (
                 poche_button,
-                ["POCHE : retrouve tes Jetons (OrbeCoins),", "tes Couronnes et tes Gemmes"],
+                ["POCHE : retrouve tes Jetons (Pacoins),", "tes Couronnes et tes Gemmes"],
             ),
             "tour_recompenses": (
                 rewards_button,
@@ -468,7 +519,7 @@ class GameplayTutorial:
             ),
             "tour_done": (
                 jeu_button,
-                ["Tutoriel terminé ! Tu connais tout d'OrbeRush", "Clique sur JEU pour repartir à l'aventure !"],
+                ["Tutoriel terminé ! Tu connais tout de Pacman", "Clique sur JEU pour repartir à l'aventure !"],
             ),
         }
         target, lines = step_map[self.phase]
@@ -508,11 +559,11 @@ class GameplayTutorial:
             ),
             "shop_vente": (
                 "vente",
-                ["VENTE : revends ce que tu n'utilises plus", "contre des OrbeCoins et des couronnes"],
+                ["VENTE : revends ce que tu n'utilises plus", "contre des Pacoins et des couronnes"],
             ),
             "shop_boutique": (
                 "boutique",
-                ["BOUTIQUE : échange tes monnaies", "OrbeCoins, couronnes et gemmes"],
+                ["BOUTIQUE : échange tes monnaies", "Pacoins, couronnes et gemmes"],
             ),
         }
         key, lines = copy[self.phase]

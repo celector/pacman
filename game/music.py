@@ -1,4 +1,4 @@
-"""Musiques OrbeRush 100% générées (moteur synthé stéréo 44.1 kHz studio, aucune piste externe)."""
+"""Musiques Pacman 100% générées (moteur synthé stéréo 44.1 kHz studio, aucune piste externe)."""
 import io
 import math
 import os
@@ -1406,7 +1406,7 @@ class MusicManager:
         "menu": ["music_menu.ogg", "music_menu.mp3", "music_menu.wav"],
         "hub": ["music_hub.ogg", "music_hub.mp3", "music_hub.wav"],
         "game": ["music_game.ogg", "music_game.mp3", "music_game.wav",
-                 "orberush_music.mp3", "orberush_music.ogg", "orberush_music.wav"],
+                 "pacman_music.mp3", "pacman_music.ogg", "pacman_music.wav"],
         "adventure": ["music_adventure.ogg", "music_adventure.mp3", "music_adventure.wav"],
         "ghost_hunt": ["music_ghost_hunt.ogg", "music_ghost_hunt.mp3", "music_ghost_hunt.wav"],
         "shop": ["music_shop.ogg", "music_shop.mp3", "music_shop.wav"],

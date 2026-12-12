@@ -1,1 +1,1 @@
-"""Modules du jeu OrbeRush."""
+"""Modules du jeu Pacman."""

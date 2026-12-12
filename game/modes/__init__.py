@@ -1,1 +1,1 @@
-"""Modes de jeu alternatifs d'OrbeRush (Fantôme, Classé, Concours local)."""
+"""Modes de jeu alternatifs de Pacman (Fantôme, Classé, Concours local)."""

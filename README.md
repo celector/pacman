@@ -1,4 +1,4 @@
-# OrbeRush — Jeu de labyrinthe en Python
+# Pacman — Jeu de labyrinthe en Python
 
 Un jeu de labyrinthe créé avec Python et Pygame.
 

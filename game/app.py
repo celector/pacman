@@ -415,7 +415,7 @@ from game.tutorial import GameplayTutorial
 
 def main():
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-    pygame.display.set_caption("OrbeRush")
+    pygame.display.set_caption("Pacman")
     clock = pygame.time.Clock()
     
     # États du jeu

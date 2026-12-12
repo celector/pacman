@@ -1,4 +1,4 @@
-"""Défis du jour / missions quotidiennes pour OrbeRush.
+"""Défis du jour / missions quotidiennes pour Pacman.
 
 3 objectifs renouvelés chaque jour à minuit, personnalisés par compte ET par date
 (tirage déterministe par `(date, compte)`), avec suivi automatique en partie,
@@ -305,7 +305,7 @@ def generate_daily_quests_for_date(date_str=None, account_key="default", day_ind
     except (TypeError, ValueError):
         day_index = 0
     seed_bytes = hashlib.sha256(
-        f"orberush-daily-quests::{date_str}::{account_key}".encode("utf-8")
+        f"pacman-daily-quests::{date_str}::{account_key}".encode("utf-8")
     ).digest()
     rng = random.Random(int.from_bytes(seed_bytes, "big"))
 
