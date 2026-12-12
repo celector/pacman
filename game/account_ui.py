@@ -1537,7 +1537,7 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
 
     if mobile:
         hint = pygame.font.Font(None, 22).render(
-            "Centre = déplacer · extérieur = redimensionner",
+            "Glisser = déplacer · coin jaune gadget = taille",
             True,
             (200, 210, 230),
         )

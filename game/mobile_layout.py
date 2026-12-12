@@ -19,10 +19,12 @@ JOY_RADIUS_MIN = 40
 JOY_RADIUS_MAX = 110
 GADGET_SIZE_MIN = 48
 GADGET_SIZE_MAX = 110
-# Partie extérieure du contrôle = resize (pas besoin de viser le trait).
-RESIZE_OUTER_RATIO = 0.42
-# Marge hors du contrôle encore acceptée pour resize.
-RESIZE_OUTSIDE_PAD = 10
+# Joystick : couronne extérieure = resize.
+RESIZE_OUTER_RATIO = 0.28
+# Marge hors du contrôle encore acceptée pour grab.
+HIT_OUTSIDE_PAD = 14
+# Gadget : seul le coin bas-droite redimensionne (le reste = déplacer).
+GADGET_RESIZE_CORNER = 22
 
 _preview_maze_cache = {"key": None, "surface": None}
 
@@ -86,11 +88,11 @@ def gadget_bounds(layout):
 
 
 def _circle_hit_kind(pos, center, radius):
-    """Centre = move, couronne extérieure = resize (large, pas le pixel du contour)."""
+    """Centre = move, couronne extérieure = resize."""
     dx = pos[0] - center[0]
     dy = pos[1] - center[1]
     dist = (dx * dx + dy * dy) ** 0.5
-    if dist > radius + RESIZE_OUTSIDE_PAD:
+    if dist > radius + HIT_OUTSIDE_PAD:
         return None
     move_r = radius * (1.0 - RESIZE_OUTER_RATIO)
     if dist <= move_r:
@@ -98,23 +100,44 @@ def _circle_hit_kind(pos, center, radius):
     return "size"
 
 
-def _rect_hit_kind(pos, rect):
-    """Centre = move, bande extérieure = resize."""
-    pad = RESIZE_OUTSIDE_PAD
+def gadget_resize_handle_rect(gad_rect):
+    """Coin bas-droite visible pour redimensionner le gadget."""
+    side = max(12, min(GADGET_RESIZE_CORNER, min(gad_rect.width, gad_rect.height) // 3))
+    return pygame.Rect(gad_rect.right - side, gad_rect.bottom - side, side, side)
+
+
+def _gadget_hit_kind(pos, rect):
+    """Presque tout le bouton = déplacer ; seul le coin = resize."""
+    pad = HIT_OUTSIDE_PAD
     outer = rect.inflate(pad * 2, pad * 2)
     if not outer.collidepoint(pos):
         return None
-    inset = max(10, int(min(rect.width, rect.height) * RESIZE_OUTER_RATIO))
-    inner = rect.inflate(-inset * 2, -inset * 2)
-    if inner.width > 8 and inner.height > 8 and inner.collidepoint(pos):
-        return "move"
-    return "size"
+    handle = gadget_resize_handle_rect(rect)
+    # Léger élargissement du coin, sans avaler le centre du bouton.
+    handle_hit = handle.inflate(4, 4)
+    if handle_hit.collidepoint(pos):
+        # Si on vise plutôt le centre, on déplace (priorité move).
+        cx, cy = rect.center
+        dist_center = (pos[0] - cx) ** 2 + (pos[1] - cy) ** 2
+        hx, hy = handle.center
+        dist_handle = (pos[0] - hx) ** 2 + (pos[1] - hy) ** 2
+        if dist_handle <= dist_center:
+            return "size"
+    return "move"
 
 
 def hit_mobile_control_preview(photo_ui, mouse_pos):
-    """Hit-test : large zone extérieure = resize, centre = déplacer."""
+    """Hit-test : gadget d'abord (petite cible), puis joystick."""
     if not photo_ui:
         return None
+    # Gadget en premier : plus petit, sinon le stick vole les clics proches.
+    gad = photo_ui.get("gadget_bounds")
+    if gad is not None:
+        kind = _gadget_hit_kind(mouse_pos, gad)
+        if kind == "size":
+            return "gadget_size"
+        if kind == "move":
+            return "gadget_move"
     joy = photo_ui.get("joy_bounds")
     if joy is not None:
         cx, cy = joy.center
@@ -124,13 +147,6 @@ def hit_mobile_control_preview(photo_ui, mouse_pos):
             return "joy_size"
         if kind == "move":
             return "joy_move"
-    gad = photo_ui.get("gadget_bounds")
-    if gad is not None:
-        kind = _rect_hit_kind(mouse_pos, gad)
-        if kind == "size":
-            return "gadget_size"
-        if kind == "move":
-            return "gadget_move"
     return None
 
 
@@ -231,7 +247,7 @@ def draw_joystick_widget(screen, center, base_radius, knob_pos=None, lit=False):
     pygame.draw.circle(screen, WHITE, (kx, ky), knob_r, 2)
 
 
-def draw_gadget_widget(screen, rect, label="GADGET"):
+def draw_gadget_widget(screen, rect, label="GADGET", show_resize_handle=False):
     from game.assets import get_game_font
     from game.items_ui import draw_item_icon
 
@@ -243,6 +259,18 @@ def draw_gadget_widget(screen, rect, label="GADGET"):
     font_size = max(14, min(22, rect.h // 4))
     txt = get_game_font(font_size).render(label, True, WHITE)
     screen.blit(txt, txt.get_rect(midbottom=(rect.centerx, rect.bottom - 6)))
+    if show_resize_handle:
+        handle = gadget_resize_handle_rect(rect)
+        pygame.draw.rect(screen, (255, 210, 40), handle, border_radius=4)
+        pygame.draw.rect(screen, WHITE, handle, 1, border_radius=4)
+        # Petites barres pour suggérer « resize »
+        for i in range(3):
+            x1 = handle.right - 5 - i * 4
+            y1 = handle.bottom - 4
+            x2 = handle.right - 4
+            y2 = handle.bottom - 5 - i * 4
+            if x1 >= handle.x and y2 >= handle.y:
+                pygame.draw.line(screen, (40, 30, 0), (x1, y1), (x2, y2), 2)
 
 
 def preview_panel_rect():
@@ -317,9 +345,15 @@ def draw_mobile_controls_photo(screen, layout, selected=None):
         max(1, int(round(jr * 2))),
     )
 
-    # Gadget — même scale uniforme
+    # Gadget — même scale uniforme ; coin jaune = resize
     gad = scale_rect_to_preview(inner, gadget_bounds(layout))
-    draw_gadget_widget(screen, gad)
+    draw_gadget_widget(
+        screen,
+        gad,
+        show_resize_handle=True,
+    )
+    if selected in ("gadget_move", "gadget_size"):
+        pygame.draw.rect(screen, (255, 255, 120), gad.inflate(4, 4), 2, border_radius=16)
 
     return {
         "preview": panel,
