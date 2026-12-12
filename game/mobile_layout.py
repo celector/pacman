@@ -250,6 +250,7 @@ def scale_rect_to_preview(preview_rect, game_rect):
 
 def draw_mobile_controls_photo(screen, layout, selected=None):
     """Dessine la photo niveau 1 + contrôles éditables. Retourne infos hit."""
+    _ = selected  # conservé pour compat (plus de cadre de sélection)
     layout = normalize_mobile_layout(layout)
     panel = preview_panel_rect()
     pygame.draw.rect(screen, (12, 16, 28), panel, border_radius=12)
@@ -265,14 +266,10 @@ def draw_mobile_controls_photo(screen, layout, selected=None):
     jr = layout["joystick_radius"] * inner.width / WINDOW_WIDTH
     draw_joystick_widget(screen, (jx, jy), max(16, jr))
     joy_bounds = scale_rect_to_preview(inner, joystick_bounds(layout))
-    if selected in ("joy_move", "joy_size"):
-        pygame.draw.rect(screen, (140, 200, 255), joy_bounds.inflate(6, 6), 2, border_radius=8)
 
     # Gadget
     gad = scale_rect_to_preview(inner, gadget_bounds(layout))
     draw_gadget_widget(screen, gad)
-    if selected in ("gadget_move", "gadget_size"):
-        pygame.draw.rect(screen, (140, 200, 255), gad.inflate(6, 6), 2, border_radius=8)
 
     return {
         "preview": panel,
