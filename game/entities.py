@@ -905,6 +905,30 @@ class Ghost:
         self._path_step = 1
         self._wrap_cooldown = 0  # après un TP : pas le reprendre / quitter le couloir
         self._recent_cells = []  # mémoire courte anti-boucle
+        self._step_acc = 0
+
+    def _take_step(self):
+        """Cadence des fantômes par rapport à Pacman (1 case/frame) :
+        - Yeux (retour base) : 15/15 (vitesse pleine)
+        - Fantôme normal : 10/15 (~67% de Pacman, fluide et esquivable)
+        - Vulnérable / en fuite : 7/15 (rattrapable après une orbe)
+        - Rouge / poursuite : 5/15 (1 déplacement sur 3, esquivable)
+        """
+        period = 15
+        if self.eyes:
+            rate = 15
+        elif self.flee_timer > 0 or self.vulnerable:
+            rate = 7
+        elif self.mode == "chase" or self.color == RED:
+            rate = 5
+        else:
+            rate = 10
+        acc = getattr(self, "_step_acc", 0) + rate
+        if acc >= period:
+            self._step_acc = acc - period
+            return True
+        self._step_acc = acc
+        return False
     
     def set_path(self, maze):
         """Définit le chemin prédéfini (créatif / patrouille explicite)."""
@@ -951,6 +975,9 @@ class Ghost:
     def update(self, maze, pacman_pos=None, pacman_dir=None, puenteur_active=False):
         self.steps += 1
         _ghost_eject_from_wall(self, maze)
+
+        if not self._take_step():
+            return
 
         # Si en mode yeux, retourner à la base (sans traverser les murs)
         if self.eyes:
@@ -1059,32 +1086,27 @@ class Ghost:
             self.direction = _ghost_choose_junction(self, maze)
             self._last_decide_pos = (self.x, self.y)
         if self.direction != (0, 0) and self.can_move(self.direction, maze):
-            # Fantômes rouges (chase) : 3x plus lents (1 déplacement sur 3)
-            is_red_slow = self.mode == "chase" or self.color == RED
-            if is_red_slow and (self.steps % 3) != 0:
-                pass
-            else:
-                will_wrap = _ghost_dir_wraps(self.x, self.direction, self.y)
-                self.x += self.direction[0]
-                self.y += self.direction[1]
-                if self.x < 0:
-                    self.x = GRID_WIDTH - 1
-                elif self.x >= GRID_WIDTH:
-                    self.x = 0
-                if self.y < 0:
-                    self.y = GRID_HEIGHT - 1
-                elif self.y >= GRID_HEIGHT:
-                    self.y = 0
-                if will_wrap and not self.custom_path:
-                    # Assez long pour traverser + ne pas enchaîner le TP opposé
-                    self._wrap_cooldown = max(GRID_WIDTH, GRID_HEIGHT) + 8
-                    self._last_decide_pos = None  # permettre un virage au 1er carrefour
-                elif self._wrap_cooldown > 0:
-                    self._wrap_cooldown -= 1
-                # Mémoire anti-boucle
-                self._recent_cells.append((self.x, self.y))
-                if len(self._recent_cells) > 28:
-                    self._recent_cells = self._recent_cells[-28:]
+            will_wrap = _ghost_dir_wraps(self.x, self.direction, self.y)
+            self.x += self.direction[0]
+            self.y += self.direction[1]
+            if self.x < 0:
+                self.x = GRID_WIDTH - 1
+            elif self.x >= GRID_WIDTH:
+                self.x = 0
+            if self.y < 0:
+                self.y = GRID_HEIGHT - 1
+            elif self.y >= GRID_HEIGHT:
+                self.y = 0
+            if will_wrap and not self.custom_path:
+                # Assez long pour traverser + ne pas enchaîner le TP opposé
+                self._wrap_cooldown = max(GRID_WIDTH, GRID_HEIGHT) + 8
+                self._last_decide_pos = None  # permettre un virage au 1er carrefour
+            elif self._wrap_cooldown > 0:
+                self._wrap_cooldown -= 1
+            # Mémoire anti-boucle
+            self._recent_cells.append((self.x, self.y))
+            if len(self._recent_cells) > 28:
+                self._recent_cells = self._recent_cells[-28:]
             # Sécurité : ne jamais rester dans un mur
             _ghost_eject_from_wall(self, maze)
     

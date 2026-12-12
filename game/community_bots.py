@@ -1,5 +1,6 @@
 """Bots communautaires (cartes créatives, marché, abonnements et likes)."""
 
+from collections import deque
 import pygame
 import random
 
@@ -11,6 +12,8 @@ from game.creative_data import (
     CREATIVE_TILE_PATH,
     CREATIVE_TILE_WALL,
     _creative_account_key,
+    _read_creative_published_file,
+    _write_creative_published_file,
     add_published_map_like,
     get_community_follows,
     list_published_creative_maps,
@@ -120,8 +123,29 @@ def _bot_game_data(account):
         account["game_data"] = game_data
     return game_data
 
+def _bfs_distances(maze, origin):
+    """Distances BFS (nombre réel de cases à marcher) depuis `origin`."""
+    h = len(maze)
+    w = len(maze[0]) if h else 0
+    sx, sy = origin
+    if not (0 <= sy < h and 0 <= sx < w) or maze[sy][sx] == CREATIVE_TILE_WALL:
+        return {}
+    dist = {(sx, sy): 0}
+    queue = deque([(sx, sy)])
+    while queue:
+        cx, cy = queue.popleft()
+        base = dist[(cx, cy)]
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = cx + dx, cy + dy
+            if 0 <= ny < h and 0 <= nx < w and (nx, ny) not in dist and maze[ny][nx] != CREATIVE_TILE_WALL:
+                dist[(nx, ny)] = base + 1
+                queue.append((nx, ny))
+    return dist
+
+
 def _bot_build_maze(rng):
-    """Labyrinthe jouable avec boucles, pastilles, orbes, spawn sûr et fantômes éloignés."""
+    """Labyrinthe fun et équitable : boucles multiples, aucun cul-de-sac,
+    spawn dégagé, 4-5 orbes bien réparties, ~32-40 pastilles et 1-2 fantômes loin du spawn."""
     maze = [[CREATIVE_TILE_WALL for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
     stack = [(1, 1)]
     maze[1][1] = CREATIVE_TILE_PATH
@@ -139,7 +163,8 @@ def _bot_build_maze(rng):
         maze[y + dy // 2][x + dx // 2] = CREATIVE_TILE_PATH
         maze[ny][nx] = CREATIVE_TILE_PATH
         stack.append((nx, ny))
-    # Ouvrir des boucles pour éviter les culs-de-sac impossibles face aux fantômes
+
+    # 1. Ouvrir de nombreuses boucles (~45% des murs séparateurs) pour fluidifier l'esquive
     separators = []
     for y in range(1, GRID_HEIGHT - 1):
         for x in range(1, GRID_WIDTH - 1):
@@ -150,26 +175,76 @@ def _bot_build_maze(rng):
             if horiz or vert:
                 separators.append((x, y))
     rng.shuffle(separators)
-    for x, y in separators[: max(8, len(separators) // 4)]:
+    for x, y in separators[: max(18, int(len(separators) * 0.45))]:
         maze[y][x] = CREATIVE_TILE_PATH
-    paths = [(x, y) for y in range(GRID_HEIGHT) for x in range(GRID_WIDTH) if maze[y][x] == CREATIVE_TILE_PATH]
-    rng.shuffle(paths)
-    spawn = paths[0] if paths else (1, 1)
-    other_paths = [cell for cell in paths if cell != spawn]
-    far_cells = [
-        cell for cell in other_paths
-        if abs(cell[0] - spawn[0]) + abs(cell[1] - spawn[1]) >= 8
+
+    # 2. Supprimer TOUS les culs-de-sac (cases à 1 seule sortie) pour éviter les pièges impossibles
+    for _ in range(6):
+        dead_ends = []
+        for y in range(1, GRID_HEIGHT - 1):
+            for x in range(1, GRID_WIDTH - 1):
+                if maze[y][x] != CREATIVE_TILE_PATH:
+                    continue
+                open_n = sum(
+                    1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if maze[y + dy][x + dx] != CREATIVE_TILE_WALL
+                )
+                if open_n <= 1:
+                    dead_ends.append((x, y))
+        if not dead_ends:
+            break
+        rng.shuffle(dead_ends)
+        for x, y in dead_ends:
+            wall_candidates = []
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                wx, wy = x + dx, y + dy
+                if 1 <= wx < GRID_WIDTH - 1 and 1 <= wy < GRID_HEIGHT - 1 and maze[wy][wx] == CREATIVE_TILE_WALL:
+                    # Privilégier un mur qui rejoint déjà un autre couloir
+                    adj_open = sum(
+                        1 for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                        if 0 <= wy + ddy < GRID_HEIGHT and 0 <= wx + ddx < GRID_WIDTH
+                        and maze[wy + ddy][wx + ddx] != CREATIVE_TILE_WALL
+                    )
+                    wall_candidates.append((adj_open, wx, wy))
+            if wall_candidates:
+                best_open = max(item[0] for item in wall_candidates)
+                best_walls = [(wx, wy) for adj, wx, wy in wall_candidates if adj == best_open]
+                wx, wy = rng.choice(best_walls)
+                maze[wy][wx] = CREATIVE_TILE_PATH
+
+    paths = [
+        (x, y) for y in range(1, GRID_HEIGHT - 1) for x in range(1, GRID_WIDTH - 1)
+        if maze[y][x] == CREATIVE_TILE_PATH
     ]
-    ghost_pool = far_cells if len(far_cells) >= 2 else sorted(
-        other_paths,
-        key=lambda c: abs(c[0] - spawn[0]) + abs(c[1] - spawn[1]),
-        reverse=True,
-    )
-    ghost_colors = (list(BLUE), list(GHOST_ORANGE), list(GHOST_PINK), list(RED))
-    ghost_modes = ("wander", "shy", "patrol", "chase")
+    # Spawn sur un carrefour (>= 2 sorties) pour avoir toujours plusieurs échappatoires
+    junctions = [
+        (x, y) for (x, y) in paths
+        if sum(1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if maze[y + dy][x + dx] != CREATIVE_TILE_WALL) >= 2
+    ]
+    rng.shuffle(junctions)
+    spawn = junctions[0] if junctions else (paths[0] if paths else (1, 1))
+
+    dists = _bfs_distances(maze, spawn)
+    reachable = [cell for cell in paths if cell != spawn and cell in dists]
+
+    # 3. Placer 1 à 2 fantômes amicaux (wander / shy) à distance BFS >= 10 du spawn
+    far_cells = [cell for cell in reachable if dists[cell] >= 10]
+    if len(far_cells) < 2:
+        far_cells = sorted(reachable, key=lambda c: dists[c], reverse=True)
+    else:
+        rng.shuffle(far_cells)
+
+    ghost_count = rng.choice((1, 2))
+    ghost_colors = (list(BLUE), list(GHOST_ORANGE), list(GHOST_PINK))
+    ghost_modes = ("wander", "shy")
     ghosts = []
     ghost_cells = set()
-    for cell in ghost_pool[:2]:
+    for cell in far_cells:
+        if len(ghosts) >= ghost_count:
+            break
+        # Éviter de coller 2 fantômes côte à côte
+        if any(abs(cell[0] - gx) + abs(cell[1] - gy) < 5 for gx, gy in ghost_cells):
+            continue
         idx = len(ghosts)
         ghosts.append({
             "x": cell[0],
@@ -178,16 +253,138 @@ def _bot_build_maze(rng):
             "mode": ghost_modes[idx % len(ghost_modes)],
         })
         ghost_cells.add(cell)
-    collectible_cells = [cell for cell in other_paths if cell not in ghost_cells]
-    rng.shuffle(collectible_cells)
-    orb_count = min(4, max(2, len(collectible_cells) // 40))
-    dot_cap = max(12, len(collectible_cells) // 3)
-    for i, (x, y) in enumerate(collectible_cells):
-        if i < orb_count:
-            maze[y][x] = CREATIVE_TILE_PACGOMME
-        elif i < orb_count + dot_cap:
-            maze[y][x] = CREATIVE_TILE_DOT
+
+    # 4. Placer 4-5 orbes bien réparties (1 par quadrant + 1 bonus) puis 30-40 pastilles
+    collectible_cells = [cell for cell in reachable if cell not in ghost_cells]
+    mid_x, mid_y = GRID_WIDTH // 2, GRID_HEIGHT // 2
+    orbs_chosen = []
+    for qx in (0, 1):
+        for qy in (0, 1):
+            quad = [
+                (x, y) for (x, y) in collectible_cells
+                if (x >= mid_x) == bool(qx) and (y >= mid_y) == bool(qy)
+                and (x, y) not in orbs_chosen
+            ]
+            if quad:
+                orbs_chosen.append(rng.choice(quad))
+    remaining_for_orbs = [c for c in collectible_cells if c not in orbs_chosen]
+    rng.shuffle(remaining_for_orbs)
+    target_orbs = rng.choice((4, 5))
+    while len(orbs_chosen) < target_orbs and remaining_for_orbs:
+        orbs_chosen.append(remaining_for_orbs.pop())
+
+    for ox, oy in orbs_chosen:
+        maze[oy][ox] = CREATIVE_TILE_PACGOMME
+
+    orb_set = set(orbs_chosen)
+    dot_pool = [c for c in collectible_cells if c not in orb_set]
+    rng.shuffle(dot_pool)
+    dot_count = min(len(dot_pool), rng.randint(28, 38))
+    for dx, dy in dot_pool[:dot_count]:
+        maze[dy][dx] = CREATIVE_TILE_DOT
+
     return maze, ghosts, [spawn[0], spawn[1]]
+
+
+def _is_bot_map_playable(entry):
+    """Vérifie qu'une map publiée par un bot est réellement jouable et équilibrée."""
+    maze = entry.get("maze")
+    if not isinstance(maze, list) or len(maze) != GRID_HEIGHT:
+        return False
+    if any(not isinstance(row, list) or len(row) != GRID_WIDTH for row in maze):
+        return False
+    spawn = entry.get("spawn")
+    if not (isinstance(spawn, list) and len(spawn) == 2):
+        return False
+    sx, sy = int(spawn[0]), int(spawn[1])
+    if not (0 <= sy < GRID_HEIGHT and 0 <= sx < GRID_WIDTH) or maze[sy][sx] == CREATIVE_TILE_WALL:
+        return False
+
+    dists = _bfs_distances(maze, (sx, sy))
+    dots = 0
+    orbs = 0
+    open_cells = 0
+    edges = 0
+    dead_ends = 0
+    for y in range(GRID_HEIGHT):
+        for x in range(GRID_WIDTH):
+            v = maze[y][x]
+            if v == CREATIVE_TILE_WALL:
+                continue
+            open_cells += 1
+            if v == CREATIVE_TILE_DOT:
+                dots += 1
+                if (x, y) not in dists:
+                    return False
+            elif v == CREATIVE_TILE_PACGOMME:
+                orbs += 1
+                if (x, y) not in dists:
+                    return False
+            if 1 <= x < GRID_WIDTH - 1 and 1 <= y < GRID_HEIGHT - 1:
+                deg = sum(
+                    1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if maze[y + dy][x + dx] != CREATIVE_TILE_WALL
+                )
+                edges += deg
+                if deg <= 1:
+                    dead_ends += 1
+
+    cycles = (edges // 2) - open_cells + 1
+    if cycles < 8 or dead_ends > 2 or orbs < 4 or not (10 <= dots <= 45):
+        return False
+
+    ghosts = entry.get("ghosts") or []
+    if len(ghosts) > 2:
+        return False
+    for g in ghosts:
+        if not isinstance(g, dict):
+            return False
+        if g.get("mode") == "chase":
+            return False
+        gx, gy = int(g.get("x", 0)), int(g.get("y", 0))
+        if dists.get((gx, gy), 0) < 9:
+            return False
+    return True
+
+
+def _repair_unplayable_bot_maps(accounts):
+    """Régénère automatiquement les anciennes maps impossibles des bots (sans toucher aux maps joueurs)."""
+    indexes = _community_bot_indexes(accounts)
+    if not indexes:
+        return 0
+    bot_keys = {_creative_account_key(i) for i in indexes}
+    key_to_index = {_creative_account_key(i): i for i in indexes}
+    data = _read_creative_published_file()
+    maps = data.get("maps")
+    if not isinstance(maps, list) or not maps:
+        return 0
+
+    repaired = 0
+    for entry in maps:
+        if not isinstance(entry, dict):
+            continue
+        author_key = str(entry.get("author_account") or "")
+        if author_key not in bot_keys:
+            continue
+        if _is_bot_map_playable(entry):
+            continue
+        rng = random.Random(f"repair::{entry.get('id') or entry.get('name')}::{repaired}")
+        maze, ghosts, spawn = _bot_build_maze(rng)
+        entry["maze"] = maze
+        entry["ghosts"] = ghosts
+        entry["spawn"] = spawn
+        repaired += 1
+        bot_idx = key_to_index.get(author_key)
+        map_name = entry.get("name")
+        if bot_idx is not None and map_name:
+            try:
+                save_named_creative_level(map_name, maze, ghosts, bot_idx, spawn=spawn)
+            except Exception:
+                pass
+
+    if repaired > 0:
+        _write_creative_published_file(data)
+    return repaired
 
 def _bot_fresh_map_name(used_names, rng):
     for _ in range(24):
@@ -396,7 +593,8 @@ def _collect_bot_payments(accounts):
         save_accounts_data(accounts)
 
 def _seed_community_bot_world(accounts):
-    """Quelques maps jouables et ventes au départ pour animer la communauté."""
+    """Répare les vieilles maps injouables des bots et en crée quelques-unes au départ."""
+    _repair_unplayable_bot_maps(accounts)
     indexes = _community_bot_indexes(accounts)
     bot_keys = {_creative_account_key(i) for i in indexes}
     published = list_published_creative_maps()
