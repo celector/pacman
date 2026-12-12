@@ -193,14 +193,26 @@ class Pacman:
         self.next_direction = (0, 0)
         self.mouth_open = True
         self.mouth_angle = 0
+        # 10 cases en 1,5 s à BASE_FPS : le premier pas part tout de suite.
+        period = max(1, int(round(1.5 * BASE_FPS)))
+        self._step_acc = period - 10
         
+    def take_step(self):
+        """True quand Pacman avance d'une case. 10 cases durent 1,5 s à la vitesse de base."""
+        period = max(1, int(round(1.5 * BASE_FPS)))
+        self._step_acc += 10
+        if self._step_acc >= period:
+            self._step_acc -= period
+            return True
+        return False
+
     def update(self, maze):
         # Essayer de changer de direction
         if self.can_move(self.next_direction, maze):
             self.direction = self.next_direction
         
         # Se déplacer dans la direction actuelle
-        if self.can_move(self.direction, maze):
+        if self.take_step() and self.can_move(self.direction, maze):
             self.x += self.direction[0]
             self.y += self.direction[1]
             # Téléportation aux bords (côtés et haut/bas)
