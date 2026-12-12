@@ -19,7 +19,8 @@ JOY_RADIUS_MIN = 40
 JOY_RADIUS_MAX = 110
 GADGET_SIZE_MIN = 48
 GADGET_SIZE_MAX = 110
-HANDLE_SIZE = 18
+# Bande du bord (px écran preview) pour redimensionner sans poignée.
+RESIZE_EDGE_BAND = 16
 
 _preview_maze_cache = {"key": None, "surface": None}
 
@@ -82,52 +83,49 @@ def gadget_bounds(layout):
     return pygame.Rect(layout["gadget_x"], layout["gadget_y"], s, s)
 
 
-def resize_handle_rect(bounds):
-    return pygame.Rect(
-        bounds.right - HANDLE_SIZE + 2,
-        bounds.bottom - HANDLE_SIZE + 2,
-        HANDLE_SIZE,
-        HANDLE_SIZE,
+def _on_circle_rim(pos, center, radius, band=RESIZE_EDGE_BAND):
+    dx = pos[0] - center[0]
+    dy = pos[1] - center[1]
+    dist = (dx * dx + dy * dy) ** 0.5
+    return max(0.0, radius - band) <= dist <= radius + band
+
+
+def _on_rect_edge(pos, rect, band=RESIZE_EDGE_BAND):
+    outer = rect.inflate(band * 2, band * 2)
+    if not outer.collidepoint(pos):
+        return False
+    inset = max(8, min(band, rect.width // 3, rect.height // 3))
+    inner = rect.inflate(-inset * 2, -inset * 2)
+    if inner.width > 4 and inner.height > 4:
+        return not inner.collidepoint(pos)
+    # Petit contrôle : uniquement près des bords
+    return (
+        abs(pos[0] - rect.left) <= band
+        or abs(pos[0] - rect.right) <= band
+        or abs(pos[1] - rect.top) <= band
+        or abs(pos[1] - rect.bottom) <= band
     )
 
 
-def hit_mobile_control(layout, game_pos):
-    """Retourne 'joy_size'|'gadget_size'|'joy_move'|'gadget_move'|None."""
-    layout = normalize_mobile_layout(layout)
-    joy = joystick_bounds(layout)
-    gad = gadget_bounds(layout)
-    if resize_handle_rect(joy).collidepoint(game_pos):
-        return "joy_size"
-    if resize_handle_rect(gad).collidepoint(game_pos):
-        return "gadget_size"
-    cx, cy = layout["joystick_x"], layout["joystick_y"]
-    dx = game_pos[0] - cx
-    dy = game_pos[1] - cy
-    if dx * dx + dy * dy <= (layout["joystick_radius"] + 8) ** 2:
-        return "joy_move"
-    if gad.collidepoint(game_pos):
-        return "gadget_move"
-    return None
-
-
 def hit_mobile_control_preview(photo_ui, mouse_pos):
-    """Hit-test en coords écran sur la photo de preview."""
+    """Hit-test : bord = resize, intérieur = déplacer."""
     if not photo_ui:
         return None
-    if photo_ui.get("joy_handle") and photo_ui["joy_handle"].collidepoint(mouse_pos):
-        return "joy_size"
-    if photo_ui.get("gadget_handle") and photo_ui["gadget_handle"].collidepoint(mouse_pos):
-        return "gadget_size"
     joy = photo_ui.get("joy_bounds")
     if joy is not None:
         cx, cy = joy.center
-        r = max(joy.width, joy.height) / 2 + 4
+        r = max(joy.width, joy.height) / 2
+        if _on_circle_rim(mouse_pos, (cx, cy), r):
+            return "joy_size"
         dx, dy = mouse_pos[0] - cx, mouse_pos[1] - cy
-        if dx * dx + dy * dy <= r * r:
+        if dx * dx + dy * dy <= (r + 4) ** 2:
             return "joy_move"
     gad = photo_ui.get("gadget_bounds")
-    if gad is not None and gad.collidepoint(mouse_pos):
-        return "gadget_move"
+    if gad is not None:
+        if _on_rect_edge(mouse_pos, gad):
+            return "gadget_size"
+        if gad.collidepoint(mouse_pos):
+            return "gadget_move"
     return None
 
 
@@ -222,18 +220,6 @@ def draw_gadget_widget(screen, rect, label="GADGET"):
     screen.blit(txt, txt.get_rect(midbottom=(rect.centerx, rect.bottom - 6)))
 
 
-def _draw_resize_handle(screen, bounds):
-    handle = resize_handle_rect(bounds)
-    pygame.draw.rect(screen, (255, 210, 70), handle, border_radius=3)
-    pygame.draw.rect(screen, WHITE, handle, 1, border_radius=3)
-    # Petites rainures
-    for i in range(3):
-        x = handle.right - 5 - i * 4
-        y = handle.bottom - 5
-        pygame.draw.line(screen, (40, 40, 40), (x, handle.centery - 2), (handle.right - 4, y - i * 4), 2)
-    return handle
-
-
 def preview_panel_rect():
     """Zone photo sous la section Contrôles mobile."""
     top = 268
@@ -280,21 +266,17 @@ def draw_mobile_controls_photo(screen, layout, selected=None):
     draw_joystick_widget(screen, (jx, jy), max(16, jr))
     joy_bounds = scale_rect_to_preview(inner, joystick_bounds(layout))
     if selected in ("joy_move", "joy_size"):
-        pygame.draw.rect(screen, YELLOW, joy_bounds.inflate(6, 6), 2, border_radius=8)
-    joy_handle = _draw_resize_handle(screen, joy_bounds)
+        pygame.draw.rect(screen, (140, 200, 255), joy_bounds.inflate(6, 6), 2, border_radius=8)
 
     # Gadget
     gad = scale_rect_to_preview(inner, gadget_bounds(layout))
     draw_gadget_widget(screen, gad)
     if selected in ("gadget_move", "gadget_size"):
-        pygame.draw.rect(screen, YELLOW, gad.inflate(6, 6), 2, border_radius=8)
-    gad_handle = _draw_resize_handle(screen, gad)
+        pygame.draw.rect(screen, (140, 200, 255), gad.inflate(6, 6), 2, border_radius=8)
 
     return {
         "preview": panel,
         "inner": inner,
         "joy_bounds": joy_bounds,
         "gadget_bounds": gad,
-        "joy_handle": joy_handle,
-        "gadget_handle": gad_handle,
     }
