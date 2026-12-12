@@ -509,29 +509,39 @@ class GhostHunt:
         p = _pm()
         cap = self.capacite if hit_muncher and not hit_player else self.ai_cap
         radius = p.calculate_orbe_blast_radius(cap)
-        max_r = p.orbe_blast_pixel_radius(radius)
-        cx_px = cx * p.CELL_SIZE + p.CELL_SIZE // 2
-        cy_px = cy * p.CELL_SIZE + p.CELL_SIZE // 2
-        hits = []
-        catch = False
-        hurt = False
-        if hit_player and self.shield <= 0 and self.grace <= 0:
+        self._fx_at(cx, cy, radius, [])
+        for fx in reversed(self.orbe_fx):
+            if fx.get("kind") == "boom":
+                fx["wave_player"] = bool(hit_player)
+                fx["wave_muncher"] = bool(hit_muncher)
+                fx["wave_done"] = set()
+                break
+
+    def resolve_orbe_wave(self, fx):
+        """Touche le joueur ou le chasseur quand l'onde arrive sur lui."""
+        if fx.get("kind") != "boom":
+            return
+        if not fx.get("wave_player") and not fx.get("wave_muncher"):
+            return
+        p = _pm()
+        dur = max(1, int(fx.get("duration", 1)))
+        timer = int(fx.get("timer", dur))
+        progress = min(1.0, (dur - timer) / float(dur))
+        reach = float(fx.get("pixel_radius", 0)) * progress
+        done = fx.setdefault("wave_done", set())
+        cx, cy = fx["px"], fx["py"]
+        if fx.get("wave_player") and "player" not in done and self.shield <= 0 and self.grace <= 0:
             gx = self.player.x * p.CELL_SIZE + p.CELL_SIZE // 2
             gy = self.player.y * p.CELL_SIZE + p.CELL_SIZE // 2
-            if math.hypot(gx - cx_px, gy - cy_px) <= max_r:
-                hits.append((self.player.x, self.player.y))
-                hurt = True
-        if hit_muncher:
+            if math.hypot(gx - cx, gy - cy) <= reach:
+                done.add("player")
+                self._hurt("L'ORBE T'A TOUCHÉ")
+        if fx.get("wave_muncher") and "muncher" not in done:
             mx = self.muncher.x * p.CELL_SIZE + p.CELL_SIZE // 2
             my = self.muncher.y * p.CELL_SIZE + p.CELL_SIZE // 2
-            if math.hypot(mx - cx_px, my - cy_px) <= max_r:
-                hits.append((self.muncher.x, self.muncher.y))
-                catch = True
-        self._fx_at(cx, cy, radius, hits)
-        if catch:
-            self._catch(gadget=True)
-        elif hurt:
-            self._hurt("L'ORBE T'A TOUCHÉ")
+            if math.hypot(mx - cx, my - cy) <= reach:
+                done.add("muncher")
+                self._catch(gadget=True)
 
     def _hurt(self, text):
         if self.over or self.grace > 0 or self.shield > 0:
@@ -1264,8 +1274,9 @@ def draw_ghost_hunt(screen, hunt):
             p.draw_lightning_bolt(screen, fx)
         else:
             p.draw_orbe_explosion(screen, fx)
+        hunt.resolve_orbe_wave(fx)
         fx["timer"] = fx.get("timer", 0) - 1
-        if fx["timer"] <= 0:
+        if fx["timer"] < 0:
             hunt.orbe_fx.remove(fx)
 
     _draw_loadout(screen, hunt, p)

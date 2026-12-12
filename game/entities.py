@@ -193,18 +193,6 @@ class Pacman:
         self.next_direction = (0, 0)
         self.mouth_open = True
         self.mouth_angle = 0
-        # 10 cases en 1,5 s à BASE_FPS : le premier pas part tout de suite.
-        period = max(1, int(round(1.5 * BASE_FPS)))
-        self._step_acc = period - 10
-        
-    def take_step(self):
-        """True quand Pacman avance d'une case. 10 cases durent 1,5 s à la vitesse de base."""
-        period = max(1, int(round(1.5 * BASE_FPS)))
-        self._step_acc += 10
-        if self._step_acc >= period:
-            self._step_acc -= period
-            return True
-        return False
 
     def update(self, maze):
         # Essayer de changer de direction
@@ -212,7 +200,7 @@ class Pacman:
             self.direction = self.next_direction
         
         # Se déplacer dans la direction actuelle
-        if self.take_step() and self.can_move(self.direction, maze):
+        if self.can_move(self.direction, maze):
             self.x += self.direction[0]
             self.y += self.direction[1]
             # Téléportation aux bords (côtés et haut/bas)
@@ -1432,19 +1420,27 @@ def apply_orbe_blast(ghosts, cx, cy, radius, *, is_adventure_mode=False):
         despawn_ghost_at_death(ghost)
     return score_gain, crowns, killed, hit_positions
 
-def push_orbe_fx(orbe_fx, cx, cy, radius, hit_positions):
-    """Ajoute explosion centrale + éclairs sur chaque fantôme touché."""
+def orbe_wave_frames(radius):
+    """Images pour atteindre le bord. 10 cases mettent 1,5 s à la vitesse de base."""
+    cells = max(1, int(radius))
+    return max(1, int(round(1.5 * BASE_FPS * cells / 10)))
+
+
+def push_orbe_fx(orbe_fx, cx, cy, radius, hit_positions=None):
+    """Ajoute l'onde d'orbe. Elle met 1,5 s pour parcourir 10 cases."""
     px = cx * CELL_SIZE + CELL_SIZE // 2
     py = cy * CELL_SIZE + CELL_SIZE // 2
+    frames = orbe_wave_frames(radius)
     orbe_fx.append({
         "kind": "boom",
         "px": px,
         "py": py,
         "pixel_radius": orbe_blast_pixel_radius(radius),
-        "timer": 8,
-        "duration": 8,
+        "timer": frames,
+        "duration": frames,
+        "seen": set(),
     })
-    for gx, gy in hit_positions:
+    for gx, gy in hit_positions or []:
         orbe_fx.append({
             "kind": "zap",
             "px": gx * CELL_SIZE + CELL_SIZE // 2,
@@ -1452,6 +1448,48 @@ def push_orbe_fx(orbe_fx, cx, cy, radius, hit_positions):
             "timer": 10,
             "duration": 10,
         })
+
+
+def tick_orbe_blasts(orbe_fx, ghosts):
+    """Fait avancer l'onde et tue les fantômes quand elle les atteint."""
+    score_gain = 0
+    crowns = 0
+    killed = 0
+    for fx in orbe_fx[:]:
+        if fx.get("kind") == "boom":
+            dur = max(1, int(fx.get("duration", 1)))
+            timer = int(fx.get("timer", dur))
+            progress = min(1.0, (dur - timer) / float(dur))
+            reach = float(fx.get("pixel_radius", 0)) * progress
+            seen = fx.setdefault("seen", set())
+            cx, cy = fx["px"], fx["py"]
+            for ghost in list(ghosts or []):
+                gid = id(ghost)
+                if gid in seen or getattr(ghost, "harmless", False) or ghost_is_out(ghost):
+                    continue
+                gx = ghost.x * CELL_SIZE + CELL_SIZE // 2
+                gy = ghost.y * CELL_SIZE + CELL_SIZE // 2
+                if math.hypot(gx - cx, gy - cy) > reach:
+                    continue
+                seen.add(gid)
+                ghost.hits_taken = getattr(ghost, "hits_taken", 0) + 1
+                if ghost.hits_taken < getattr(ghost, "hits_required", 1):
+                    continue
+                killed += 1
+                score_gain += 200
+                crowns += 1
+                despawn_ghost_at_death(ghost)
+                orbe_fx.append({
+                    "kind": "zap",
+                    "px": gx,
+                    "py": gy,
+                    "timer": 10,
+                    "duration": 10,
+                })
+        fx["timer"] = int(fx.get("timer", 0)) - 1
+        if fx["timer"] < 0:
+            orbe_fx.remove(fx)
+    return score_gain, crowns, killed
 
 def clear_maze_collectibles(maze, is_adventure_mode=False):
     """Vide pastilles/orbes (utilisé quand le portail de sortie est atteint)."""

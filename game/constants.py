@@ -198,7 +198,7 @@ def draw_orbe_explosion(screen, fx):
     cx = fx["px"]
     cy = fx["py"]
     max_r = fx.get("pixel_radius", 40)
-    r = max(4, int(max_r * (0.35 + 0.65 * progress)))
+    r = max(2, int(max_r * progress))
     col = (255, 230, 80) if progress < 0.5 else (255, 160, 40)
     pygame.draw.circle(screen, col, (cx, cy), r, max(2, 4 - int(progress * 3)))
     pygame.draw.circle(screen, (255, 255, 200), (cx, cy), max(3, r // 3), 1)
@@ -694,4 +694,4 @@ PLAYER_NAME_MAX = 20
 # Labyrinthes (1 = mur, 0 = chemin, 2 = point, 3 = orbe/PG, 4 = portail de sortie)
 EXIT_PORTAL_CELL = 4
 
-ORBE_BLAST_BASE_RADIUS = 2  # cases (Manhattan) ; Orbe+ ajoute +1 par niveau
+ORBE_BLAST_BASE_RADIUS = 10  # cases ; l'onde met 1,5 s pour atteindre 10 cases. Orbe+ ajoute +1 par niveau

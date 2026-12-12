@@ -153,7 +153,6 @@ from game.entities import (
     THEME_NONE,
     activate_vision_x,
     apply_coffre_level_rewards,
-    apply_orbe_blast,
     best_tp_destination,
     calculate_armor_lives_bonus,
     calculate_fire_duration,
@@ -182,6 +181,7 @@ from game.entities import (
     place_objet_in_inventaire,
     place_pouvoir_in_inventaire,
     push_orbe_fx,
+    tick_orbe_blasts,
     push_tir_fx,
     resolve_character_theme,
     respawn_player_and_ghosts,
@@ -6805,8 +6805,8 @@ def main():
                         if pacman.can_move(pacman.next_direction, maze):
                             pacman.direction = pacman.next_direction
                         
-                        # Même rythme que Pacman.update : 10 cases en 1,5 s
-                        if pacman.take_step() and pacman.can_move(pacman.direction, maze):
+                        # Se déplacer dans la direction actuelle
+                        if pacman.can_move(pacman.direction, maze):
                             pacman.x += pacman.direction[0]
                             pacman.y += pacman.direction[1]
                             
@@ -7506,25 +7506,12 @@ def main():
                         jeton_count = 0
                         crown_count = 0
                     
-                    # Orbe = explosion + éclair (Orbe+ agrandit la zone, ne casse pas les murs)
+                    # Orbe = onde de 10 cases en 1,5 s (Orbe+ agrandit la zone, ne casse pas les murs)
                     play_game_sfx("orbe_blast", min_interval_ms=80)
                     blast_r = calculate_orbe_blast_radius(capacite_items)
-                    blast_score, blast_crowns, blast_kills, hit_pos = apply_orbe_blast(
-                        ghosts, pacman.x, pacman.y, blast_r, is_adventure_mode=is_adventure_mode
-                    )
-                    push_orbe_fx(orbe_fx, pacman.x, pacman.y, blast_r, hit_pos)
-                    if blast_score:
-                        score += blast_score
-                    if blast_crowns:
-                        crown_count += blast_crowns
-                        crown_timer = 30
-                        last_ghost_time = 100
-                        run_ghosts_killed += blast_kills
-                        vulnerable_ghosts_eaten_this_game += blast_kills
-                        if blast_kills:
-                            progress_daily_quest("eat_ghosts", blast_kills, save_now=True)
+                    push_orbe_fx(orbe_fx, pacman.x, pacman.y, blast_r)
                     vulnerable_timer = 0
-                    gameplay_tuto.on_pacgomme_eaten(kills=blast_kills)
+                    gameplay_tuto.on_pacgomme_eaten(kills=0)
                 
                 # Si longue vue est équipée, récupérer les objets dans les directions appropriées
                 if has_longue_vue and len(directions) > 0:
@@ -7842,23 +7829,10 @@ def main():
                                     crown_poche += crown_count
                                     jeton_count = 0
                                     crown_count = 0
-                                # Orbe (longue vue) = explosion + éclair
+                                # Orbe (longue vue) = onde de 10 cases en 1,5 s
                                 play_game_sfx("orbe_blast", min_interval_ms=80)
                                 blast_r = calculate_orbe_blast_radius(capacite_items)
-                                blast_score, blast_crowns, blast_kills, hit_pos = apply_orbe_blast(
-                                    ghosts, pacman.x, pacman.y, blast_r, is_adventure_mode=is_adventure_mode
-                                )
-                                push_orbe_fx(orbe_fx, pacman.x, pacman.y, blast_r, hit_pos)
-                                if blast_score:
-                                    score += blast_score
-                                if blast_crowns:
-                                    crown_count += blast_crowns
-                                    crown_timer = 30
-                                    last_ghost_time = 100
-                                    run_ghosts_killed += blast_kills
-                                    vulnerable_ghosts_eaten_this_game += blast_kills
-                                    if blast_kills:
-                                        progress_daily_quest("eat_ghosts", blast_kills, save_now=True)
+                                push_orbe_fx(orbe_fx, check_x, check_y, blast_r)
                                 vulnerable_timer = 0
 
                 # Toutes les pastilles mangées → le portail apparaît (sans notif)
@@ -9252,9 +9226,17 @@ def main():
                         draw_lightning_bolt(screen, fx)
                     else:
                         draw_orbe_explosion(screen, fx)
-                    fx["timer"] = fx.get("timer", 0) - 1
-                    if fx["timer"] <= 0:
-                        orbe_fx.remove(fx)
+                blast_score, blast_crowns, blast_kills = tick_orbe_blasts(orbe_fx, ghosts)
+                if blast_score:
+                    score += blast_score
+                if blast_crowns:
+                    crown_count += blast_crowns
+                    crown_timer = 30
+                    last_ghost_time = 100
+                    run_ghosts_killed += blast_kills
+                    vulnerable_ghosts_eaten_this_game += blast_kills
+                    if blast_kills:
+                        progress_daily_quest("eat_ghosts", blast_kills, save_now=True)
                 # FX Tir (projectile à travers les murs ; mort à l'impact seulement)
                 for fx in tir_fx:
                     draw_tir_shot(screen, fx)
