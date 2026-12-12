@@ -1,8 +1,7 @@
-"""Joystick / D-pad virtuel (mode Mobile).
+"""Joystick virtuel (mobile / mode forcé depuis les paramètres).
 
-Multi-touch : un doigt tient le pad, un second peut appuyer ailleurs
-sans couper le déplacement. Les 4 directions (haut, bas, gauche, droite)
-sont des zones larges + stick analogique au centre.
+Gère correctement le multi-touch : un doigt tient le stick, un second
+peut appuyer ailleurs sans couper le déplacement.
 """
 
 from __future__ import annotations
@@ -17,10 +16,10 @@ from game.constants import WHITE, WINDOW_HEIGHT, WINDOW_WIDTH, YELLOW
 
 # Identifiants de pointeur réservés (les doigts SDL utilisent 0, 1, 2…).
 MOUSE_POINTER_ID = -1
-# Moitié gauche : le pad peut apparaître sous le pouce.
-JOYSTICK_ZONE_RATIO = 0.52
-# Hystérésis angulaire pour le stick analogique.
-DIR_HYSTERESIS = 0.18
+# Marge pour décider si un appui démarre le stick (moitié gauche).
+JOYSTICK_ZONE_RATIO = 0.48
+# Hystérésis angulaire : évite les bascules gauche/droite sur les diagonales.
+DIR_HYSTERESIS = 0.22
 
 
 def detect_mobile() -> bool:
@@ -47,45 +46,25 @@ def should_use_joystick(settings) -> bool:
 
 
 class VirtualJoystick:
-    """D-pad 4 directions (haut/bas/gauche/droite) + stick analogique central."""
-
-    DIR_UP = (0, -1)
-    DIR_DOWN = (0, 1)
-    DIR_LEFT = (-1, 0)
-    DIR_RIGHT = (1, 0)
+    """Pad analogique 4 directions, bas-gauche (ou sous le doigt à gauche)."""
 
     def __init__(
         self,
         center=None,
-        base_radius=72,
-        knob_radius=28,
-        deadzone=0.22,
-        pad_size=52,
+        base_radius=68,
+        knob_radius=30,
+        deadzone=0.28,
     ):
         self.base_radius = int(base_radius)
         self.knob_radius = int(knob_radius)
         self.deadzone = float(deadzone)
-        self.pad_size = int(pad_size)
-        self.home_center = center or (110, WINDOW_HEIGHT - 120)
+        self.home_center = center or (88, WINDOW_HEIGHT - 88)
         self.center = self.home_center
         self.knob_pos = self.center
         self.active = False
         self.pointer_id = None
         self.direction = (0, 0)
         self._finger_owned = False
-        self._pad_rects = {}
-        self._rebuild_pads()
-
-    def _rebuild_pads(self):
-        cx, cy = int(self.center[0]), int(self.center[1])
-        s = self.pad_size
-        gap = self.base_radius - 4
-        self._pad_rects = {
-            self.DIR_UP: pygame.Rect(cx - s // 2, cy - gap - s, s, s),
-            self.DIR_DOWN: pygame.Rect(cx - s // 2, cy + gap, s, s),
-            self.DIR_LEFT: pygame.Rect(cx - gap - s, cy - s // 2, s, s),
-            self.DIR_RIGHT: pygame.Rect(cx + gap, cy - s // 2, s, s),
-        }
 
     def reset(self):
         self.active = False
@@ -94,7 +73,6 @@ class VirtualJoystick:
         self.center = self.home_center
         self.knob_pos = self.center
         self.direction = (0, 0)
-        self._rebuild_pads()
 
     def owns(self, pointer_id) -> bool:
         return self.active and self.pointer_id == pointer_id
@@ -103,37 +81,29 @@ class VirtualJoystick:
         return self.active and self._finger_owned
 
     def hit_test(self, pos) -> bool:
-        if any(r.collidepoint(pos) for r in self._pad_rects.values()):
-            return True
         dx = pos[0] - self.center[0]
         dy = pos[1] - self.center[1]
-        r = self.base_radius + self.pad_size + 8
+        r = self.base_radius + 28
         return dx * dx + dy * dy <= r * r
 
     def in_activation_zone(self, pos) -> bool:
+        """Zone gauche : permet d'apparaître sous le pouce (stick dynamique)."""
         return pos[0] <= WINDOW_WIDTH * JOYSTICK_ZONE_RATIO
 
     def _clamp_center(self, pos):
-        margin = self.base_radius + self.pad_size + 10
-        x = max(margin, min(int(WINDOW_WIDTH * JOYSTICK_ZONE_RATIO) - 8, int(pos[0])))
+        margin = self.base_radius + 8
+        x = max(margin, min(int(WINDOW_WIDTH * JOYSTICK_ZONE_RATIO) - margin, int(pos[0])))
         y = max(margin, min(WINDOW_HEIGHT - margin, int(pos[1])))
         return (x, y)
 
-    def _direction_from_pads(self, pos):
-        """Priorité aux boutons Haut/Bas/Gauche/Droite si le doigt est dessus."""
-        for direction, rect in self._pad_rects.items():
-            if rect.inflate(10, 10).collidepoint(pos):
-                return direction
-        return None
-
     def start(self, pos, pointer_id=MOUSE_POINTER_ID, from_finger=False) -> bool:
         if self.active:
+            # Un second doigt / clic ne vole pas le stick déjà tenu.
             return False
         if self.hit_test(pos):
             pass
         elif self.in_activation_zone(pos):
             self.center = self._clamp_center(pos)
-            self._rebuild_pads()
         else:
             return False
         self.active = True
@@ -149,21 +119,24 @@ class VirtualJoystick:
         return True
 
     def end(self, pointer_id=MOUSE_POINTER_ID) -> bool:
+        """Relâche uniquement le pointeur propriétaire (jamais un autre doigt)."""
         if not self.owns(pointer_id):
             return False
         self.reset()
         return True
 
     def _cardinal_from_vector(self, dx, dy, prev):
+        """4 directions avec hystérésis pour un déplacement stable."""
         dist = math.hypot(dx, dy)
         if dist <= 1e-6:
             return (0, 0)
         nx, ny = dx / dist, dy / dist
+        # Axes cardinaux : droite, bas, gauche, haut
         candidates = (
-            (self.DIR_RIGHT, nx),
-            (self.DIR_DOWN, ny),
-            (self.DIR_LEFT, -nx),
-            (self.DIR_UP, -ny),
+            ((1, 0), nx),
+            ((0, 1), ny),
+            ((-1, 0), -nx),
+            ((0, -1), -ny),
         )
         best_dir, best_score = max(candidates, key=lambda c: c[1])
         if prev and prev != (0, 0):
@@ -173,16 +146,6 @@ class VirtualJoystick:
         return best_dir
 
     def _update(self, pos):
-        pad_dir = self._direction_from_pads(pos)
-        if pad_dir is not None:
-            self.direction = pad_dir
-            max_r = float(self.base_radius - 6)
-            self.knob_pos = (
-                self.center[0] + pad_dir[0] * max_r,
-                self.center[1] + pad_dir[1] * max_r,
-            )
-            return
-
         dx = float(pos[0] - self.center[0])
         dy = float(pos[1] - self.center[1])
         dist = math.hypot(dx, dy)
@@ -228,12 +191,13 @@ class VirtualJoystick:
         keys = pygame.key.get_pressed()
         dx = dy = 0
         for action, delta in (
-            ("left", self.DIR_LEFT),
-            ("right", self.DIR_RIGHT),
-            ("up", self.DIR_UP),
-            ("down", self.DIR_DOWN),
+            ("left", (-1, 0)),
+            ("right", (1, 0)),
+            ("up", (0, -1)),
+            ("down", (0, 1)),
         ):
             code = controls.get(action) if isinstance(controls, dict) else None
+            # Les flèches ont des codes > 512 : ne pas filtrer avec len(keys).
             if not isinstance(code, int):
                 continue
             try:
@@ -245,20 +209,6 @@ class VirtualJoystick:
                 dy += delta[1]
         self.set_from_direction(dx, dy)
 
-    def _draw_pad_button(self, screen, rect, direction, lit):
-        fill = (255, 220, 40, 220) if lit else (30, 40, 55, 170)
-        border = YELLOW if lit else (120, 190, 255)
-        surf = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-        pygame.draw.rect(surf, fill, surf.get_rect(), border_radius=10)
-        pygame.draw.rect(surf, (*border, 230), surf.get_rect(), 2, border_radius=10)
-        cx, cy = rect.width // 2, rect.height // 2
-        dx, dy = direction
-        tip = (cx + dx * 14, cy + dy * 14)
-        left = (cx - dy * 10 - dx * 6, cy + dx * 10 - dy * 6)
-        right = (cx + dy * 10 - dx * 6, cy - dx * 10 - dy * 6)
-        pygame.draw.polygon(surf, WHITE if lit else (230, 240, 255), [tip, left, right])
-        screen.blit(surf, rect.topleft)
-
     def draw(self, screen):
         cx, cy = int(self.center[0]), int(self.center[1])
         overlay = pygame.Surface(
@@ -266,12 +216,16 @@ class VirtualJoystick:
         )
         ox = self.base_radius + 4
         oy = self.base_radius + 4
-        pygame.draw.circle(overlay, (20, 28, 40, 140), (ox, oy), self.base_radius)
-        pygame.draw.circle(overlay, (90, 200, 255, 180), (ox, oy), self.base_radius, 2)
+        pygame.draw.circle(overlay, (20, 28, 40, 150), (ox, oy), self.base_radius)
+        pygame.draw.circle(overlay, (90, 200, 255, 210), (ox, oy), self.base_radius, 3)
+        for ang in (0, 90, 180, 270):
+            rad = math.radians(ang)
+            x1 = ox + math.cos(rad) * (self.base_radius - 20)
+            y1 = oy + math.sin(rad) * (self.base_radius - 20)
+            x2 = ox + math.cos(rad) * (self.base_radius - 6)
+            y2 = oy + math.sin(rad) * (self.base_radius - 6)
+            pygame.draw.line(overlay, (255, 255, 255, 100), (x1, y1), (x2, y2), 3)
         screen.blit(overlay, (cx - ox, cy - oy))
-
-        for direction, rect in self._pad_rects.items():
-            self._draw_pad_button(screen, rect, direction, self.direction == direction)
 
         kx, ky = int(self.knob_pos[0]), int(self.knob_pos[1])
         lit = self.direction != (0, 0)
@@ -284,3 +238,4 @@ class VirtualJoystick:
 def finger_to_screen(event):
     """Convertit les coords normalisées FINGER* en pixels fenêtre."""
     return (int(event.x * WINDOW_WIDTH), int(event.y * WINDOW_HEIGHT))
+
