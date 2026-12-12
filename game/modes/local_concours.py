@@ -7,6 +7,7 @@ import socket
 import tempfile
 import time
 import uuid
+from collections import deque
 
 import pygame
 
@@ -352,12 +353,24 @@ class LocalConcoursMatch:
                 "color": colors[i],
             })
         self.ghosts = []
-        for gx, gy, color in ((10, 9, BLUE), (11, 9, ORANGE), (9, 9, PINK)):
+        # Rôles distincts : un chasseur par joueur + un embusqueur agressif
+        ghost_specs = (
+            (10, 9, BLUE, "chase0"),
+            (11, 9, ORANGE, "chase1"),
+            (9, 9, PINK, "ambush"),
+        )
+        for gx, gy, color, role in ghost_specs:
             if _can_walk(self.maze, gx, gy):
-                self.ghosts.append({"x": gx, "y": gy, "sx": gx, "sy": gy, "dx": 0, "dy": -1, "color": color})
+                self.ghosts.append({
+                    "x": gx, "y": gy, "sx": gx, "sy": gy,
+                    "dx": 0, "dy": -1, "color": color, "role": role,
+                })
         if not self.ghosts:
             gx, gy = _first_walkable(self.maze)
-            self.ghosts.append({"x": gx, "y": gy, "sx": gx, "sy": gy, "dx": 1, "dy": 0, "color": BLUE})
+            self.ghosts.append({
+                "x": gx, "y": gy, "sx": gx, "sy": gy,
+                "dx": 1, "dy": 0, "color": BLUE, "role": "chase0",
+            })
         self.vulnerable_until = 0.0
         self._board = None
         self._eaten = []
@@ -403,11 +416,11 @@ class LocalConcoursMatch:
         vuln = now < self.vulnerable_until
         for g in self.ghosts:
             old_g_pos = (g["x"], g["y"])
-            target = _nearest(g, living) if living else None
+            target, lead = _ghost_hunt_target(g, living, self.players)
             if vuln and target:
                 _flee_ghost(g, self.maze, target)
             else:
-                _chase_ghost(g, self.maze, target)
+                _chase_ghost(g, self.maze, target, lead=lead)
             for p in living:
                 if p["lives"] <= 0 or now < p["dead_until"]:
                     continue
@@ -583,51 +596,201 @@ def _move_actor(p, maze):
         p["x"], p["y"] = nx, ny
 
 
-def _ghost_dirs(g, maze, want):
-    dirs = [want, (want[1], want[0]), (-want[1], -want[0]), (-want[0], -want[1])]
-    seen = []
-    for d in dirs:
-        if d not in seen:
-            seen.append(d)
-    random.shuffle(seen[1:])
-    for dx, dy in dirs:
-        if _can_walk(maze, g["x"] + dx, g["y"] + dy):
-            return dx, dy
-    return 0, 0
+def _wrap_x(x):
+    if x < 0:
+        return GRID_W - 1
+    if x >= GRID_W:
+        return 0
+    return x
 
 
-def _chase_ghost(g, maze, target):
+def _step_cell(x, y, dx, dy):
+    nx, ny = x + dx, y + dy
+    if ny < 0 or ny >= GRID_H:
+        return None
+    return _wrap_x(nx), ny
+
+
+def _ghost_open_dirs(g, maze, allow_reverse=False):
+    """Directions praticables, en évitant le demi-tour sauf si c'est la seule option."""
+    cur = (g.get("dx", 0), g.get("dy", 0))
+    reverse = (-cur[0], -cur[1]) if cur != (0, 0) else None
+    opts = []
+    for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        if not allow_reverse and reverse is not None and d == reverse:
+            continue
+        nxt = _step_cell(g["x"], g["y"], d[0], d[1])
+        if nxt is None:
+            continue
+        if _can_walk(maze, nxt[0], nxt[1]):
+            opts.append(d)
+    if not opts and reverse is not None:
+        nxt = _step_cell(g["x"], g["y"], reverse[0], reverse[1])
+        if nxt is not None and _can_walk(maze, nxt[0], nxt[1]):
+            opts.append(reverse)
+    return opts
+
+
+def _dir_between(ax, ay, bx, by):
+    if bx == _wrap_x(ax + 1) and by == ay:
+        return (1, 0)
+    if bx == _wrap_x(ax - 1) and by == ay:
+        return (-1, 0)
+    if by == ay + 1 and bx == ax:
+        return (0, 1)
+    if by == ay - 1 and bx == ax:
+        return (0, -1)
+    return None
+
+
+def _bfs_next_direction(maze, sx, sy, tx, ty):
+    """Premier pas du plus court chemin (BFS) vers la cible, avec wrap horizontal."""
+    if (sx, sy) == (tx, ty):
+        return None
+    if not _can_walk(maze, tx, ty) or tx < 0 or tx >= GRID_W or ty < 0 or ty >= GRID_H:
+        return None
+    q = deque([(sx, sy)])
+    seen = {(sx, sy)}
+    parent = {(sx, sy): None}
+    while q:
+        cx, cy = q.popleft()
+        if (cx, cy) == (tx, ty):
+            step = (cx, cy)
+            while parent[step] is not None and parent[step] != (sx, sy):
+                step = parent[step]
+            if parent[step] == (sx, sy):
+                return _dir_between(sx, sy, step[0], step[1])
+            return None
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = _step_cell(cx, cy, dx, dy)
+            if nxt is None or nxt in seen:
+                continue
+            nx, ny = nxt
+            if not _can_walk(maze, nx, ny):
+                continue
+            seen.add(nxt)
+            parent[nxt] = (cx, cy)
+            q.append(nxt)
+    return None
+
+
+def _look_ahead(maze, x, y, dx, dy, steps=4):
+    """Case devant le joueur le long de son déplacement (pour embuscade)."""
+    cx, cy = x, y
+    if dx == 0 and dy == 0:
+        return cx, cy
+    for _ in range(max(1, int(steps))):
+        nxt = _step_cell(cx, cy, dx, dy)
+        if nxt is None or not _can_walk(maze, nxt[0], nxt[1]):
+            break
+        cx, cy = nxt
+    return cx, cy
+
+
+def _ghost_hunt_target(ghost, living, all_players):
+    """Choisit la cible et l'avance d'embuscade selon le rôle du fantôme."""
+    if not living:
+        return None, 0
+    role = ghost.get("role") or "chase0"
+    if role == "chase0" and len(all_players) > 0 and all_players[0] in living:
+        return all_players[0], 0
+    if role == "chase1" and len(all_players) > 1 and all_players[1] in living:
+        return all_players[1], 0
+    if role == "ambush":
+        return _nearest(ghost, living), 4
+    # Repli : poursuivre le plus proche
+    return _nearest(ghost, living), 1 if role == "ambush" else 0
+
+
+def _apply_ghost_step(g, maze, dx, dy):
+    if dx == 0 and dy == 0:
+        return
+    nxt = _step_cell(g["x"], g["y"], dx, dy)
+    if nxt is None:
+        return
+    nx, ny = nxt
+    if not _can_walk(maze, nx, ny):
+        return
+    g["x"], g["y"] = nx, ny
+    g["dx"], g["dy"] = dx, dy
+
+
+def _chase_ghost(g, maze, target, lead=0):
+    """Poursuite agressive : BFS vers la cible (éventuellement devant elle)."""
     if target is None:
-        dx, dy = random.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
-    else:
-        wx = 1 if target["x"] > g["x"] else (-1 if target["x"] < g["x"] else 0)
-        wy = 1 if target["y"] > g["y"] else (-1 if target["y"] < g["y"] else 0)
-        want = (wx, 0) if abs(target["x"] - g["x"]) >= abs(target["y"] - g["y"]) else (0, wy)
-        if want == (0, 0):
-            want = (wx or 1, wy)
-        dx, dy = _ghost_dirs(g, maze, want)
-    nx, ny = g["x"] + dx, g["y"] + dy
-    if nx < 0:
-        g["x"] = GRID_W - 1
+        opts = _ghost_open_dirs(g, maze)
+        if opts:
+            _apply_ghost_step(g, maze, *random.choice(opts))
         return
-    if nx >= GRID_W:
-        g["x"] = 0
+
+    tx, ty = int(target["x"]), int(target["y"])
+    if lead > 0:
+        pdx = int(target.get("dx") or 0)
+        pdy = int(target.get("dy") or 0)
+        if pdx or pdy:
+            tx, ty = _look_ahead(maze, tx, ty, pdx, pdy, steps=lead)
+
+    want = _bfs_next_direction(maze, g["x"], g["y"], tx, ty)
+    opts = _ghost_open_dirs(g, maze)
+    if want in opts:
+        _apply_ghost_step(g, maze, *want)
         return
-    if _can_walk(maze, nx, ny):
-        g["x"], g["y"] = nx, ny
-        g["dx"], g["dy"] = dx, dy
+    if want is not None:
+        # BFS veut un demi-tour : l'accepter seulement si rien d'autre
+        rev_opts = _ghost_open_dirs(g, maze, allow_reverse=True)
+        if want in rev_opts and len(opts) == 0:
+            _apply_ghost_step(g, maze, *want)
+            return
+    if opts:
+        # Continuer tout droit si possible, sinon se rapprocher de la cible
+        cur = (g.get("dx", 0), g.get("dy", 0))
+        if cur in opts:
+            _apply_ghost_step(g, maze, *cur)
+            return
+
+        def _dist_after(d):
+            nxt = _step_cell(g["x"], g["y"], d[0], d[1])
+            if nxt is None:
+                return 10 ** 9
+            return abs(nxt[0] - tx) + abs(nxt[1] - ty)
+
+        opts.sort(key=_dist_after)
+        _apply_ghost_step(g, maze, *opts[0])
+        return
+    # Dernier recours : demi-tour
+    rev_opts = _ghost_open_dirs(g, maze, allow_reverse=True)
+    if rev_opts:
+        _apply_ghost_step(g, maze, *rev_opts[0])
 
 
 def _flee_ghost(g, maze, target):
-    fake = {"x": g["x"] * 2 - target["x"], "y": g["y"] * 2 - target["y"]}
-    _chase_ghost(g, maze, fake)
+    """Fuit via BFS vers le point opposé au joueur."""
+    fx = max(0, min(GRID_W - 1, g["x"] * 2 - target["x"]))
+    fy = max(0, min(GRID_H - 1, g["y"] * 2 - target["y"]))
+    # Chercher une case praticable autour du point opposé
+    if not _can_walk(maze, fx, fy):
+        best = None
+        best_d = 10 ** 9
+        for y in range(GRID_H):
+            for x in range(GRID_W):
+                if not _can_walk(maze, x, y):
+                    continue
+                d = abs(x - fx) + abs(y - fy)
+                if d < best_d:
+                    best_d = d
+                    best = (x, y)
+        if best is not None:
+            fx, fy = best
+    fake = {"x": fx, "y": fy, "dx": 0, "dy": 0}
+    _chase_ghost(g, maze, fake, lead=0)
 
 
 def _nearest(g, players):
     best = None
     best_d = 10 ** 9
     for p in players:
-        d = abs(p["x"] - g["x"]) + abs(p["y"] - g["y"])
+        dx = min(abs(p["x"] - g["x"]), GRID_W - abs(p["x"] - g["x"]))
+        d = dx + abs(p["y"] - g["y"])
         if d < best_d:
             best_d = d
             best = p

@@ -133,9 +133,10 @@ def difficulty_from_lp(lp, wins=0, win_streak=0):
 
     return {
         "scale": t,
-        "ghost_speed": 0.28 + 0.44 * t_ghost,     # 0.28 → 0.72 (toujours esquivable par le joueur)
-        "ambush_steps": 2 + int(round(3 * t_ghost)),
-        "chase_accuracy": 0.45 + 0.45 * t_ghost,
+        # Fantômes plus pressants dès le début (toujours esquivables)
+        "ghost_speed": 0.42 + 0.38 * t_ghost,     # 0.42 → 0.80
+        "ambush_steps": 3 + int(round(3 * t_ghost)),
+        "chase_accuracy": 0.68 + 0.30 * t_ghost,  # 0.68 → 0.98 (moins d'erreurs aléatoires)
         "bot_skill": 0.25 + 0.65 * t_bot,         # bots meilleurs avec le rang sans être parfaits
         "zone_speed": 1.0 + 0.40 * t,             # 1.00 → 1.40 (zones toujours atteignables)
         "player_extra_ghosts": extra,
