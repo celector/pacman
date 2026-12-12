@@ -28,6 +28,14 @@ from game.settings import (
     save_settings,
     toggle_mobile_mode,
 )
+from game.mobile_layout import (
+    apply_mobile_layout_drag,
+    grab_offset_for,
+    hit_mobile_control_preview,
+    layout_from_settings,
+    preview_to_game,
+    reset_mobile_layout,
+)
 from game.joystick_ui import (
     MOUSE_POINTER_ID,
     VirtualJoystick,
@@ -356,6 +364,7 @@ from game.rewards_save import (
     enqueue_achievement_toast,
     ensure_reward_rolls,
     get_claimable_streak_milestones,
+    get_infinite_money_rect,
     get_streak_nav_rects,
     get_today_date_str,
     grant_account_trophy,
@@ -491,6 +500,7 @@ def main():
     joystick_press = False
     settings_binding_action = None
     settings_ui_cache = None
+    mobile_layout_drag = None  # {"kind", "grab"} pendant édition photo contrôles
     daily_quests_ui_cache = None
     defis_button = None
     lives_lost_this_level = 0
@@ -4197,6 +4207,22 @@ def main():
                             rewards_star_payload = ("daily",)
                             rewards_star_punch = 8
                             play_game_sfx("ui_click")
+                        elif get_infinite_money_rect().collidepoint(mouse_pos):
+                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                "argent_infini", jeton_poche, crown_poche, gemme_poche,
+                                owned_skins, accounts, current_account_index,
+                            )
+                            play_game_sfx("reward_chest")
+                            push_starr_reward(reward_animations, prize_text, prize_color)
+                            if current_account_index is not None:
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
+                                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
+                                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
+                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
+                                    game_character, owned_skins, owned_accessories, equipped_accessories,
+                                )
                         else:
                             bonus_clicked = False
                             for reward_type, rect in bonus_rects.items():

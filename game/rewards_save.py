@@ -181,13 +181,19 @@ def pacoins_to_battle_pass_xp(pacoin_bank, pacoins_earned):
     return xp, bank % BATTLE_PASS_PACOINS_PER_XP
 
 DAILY_REWARD_PACOINS = 500
+INFINITE_MONEY_AMOUNT = 999_999_999
 
 STREAK_PAGE_SIZE = 8
 STREAK_DAY_100 = 100
 STREAK_MILESTONES = [(day, 'pacoins', 500) for day in range(1, 31)]
 
-REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
+REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin", "argent_infini")
 _SEASONAL_SKIN_IDS = {s["id"] for s in SEASONAL_SKINS}
+
+
+def get_infinite_money_rect():
+    """Bouton Argent infini (haut droite du menu Récompenses)."""
+    return pygame.Rect(WINDOW_WIDTH - 168, 12, 156, 36)
 
 
 def streak_day_100_reward_kind(today=None):
@@ -284,7 +290,10 @@ def draw_starr_tap_pips(
             pygame.draw.circle(screen, (255, 252, 230), (cx - 4, cy - 4), max(2, radius // 4))
 
 def _roll_reward_kind(rng):
-    kind = rng.choice(REWARD_KIND_ORDER)
+    # ~8 % de chance d'argent infini, sinon tirage classique.
+    if rng.random() < 0.08:
+        return "argent_infini"
+    kind = rng.choice(("pacoins", "couronnes", "gemmes", "skin"))
     if kind != "skin":
         return kind
     skins = list(SHAPE_SKINS)
@@ -293,7 +302,9 @@ def _roll_reward_kind(rng):
     return "skin:" + rng.choice(skins)["id"]
 
 def _reward_kind_ok(kind):
-    return kind in ("pacoins", "couronnes", "gemmes") or (isinstance(kind, str) and kind.startswith("skin:"))
+    return kind in ("pacoins", "couronnes", "gemmes", "argent_infini") or (
+        isinstance(kind, str) and kind.startswith("skin:")
+    )
 
 def ensure_reward_rolls(accounts, account_index, days=None):
     """Tire une récompense stable par compte et par jour (1 par jour : J1, J2, J3, ...)."""
@@ -349,6 +360,8 @@ def reroll_daily_reward(accounts, account_index):
     account["game_data"]["daily_reward_kind"] = _roll_reward_kind(rng)
 
 def reward_kind_text(kind):
+    if kind == "argent_infini":
+        return "Argent infini", (255, 90, 70)
     if kind == "couronnes":
         return "10 couronnes", (255, 196, 60)
     if kind == "gemmes":
@@ -360,6 +373,9 @@ def reward_kind_text(kind):
     return "500 pacoins", (255, 210, 50)
 
 def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index):
+    if kind == "argent_infini":
+        amt = INFINITE_MONEY_AMOUNT
+        return amt, amt, amt, "Argent infini", (255, 90, 70)
     if kind == "couronnes":
         return jeton_poche, crown_poche + 10, gemme_poche, "10 couronnes", (255, 196, 60)
     if kind == "gemmes":
@@ -573,6 +589,12 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
 
     font_retour = pygame.font.Font(None, 36)
     retour_button = draw_retour_button(screen)
+    infinite_rect = get_infinite_money_rect()
+    if not opening:
+        pygame.draw.rect(screen, (180, 40, 55), infinite_rect, border_radius=8)
+        pygame.draw.rect(screen, (255, 210, 90), infinite_rect, 2, border_radius=8)
+        inf_lbl = pygame.font.Font(None, 24).render("Argent infini", True, WHITE)
+        screen.blit(inf_lbl, inf_lbl.get_rect(center=infinite_rect.center))
     bonus_rects = {}
     if hector_bonus_unlocked:
         bonus_rects = get_hector_bonus_rects()
