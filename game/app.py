@@ -625,6 +625,7 @@ def main():
     equipement_trophy_rects = {}
     secret_skill_tree_retour_button = pygame.Rect(10, 10, 100, 40)
     passe_scroll_offset = 0  # Décalage de défilement pour le menu du battle pass
+    passe_gain_xp_button = None
     last_daily_reward_date = ''
     login_streak = 0
     last_login_date = ''
@@ -4044,6 +4045,22 @@ def main():
                             current_state = MENU
                         elif passe_arrow_button.collidepoint(mouse_pos):
                             current_state = PASSE_PLUS_MENU
+                        elif passe_gain_xp_button is not None and passe_gain_xp_button.collidepoint(mouse_pos):
+                            if not isinstance(battle_pass_xp, (int, float)):
+                                battle_pass_xp = 0
+                            battle_pass_xp = clamp_battle_pass_xp(
+                                int(battle_pass_xp) + 100,
+                                battle_pass_claimed_rewards,
+                                used_stars,
+                            )
+                            if current_account_index is not None:
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items,
+                                    capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                    bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                    gemme_poche, used_stars, accounts,
+                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                )
                         else:
                             # Vérifier si on clique sur une récompense
                             REWARD_LEVELS_PACOINS = {1: 300, 5: 300, 7: 300, 9: 300, 11: 300, 15: 300, 18: 300, 22: 300, 25: 300, 28: 1000, 29: 300}
@@ -8764,7 +8781,7 @@ def main():
             battle_pass_level = (battle_pass_xp // XP_PER_LEVEL) + 1
             battle_pass_xp_current_level = battle_pass_xp % XP_PER_LEVEL
             battle_pass_xp_needed = XP_PER_LEVEL
-            passe_retour_button, passe_reward_rects, passe_arrow_button = draw_passe_menu(screen, battle_pass_level, battle_pass_xp_current_level, battle_pass_xp_needed, battle_pass_claimed_rewards, jeton_poche, crown_poche, gemme_poche, used_stars, passe_scroll_offset)
+            passe_retour_button, passe_gain_xp_button, passe_reward_rects, passe_arrow_button = draw_passe_menu(screen, battle_pass_level, battle_pass_xp_current_level, battle_pass_xp_needed, battle_pass_claimed_rewards, jeton_poche, crown_poche, gemme_poche, used_stars, passe_scroll_offset)
             # Dessiner les animations de récompenses par-dessus le menu
             draw_reward_animation(screen, reward_animations)
         elif current_state == PASSE_PLUS_MENU:

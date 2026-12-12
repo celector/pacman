@@ -497,6 +497,15 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
         if star_rect and reward_state == "claimable":
             reward_rects.append(("star", star_rect, level))
     
+    # Bouton pour gagner 100 XP (en bas à droite)
+    gain_xp_button = pygame.Rect(WINDOW_WIDTH - 200, WINDOW_HEIGHT - 60, 180, 50)
+    pygame.draw.rect(screen, (0, 200, 0), gain_xp_button)  # Vert
+    pygame.draw.rect(screen, WHITE, gain_xp_button, 3)
+    font_gain_xp = pygame.font.Font(None, 32)
+    gain_xp_text = font_gain_xp.render("+100 XP", True, WHITE)
+    gain_xp_text_rect = gain_xp_text.get_rect(center=gain_xp_button.center)
+    screen.blit(gain_xp_text, gain_xp_text_rect)
+
     # Flèche vers la droite pour aller au pass +
     arrow_button = pygame.Rect(WINDOW_WIDTH - 110, WINDOW_HEIGHT // 2 - 50 + 100, 100, 100)
     pygame.draw.rect(screen, (100, 100, 100), arrow_button)
@@ -513,7 +522,7 @@ def draw_passe_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_x
     ]
     pygame.draw.polygon(screen, WHITE, arrow_points)
     
-    return retour_button, reward_rects, arrow_button
+    return retour_button, gain_xp_button, reward_rects, arrow_button
 
 def draw_passe_plus_menu(screen, battle_pass_level=1, battle_pass_xp=0, battle_pass_xp_needed=100, claimed_rewards=None, jeton_poche=0, crown_poche=0, gemme_poche=0, used_stars=None, scroll_offset=0, pass_plus_purchased=False):
     """Dessine le menu du passe de combat + (premium) - mêmes récompenses que le pass normal"""
