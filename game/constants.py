@@ -80,26 +80,45 @@ def _hexagon_points(cx, cy, radius):
         pts.append((cx + radius * math.cos(ang), cy + radius * math.sin(ang)))
     return pts
 
+_MUNCHER_SURF_CACHE = {}
+
 def draw_muncher_body(screen, cx, cy, radius, color=None, direction=(1, 0), mouth_open=True, bg=None):
-    """Joueur : hexagone jaune (pas la silhouette Pac-Man ronde)."""
+    """Joueur : hexagone avec bouche découpée en transparence (laisse voir le vrai fond)."""
     if color is None:
         color = YELLOW
-    if bg is None:
-        bg = BLACK
     r = max(4, int(radius))
-    pts = _hexagon_points(cx, cy, r)
-    pygame.draw.polygon(screen, color, pts)
-    pygame.draw.polygon(screen, MUNCHER_TEAL_DARK, pts, 2)
-    eye_ox = int(r * 0.22)
-    eye_oy = -int(r * 0.18)
-    pygame.draw.circle(screen, WHITE, (int(cx + eye_ox), int(cy + eye_oy)), max(2, r // 5))
-    pygame.draw.circle(screen, BLACK, (int(cx + eye_ox + 1), int(cy + eye_oy)), max(1, r // 9))
-    if mouth_open and direction != (0, 0):
-        dx, dy = direction
-        tip = (cx + dx * r * 0.95, cy + dy * r * 0.95)
-        perp = (-dy * max(2, r // 2), dx * max(2, r // 2))
-        mouth = [(cx, cy), (tip[0] + perp[0], tip[1] + perp[1]), (tip[0] - perp[0], tip[1] - perp[1])]
-        pygame.draw.polygon(screen, bg, mouth)
+    col_key = tuple(color[:3]) if isinstance(color, (list, tuple)) else YELLOW
+    dir_key = (int(direction[0]), int(direction[1])) if direction else (0, 0)
+    mouth_key = bool(mouth_open) and dir_key != (0, 0)
+    cache_key = (r, col_key, dir_key, mouth_key)
+    surf = _MUNCHER_SURF_CACHE.get(cache_key)
+    if surf is None:
+        half = r + 4
+        size = half * 2
+        surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        pts = _hexagon_points(half, half, r)
+        pygame.draw.polygon(surf, col_key, pts)
+        pygame.draw.polygon(surf, MUNCHER_TEAL_DARK, pts, 2)
+        if mouth_key:
+            dx, dy = dir_key
+            tip = (half + dx * r * 1.2, half + dy * r * 1.2)
+            perp = (-dy * max(3, int(r * 0.52)), dx * max(3, int(r * 0.52)))
+            mouth = [(half, half), (tip[0] + perp[0], tip[1] + perp[1]), (tip[0] - perp[0], tip[1] - perp[1])]
+            # Découpe transparente (alpha = 0) pour ne jamais dessiner de noir sur le fond
+            pygame.draw.polygon(surf, (0, 0, 0, 0), mouth)
+        eye_ox = int(r * 0.20) * (-1 if dir_key[0] < 0 else 1)
+        eye_oy = -int(r * 0.30)
+        if dir_key == (0, -1):
+            eye_ox, eye_oy = int(r * 0.28), int(r * 0.12)
+        elif dir_key == (0, 1):
+            eye_ox, eye_oy = int(r * 0.28), -int(r * 0.18)
+        pygame.draw.circle(surf, WHITE, (half + eye_ox, half + eye_oy), max(2, r // 5))
+        pygame.draw.circle(surf, BLACK, (half + eye_ox + (-1 if dir_key[0] < 0 else 1), half + eye_oy), max(1, r // 9))
+        if len(_MUNCHER_SURF_CACHE) > 256:
+            _MUNCHER_SURF_CACHE.clear()
+        _MUNCHER_SURF_CACHE[cache_key] = surf
+    half = surf.get_width() // 2
+    screen.blit(surf, (int(cx) - half, int(cy) - half))
 
 def draw_hunter_body(screen, cx, cy, radius, color, eyes_only=False, show_eyes=True, walk_phase=None):
     """Fantôme classique (dôme + jupe ondulée) — silhouette ≠ hexagone joueur."""
