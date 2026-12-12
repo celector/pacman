@@ -159,6 +159,22 @@ def touch_account_last_used(accounts, account_index):
     accounts[account_index]["last_used"] = datetime.now().timestamp()
     save_accounts_data(accounts)
 
+def start_menu_profile_hit(entry, pos):
+    """True si le clic touche le badge (cercle) ou la zone du nom — pas l'écart entre comptes."""
+    if not entry or entry[0] != "profile":
+        return False
+    mx, my = pos
+    meta = entry[3] if len(entry) > 3 else None
+    if meta:
+        cx, cy, r, _slot_w = meta
+        if (mx - cx) * (mx - cx) + (my - cy) * (my - cy) <= (r + 1) * (r + 1):
+            return True
+        # Bande du nom juste sous le cercle, largeur = diamètre
+        name_top = cy + r + 4
+        name_band = pygame.Rect(cx - r, name_top, r * 2, max(12, entry[1].bottom - name_top))
+        return name_band.collidepoint(mx, my)
+    return entry[1].collidepoint(pos)
+
 def _start_menu_metrics(profile_count, include_plus=True):
     """Taille de la grille de comptes. profile_count ne compte pas le bouton +."""
     margin_x = 12
@@ -230,12 +246,14 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         name_y = circle_y + circle_radius + 8
         screen.blit(name_text, (name_x, name_y))
 
-        rect_padding = max(8, min(16, slot_w // 8))
+        # Hitbox serrée (badge + nom) : ne doit pas déborder sur le slot voisin
+        hit_w = min(max(24, slot_w - 8), circle_radius * 2 + 4)
+        name_h = name_text.get_height()
         profile_rect = pygame.Rect(
-            circle_x - circle_radius - rect_padding,
-            circle_y - circle_radius - rect_padding,
-            circle_radius * 2 + rect_padding * 2,
-            circle_radius * 2 + rect_padding * 2 + name_text.get_height() + 12,
+            circle_x - hit_w // 2,
+            circle_y - circle_radius - 2,
+            hit_w,
+            circle_radius * 2 + 4 + name_h + 6,
         )
         profile_rects.append(("profile", profile_rect, i, (circle_x, circle_y, circle_radius, slot_w)))
 

@@ -390,6 +390,7 @@ from game.account_ui import (
     get_avatar_menu_rects,
     get_name_input_rect,
     is_playable_account,
+    start_menu_profile_hit,
     touch_account_last_used,
 )
 from game.community_bots import ensure_community_bots, tick_community_bots
@@ -2025,11 +2026,11 @@ def main():
                         and account_tuto_focus is not None
                     ):
                         on_new_account = False
-                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
+                        for entry in start_profile_rects:
                             if (
-                                rect_type == "profile"
-                                and account_idx == account_tuto_focus
-                                and rect.collidepoint(mouse_pos)
+                                entry[0] == "profile"
+                                and entry[2] == account_tuto_focus
+                                and start_menu_profile_hit(entry, mouse_pos)
                             ):
                                 on_new_account = True
                                 break
@@ -2053,10 +2054,10 @@ def main():
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Vérifier si on clique sur un compte pour commencer l'appui long
                         account_clicked = False
-                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
-                            if rect_type == "profile" and rect.collidepoint(mouse_pos):
+                        for entry in start_profile_rects:
+                            if start_menu_profile_hit(entry, mouse_pos):
                                 # Sélectionner le compte
-                                account_long_press_index = account_idx
+                                account_long_press_index = entry[2]
                                 account_long_press_timer = 0
                                 account_clicked = True
                                 break
@@ -2248,6 +2249,38 @@ def main():
                         }
                         if dest in shop_dest:
                             current_state = shop_dest[dest]
+                        continue
+
+                    if gameplay_tuto.is_page_tour() and current_state in (
+                        INVENTAIRE, POCHE, DAILY_REWARD_MENU, DAILY_QUESTS_MENU,
+                    ):
+                        page_res = gameplay_tuto.consume_page_tour(mouse_pos)
+                        if page_res == "claim_daily" and can_claim_daily_reward(last_daily_reward_date):
+                            daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
+                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                daily_kind, jeton_poche, crown_poche, gemme_poche,
+                                owned_skins, accounts, current_account_index,
+                            )
+                            login_streak, streak_claimed_milestones = advance_login_streak_on_daily_claim(
+                                last_daily_reward_date, login_streak, streak_claimed_milestones
+                            )
+                            last_daily_reward_date = get_today_date_str()
+                            last_login_date = last_daily_reward_date
+                            reroll_daily_reward(accounts, current_account_index)
+                            play_game_sfx("reward_chest")
+                            push_starr_reward(reward_animations, prize_text, prize_color)
+                            if current_account_index is not None:
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items,
+                                    capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                    bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                    gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
+                                    used_stars_plus, pass_plus_purchased, last_daily_reward_date,
+                                    login_streak, last_login_date, streak_claimed_milestones,
+                                    game_character, owned_skins, owned_accessories, equipped_accessories,
+                                )
+                        if page_res in ("menu", "claim_daily"):
+                            current_state = MENU
                         continue
 
                     if current_state == START_MENU and delete_confirmation_step == 0:
@@ -3240,6 +3273,19 @@ def main():
                                 if tour_res == "open_shop":
                                     overflow_menu_open = False
                                     current_state = SHOP
+                                elif tour_res == "open_inventaire":
+                                    overflow_menu_open = False
+                                    inventaire_before_game = False
+                                    current_state = INVENTAIRE
+                                elif tour_res == "open_poche":
+                                    overflow_menu_open = False
+                                    current_state = POCHE
+                                elif tour_res == "open_rewards":
+                                    overflow_menu_open = False
+                                    current_state = DAILY_REWARD_MENU
+                                elif tour_res == "open_defis":
+                                    overflow_menu_open = False
+                                    current_state = DAILY_QUESTS_MENU
                                 elif tour_res == "open_play":
                                     overflow_menu_open = False
                                     current_state = PLAY_MODE_MENU
@@ -6055,8 +6101,9 @@ def main():
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Clic droit sur un compte : modifier fond / avatar / nom
                         mouse_pos = event.pos
-                        for rect_type, rect, account_idx, *_rest in start_profile_rects:
-                            if rect_type == "profile" and rect.collidepoint(mouse_pos):
+                        for entry in start_profile_rects:
+                            if start_menu_profile_hit(entry, mouse_pos):
+                                account_idx = entry[2]
                                 if 0 <= account_idx < len(accounts):
                                     clear_reward_animations(reward_animations, achievement_toasts)
                                     account = accounts[account_idx]
@@ -6284,6 +6331,15 @@ def main():
                         tour_res = gameplay_tuto.handle_menu_tour_advance()
                         if tour_res == "open_shop":
                             current_state = SHOP
+                        elif tour_res == "open_inventaire":
+                            inventaire_before_game = False
+                            current_state = INVENTAIRE
+                        elif tour_res == "open_poche":
+                            current_state = POCHE
+                        elif tour_res == "open_rewards":
+                            current_state = DAILY_REWARD_MENU
+                        elif tour_res == "open_defis":
+                            current_state = DAILY_QUESTS_MENU
                         elif tour_res == "open_play":
                             current_state = PLAY_MODE_MENU
                     continue
@@ -6304,6 +6360,38 @@ def main():
                         }
                         if dest in shop_dest:
                             current_state = shop_dest[dest]
+                    continue
+                if gameplay_tuto.is_page_tour() and current_state in (
+                    INVENTAIRE, POCHE, DAILY_REWARD_MENU, DAILY_QUESTS_MENU,
+                ):
+                    if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                        page_res = gameplay_tuto.consume_page_tour()
+                        if page_res == "claim_daily" and can_claim_daily_reward(last_daily_reward_date):
+                            daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
+                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                daily_kind, jeton_poche, crown_poche, gemme_poche,
+                                owned_skins, accounts, current_account_index,
+                            )
+                            login_streak, streak_claimed_milestones = advance_login_streak_on_daily_claim(
+                                last_daily_reward_date, login_streak, streak_claimed_milestones
+                            )
+                            last_daily_reward_date = get_today_date_str()
+                            last_login_date = last_daily_reward_date
+                            reroll_daily_reward(accounts, current_account_index)
+                            play_game_sfx("reward_chest")
+                            push_starr_reward(reward_animations, prize_text, prize_color)
+                            if current_account_index is not None:
+                                auto_save_account_data(
+                                    current_account_index, pouvoir_items, gadget_items, objet_items,
+                                    capacite_items, inventaire_items, jeton_poche, crown_poche,
+                                    bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards,
+                                    gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards,
+                                    used_stars_plus, pass_plus_purchased, last_daily_reward_date,
+                                    login_streak, last_login_date, streak_claimed_milestones,
+                                    game_character, owned_skins, owned_accessories, equipped_accessories,
+                                )
+                        if page_res in ("menu", "claim_daily"):
+                            current_state = MENU
                     continue
                 if current_state in (MENU, CREATIVE_MENU) and event.unicode:
                     hector_code_buffer, hector_done = feed_hector_secret(hector_code_buffer, event.unicode)
@@ -9006,6 +9094,11 @@ def main():
                 account_index=current_account_index,
             )
             draw_reward_animation(screen, reward_animations)
+            _dq_claim_rects = [rect for _, rect in (daily_quests_ui_cache or {}).get("claim_buttons") or []]
+            _dq_bonus = (daily_quests_ui_cache or {}).get("bonus_button")
+            if _dq_bonus is not None:
+                _dq_claim_rects.append(_dq_bonus)
+            gameplay_tuto.draw_page_tour_overlay(screen, defis_claim_rects=_dq_claim_rects)
         elif current_state == DAILY_REWARD_MENU:
             daily_retour_button, daily_claim_button, _, _ = draw_rewards_menu(
                 screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked,
@@ -9013,6 +9106,10 @@ def main():
                 streak_page=rewards_streak_page,
             )
             draw_reward_animation(screen, reward_animations)
+            gameplay_tuto.draw_page_tour_overlay(
+                screen,
+                claim_button=daily_claim_button or REWARDS_DAILY_CLAIM,
+            )
             
             # Afficher la boîte de dialogue de confirmation si nécessaire
             if delete_confirmation_step > 0 and account_to_delete is not None and account_to_delete < len(accounts):
@@ -9043,6 +9140,7 @@ def main():
             retour_button, button1, button2, button3, button4 = draw_difficulty(screen)
         elif current_state == POCHE:
             draw_poche(screen, crown_poche, jeton_poche, gemme_poche)
+            gameplay_tuto.draw_page_tour_overlay(screen)
         elif current_state == BOUTIQUE:
             boutique_retour_button, boutique_exchange1_button, boutique_exchange2_button, boutique_exchange3_button = draw_boutique(screen, jeton_poche, crown_poche, gemme_poche)
             gameplay_tuto.draw_shop_page_overlay(screen, boutique_retour_button)
@@ -9074,6 +9172,7 @@ def main():
                 pygame.draw.rect(screen, WHITE, preview_rect, 2)
                 draw_item_icon(screen, item_data.get('type'), preview_rect)
             gameplay_tuto.draw_inventaire_overlay(screen, inventaire_start_button)
+            gameplay_tuto.draw_page_tour_overlay(screen, inventaire_slots=inventaire_slots)
         elif current_state == GAME:
             # Dessiner le jeu
             screen.fill(BLACK)
