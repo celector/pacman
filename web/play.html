@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#071018" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Eaterman" />
+  <meta name="description" content="Joue à Eaterman sur PC ou mobile." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Sora:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="play.css" />
+  <title>Eaterman — Jouer</title>
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <a class="bar__brand" href="index.html">Eaterman</a>
+      <div class="bar__stats">
+        <span>Score <strong id="score">0</strong></span>
+        <span>Vies <strong id="lives">3</strong></span>
+      </div>
+      <div class="bar__actions">
+        <button type="button" class="btn" id="btn-install" hidden>Installer l'app</button>
+        <button type="button" class="btn btn--primary" id="btn-restart">Rejouer</button>
+      </div>
+    </header>
+
+    <div class="stage-wrap">
+      <canvas id="game" width="420" height="420" aria-label="Labyrinthe Eaterman"></canvas>
+      <div class="overlay" id="overlay">
+        <div>
+          <h1 id="overlay-title">Eaterman</h1>
+          <p id="overlay-text">Mange les orbes. Évite les fantômes. Flèches ou pad.</p>
+          <button type="button" class="btn btn--primary" id="btn-start">Jouer</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pad" aria-label="Contrôles">
+      <button type="button" class="up" data-dir="up" aria-label="Haut">▲</button>
+      <button type="button" class="left" data-dir="left" aria-label="Gauche">◀</button>
+      <button type="button" class="right" data-dir="right" aria-label="Droite">▶</button>
+      <button type="button" class="down" data-dir="down" aria-label="Bas">▼</button>
+    </div>
+  </div>
+  <script src="play.js"></script>
+</body>
+</html>

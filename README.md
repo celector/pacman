@@ -16,17 +16,15 @@ Pour lancer le jeu :
 python pacman.py
 ```
 
-## Site web
+## Site web / app
 
-Vitrine du jeu dans `web/`. Le bouton **Lancer le jeu** installe les dépendances puis démarre Eaterman.
+Site + mini-jeu jouable + PWA installable (PC / mobile) dans `web/`.
 
-```bash
-python serve_site.py
-```
+- En ligne : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/index.html`
+- Jouer : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/play.html`
+- Sur l'autre appareil : ouvrir le lien → **Installer l'app** / « Sur l'écran d'accueil »
 
-- Local : `http://127.0.0.1:8765/`
-- Autre appareil (même Wi‑Fi) : `http://<IP-de-ce-PC>:8765/`
-- Le jeu s'ouvre sur le PC qui exécute `serve_site.py`
+En local (dev) : `python serve_site.py` puis `http://127.0.0.1:8765/`
 
 ## Contrôles
 

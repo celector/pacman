@@ -3,10 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="description" content="Eaterman — labyrinthe, orbes et fantômes. Un jeu Python/Pygame plein d'énergie." />
+  <meta name="description" content="Eaterman — labyrinthe, orbes et fantômes. Joue et installe l'app sur PC ou mobile." />
   <meta name="theme-color" content="#071018" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Eaterman" />
   <title>Eaterman</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -17,7 +22,7 @@
     <a class="top__brand" href="#top">Eaterman</a>
     <nav class="top__nav" aria-label="Principal">
       <a href="#modes">Modes</a>
-      <a href="#jouer">Jouer</a>
+      <a href="play.html">Jouer</a>
     </nav>
   </header>
 
@@ -31,12 +36,12 @@
       <div class="hero__copy">
         <p class="hero__brand">Eaterman</p>
         <h1 class="hero__title">Mange. Fuis. Survive.</h1>
-        <p class="hero__lead">Un labyrinthe pixel où le Muncher chase les orbes pendant que les fantômes ferment la nasse.</p>
+        <p class="hero__lead">Joue dans le navigateur, puis installe l'app sur ton téléphone ou un autre PC.</p>
         <div class="hero__actions">
-          <button type="button" class="btn btn--primary" data-launch>Lancer le jeu</button>
-          <a class="btn btn--ghost" href="#modes">Voir les modes</a>
+          <a class="btn btn--primary" href="play.html">Jouer maintenant</a>
+          <button type="button" class="btn btn--ghost" id="btn-install" hidden>Installer l'app</button>
         </div>
-        <p class="launch-status" data-launch-status hidden></p>
+        <p class="launch-status" id="install-hint">Sur mobile : menu du navigateur → « Sur l'écran d'accueil » / « Installer l'app ».</p>
       </div>
       <div class="hero__chase" aria-hidden="true">
         <span class="dot"></span>
@@ -80,35 +85,35 @@
       </div>
       <div class="features__grid">
         <article>
-          <h3>Boutique &amp; récompenses</h3>
-          <p>Avatars, polices et accessoires à débloquer au fil des parties.</p>
+          <h3>App installable</h3>
+          <p>Ajoute Eaterman sur l'écran d'accueil Android, iPhone ou un autre PC.</p>
         </article>
         <article>
           <h3>Mobile &amp; PC</h3>
-          <p>Joystick tactile ou clavier : le layout s'adapte dès le lancement.</p>
+          <p>Pad tactile, swipe ou clavier : ça marche hors de ce PC.</p>
         </article>
         <article>
-          <h3>Sons générés</h3>
-          <p>Musiques et effets pixel créés à la volée pour coller à l'ambiance arcade.</p>
+          <h3>Hors ligne</h3>
+          <p>Une fois installée, l'app garde le labyrinthe même sans réseau.</p>
         </article>
       </div>
     </section>
 
     <section class="play" id="jouer">
       <div class="play__panel">
-        <h2>Prêt à croquer le labyrinthe ?</h2>
-        <p>Un clic installe les dépendances puis ouvre Eaterman sur le PC qui héberge le site.</p>
-        <button type="button" class="btn btn--primary" data-launch>Installer et lancer</button>
-        <p class="launch-status" data-launch-status hidden></p>
-        <pre class="play__code" tabindex="0"><code>python serve_site.py
-# puis ouvre http://127.0.0.1:8765/ (ou l'IP du PC sur le Wi‑Fi)</code></pre>
-        <p class="play__note">Nécessite Python 3. Manuellement : <code>pip install -r requirements.txt</code> puis <code>python pacman.py</code>. Dépôt : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
+        <h2>Sur un autre appareil</h2>
+        <p>Ouvre le lien, joue, puis installe l'application — pas besoin de ce PC.</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="play.html">Ouvrir le jeu</a>
+          <button type="button" class="btn btn--ghost" id="btn-install-2" hidden>Installer l'app</button>
+        </div>
+        <p class="play__note">Version complète Python (Pygame) : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
       </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p><span class="foot__brand">Eaterman</span> — jeu de labyrinthe en Python &amp; Pygame</p>
+    <p><span class="foot__brand">Eaterman</span> — jeu de labyrinthe, web &amp; Pygame</p>
   </footer>
 
   <script src="script.js"></script>
