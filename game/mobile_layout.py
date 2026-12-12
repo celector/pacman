@@ -247,6 +247,21 @@ def preview_panel_rect():
     return pygame.Rect(margin, top, WINDOW_WIDTH - margin * 2, WINDOW_HEIGHT - top - 58)
 
 
+def _fit_game_rect(area):
+    """Rect letterbox (scale uniforme) pour coller le jeu dans la zone photo."""
+    if area.width <= 0 or area.height <= 0:
+        return pygame.Rect(area)
+    scale = min(area.width / WINDOW_WIDTH, area.height / WINDOW_HEIGHT)
+    w = max(1, int(round(WINDOW_WIDTH * scale)))
+    h = max(1, int(round(WINDOW_HEIGHT * scale)))
+    return pygame.Rect(
+        area.x + (area.width - w) // 2,
+        area.y + (area.height - h) // 2,
+        w,
+        h,
+    )
+
+
 def game_to_preview(preview_rect, game_pos):
     x = preview_rect.x + game_pos[0] * preview_rect.width / WINDOW_WIDTH
     y = preview_rect.y + game_pos[1] * preview_rect.height / WINDOW_HEIGHT
@@ -263,31 +278,41 @@ def preview_to_game(preview_rect, screen_pos):
 
 def scale_rect_to_preview(preview_rect, game_rect):
     x, y = game_to_preview(preview_rect, (game_rect.x, game_rect.y))
-    w = game_rect.width * preview_rect.width / WINDOW_WIDTH
-    h = game_rect.height * preview_rect.height / WINDOW_HEIGHT
-    return pygame.Rect(int(x), int(y), max(1, int(w)), max(1, int(h)))
+    # Scale uniforme (même facteur X/Y) pour des hitboxes carrées/rondes correctes
+    scale = preview_rect.width / WINDOW_WIDTH
+    w = game_rect.width * scale
+    h = game_rect.height * scale
+    return pygame.Rect(int(round(x)), int(round(y)), max(1, int(round(w))), max(1, int(round(h))))
 
 
 def draw_mobile_controls_photo(screen, layout, selected=None):
     """Dessine la photo niveau 1 + contrôles éditables. Retourne infos hit."""
-    _ = selected  # conservé pour compat (plus de cadre de sélection)
+    _ = selected
     layout = normalize_mobile_layout(layout)
     panel = preview_panel_rect()
     pygame.draw.rect(screen, (12, 16, 28), panel, border_radius=12)
-    pygame.draw.rect(screen, (180, 200, 255), panel, 2, border_radius=12)
+    pygame.draw.rect(screen, (80, 100, 140), panel, 2, border_radius=12)
 
-    inner = panel.inflate(-8, -8)
+    area = panel.inflate(-8, -8)
+    inner = _fit_game_rect(area)
     photo = _level1_preview_surface()
     scaled = pygame.transform.smoothscale(photo, (inner.width, inner.height))
     screen.blit(scaled, inner.topleft)
 
-    # Joystick
-    jx, jy = game_to_preview(inner, (layout["joystick_x"], layout["joystick_y"]))
-    jr = layout["joystick_radius"] * inner.width / WINDOW_WIDTH
-    draw_joystick_widget(screen, (jx, jy), max(16, jr))
-    joy_bounds = scale_rect_to_preview(inner, joystick_bounds(layout))
+    scale = inner.width / WINDOW_WIDTH
 
-    # Gadget
+    # Joystick — hitbox = cercle réellement dessiné (pas un rectangle étiré)
+    jx, jy = game_to_preview(inner, (layout["joystick_x"], layout["joystick_y"]))
+    jr = max(16, layout["joystick_radius"] * scale)
+    draw_joystick_widget(screen, (jx, jy), jr)
+    joy_bounds = pygame.Rect(
+        int(round(jx - jr)),
+        int(round(jy - jr)),
+        max(1, int(round(jr * 2))),
+        max(1, int(round(jr * 2))),
+    )
+
+    # Gadget — même scale uniforme
     gad = scale_rect_to_preview(inner, gadget_bounds(layout))
     draw_gadget_widget(screen, gad)
 
