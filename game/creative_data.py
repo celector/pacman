@@ -1465,6 +1465,37 @@ def find_creative_spawn(maze, ghosts=None, spawn=None):
                 return x, y
     return 10, 15
 
+def find_creative_exit_portal(maze):
+    """Première case portail de sortie posée dans le labyrinthe, ou None."""
+    if not maze:
+        return None
+    for y, row in enumerate(maze):
+        for x, cell in enumerate(row):
+            if cell == CREATIVE_TILE_EXIT:
+                return (x, y)
+    return None
+
+def clear_other_creative_exit_portals(maze, keep_xy):
+    """Garantit un seul portail de sortie (garde keep_xy)."""
+    if not maze or keep_xy is None:
+        return
+    kx, ky = keep_xy
+    for y, row in enumerate(maze):
+        for x, cell in enumerate(row):
+            if cell == CREATIVE_TILE_EXIT and (x, y) != (kx, ky):
+                maze[y][x] = CREATIVE_TILE_PATH
+
+def arm_creative_exit_portal(maze):
+    """Retire les portails du labyrinthe (ils n'apparaissent qu'après les pastilles) et renvoie la position prévue."""
+    planned = find_creative_exit_portal(maze)
+    if not maze:
+        return planned
+    for y, row in enumerate(maze):
+        for x, cell in enumerate(row):
+            if cell == CREATIVE_TILE_EXIT:
+                maze[y][x] = CREATIVE_TILE_PATH
+    return planned
+
 def creative_screen_to_cell(mouse_x, mouse_y, tools_open=False, levels_open=False):
     if pygame.Rect(*CREATIVE_RETOUR_RECT).collidepoint(mouse_x, mouse_y):
         return None

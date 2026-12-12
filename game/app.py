@@ -199,6 +199,7 @@ from game.creative_data import (
     CREATIVE_GHOST_TOOLS,
     CREATIVE_LEVEL_NAME_MAX,
     CREATIVE_TILE_DOT,
+    CREATIVE_TILE_EXIT,
     CREATIVE_TILE_PACGOMME,
     CREATIVE_TILE_PATH,
     CREATIVE_TILE_WALL,
@@ -211,7 +212,9 @@ from game.creative_data import (
     CREATIVE_TOOL_SPAWN,
     append_ghost_path_cell,
     apply_creative_gravity_step,
+    arm_creative_exit_portal,
     build_creative_ghosts,
+    clear_other_creative_exit_portals,
     creative_gravity_interval_frames,
     creative_maze_has_collectible,
     creative_screen_to_cell,
@@ -865,6 +868,7 @@ def main():
     equipped_accessories = {"lunette": None, "casquette": None, "pistolet": None, "saisonnier": None}
     creative_maze, creative_ghosts, creative_spawn, creative_teleports, creative_gravity, creative_player_teleports, creative_player_gravity, creative_player_immortality = load_creative_level(None)
     creative_editor_tool = CREATIVE_TILE_WALL
+    creative_planned_exit = None
     creative_teleport_cooldown = 0
     creative_player_teleport_cooldown = 0
     creative_gravity_timer = 0
@@ -959,6 +963,7 @@ def main():
         nonlocal mur_pos, portal1_pos, portal2_pos, pacman_last_pos, level
         nonlocal creative_teleport_cooldown, creative_player_teleport_cooldown
         nonlocal creative_gravity_timer, creative_player_gravity_timer
+        nonlocal creative_planned_exit
         if not (0 <= floor_index < len(creative_play_floors)):
             return False
         parsed = parse_creative_level_payload(creative_play_floors[floor_index])
@@ -967,6 +972,7 @@ def main():
         apply_creative_payload_tuple(parsed)
         creative_play_floor_index = floor_index
         maze = [row[:] for row in creative_maze]
+        creative_planned_exit = arm_creative_exit_portal(maze)
         spawn_x, spawn_y = find_creative_spawn(maze, creative_ghosts, creative_spawn)
         pacman = Pacman(spawn_x, spawn_y)
         ghosts = build_creative_ghosts(maze, creative_ghosts)
@@ -1067,6 +1073,7 @@ def main():
         nonlocal is_adventure_mode, is_creative_mode, current_state, creative_teleport_cooldown
         nonlocal creative_gravity_timer, creative_player_teleport_cooldown, creative_player_gravity_timer
         nonlocal creative_game_return_state, creative_rewards_enabled, lives_lost_this_level
+        nonlocal creative_planned_exit
         creative_game_return_state = return_state or CREATIVE_EDITOR
         # Récompenses seulement pour les maps téléchargées (pas le test éditeur)
         creative_rewards_enabled = creative_game_return_state in (
@@ -1077,6 +1084,7 @@ def main():
         sync_player_immortality_from_text()
         prepare_creative_play_floors(floors=floors, start_floor=start_floor)
         maze = [row[:] for row in creative_maze]
+        creative_planned_exit = arm_creative_exit_portal(maze)
         spawn_x, spawn_y = find_creative_spawn(maze, creative_ghosts, creative_spawn)
         pacman = Pacman(spawn_x, spawn_y)
         ghosts = build_creative_ghosts(maze, creative_ghosts)
@@ -1885,6 +1893,8 @@ def main():
                 return spawn
             return (x, y)
         maze[y][x] = tool
+        if tool == CREATIVE_TILE_EXIT:
+            clear_other_creative_exit_portals(maze, (x, y))
         if tool == CREATIVE_TILE_WALL:
             remove_creative_ghost_at(ghosts, x, y)
             if spawn is not None and spawn[0] == x and spawn[1] == y:
@@ -6432,6 +6442,8 @@ def main():
                         creative_editor_tool = CREATIVE_TILE_PACGOMME
                     elif event.key == pygame.K_5:
                         creative_editor_tool = CREATIVE_TOOL_SPAWN
+                    elif event.key == pygame.K_0:
+                        creative_editor_tool = CREATIVE_TILE_EXIT
                     elif event.key == pygame.K_6:
                         creative_editor_tool = CREATIVE_TOOL_GHOST_BLUE
                     elif event.key == pygame.K_7:
@@ -7965,7 +7977,12 @@ def main():
 
                 # Pastilles et pacgommes toutes mangées → le portail apparaît
                 if count_points(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
-                    place_exit_portal(maze, avoid_positions=[(pacman.x, pacman.y)])
+                    preferred_exit = creative_planned_exit if is_creative_mode else None
+                    place_exit_portal(
+                        maze,
+                        avoid_positions=[(pacman.x, pacman.y)],
+                        preferred=preferred_exit,
+                    )
                     play_game_sfx("portal_appear")
                     gameplay_tuto.on_portal_appeared()
                 

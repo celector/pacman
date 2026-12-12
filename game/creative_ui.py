@@ -32,6 +32,7 @@ from game.creative_data import (
     CREATIVE_RETOUR_RECT,
     CREATIVE_TILE_COLORS,
     CREATIVE_TILE_DOT,
+    CREATIVE_TILE_EXIT,
     CREATIVE_TILE_PACGOMME,
     CREATIVE_TILE_PATH,
     CREATIVE_TILE_WALL,
@@ -665,6 +666,7 @@ def get_creative_editor_ui_rects(tools_open=True, levels_open=False, floor_count
             CREATIVE_TILE_DOT,
             CREATIVE_TILE_PACGOMME,
             CREATIVE_TOOL_SPAWN,
+            CREATIVE_TILE_EXIT,
             CREATIVE_TOOL_GHOST_BLUE,
             CREATIVE_TOOL_GHOST_RED,
             CREATIVE_TOOL_GHOST_ORANGE,
@@ -793,6 +795,22 @@ def _creative_editor_board(maze, creative_ghosts, spawn):
             elif tile == CREATIVE_TILE_PACGOMME:
                 center = (rect.centerx, rect.centery)
                 pygame.draw.circle(surf, YELLOW, center, 7)
+            elif tile == CREATIVE_TILE_EXIT:
+                cx, cy = rect.center
+                pygame.draw.circle(surf, (40, 220, 255), (cx, cy), 10, 2)
+                pygame.draw.circle(surf, (120, 255, 255), (cx, cy), 5)
+                pygame.draw.polygon(
+                    surf,
+                    (80, 200, 255),
+                    [
+                        (cx, cy - 8),
+                        (cx + 7, cy - 2),
+                        (cx + 4, cy + 7),
+                        (cx - 4, cy + 7),
+                        (cx - 7, cy - 2),
+                    ],
+                    1,
+                )
     for ghost in creative_ghosts:
         gx, gy = ghost['x'], ghost['y']
         center = (gx * CELL_SIZE + CELL_SIZE // 2, gy * CELL_SIZE + CELL_SIZE // 2)
@@ -894,6 +912,17 @@ def draw_creative_editor(
                 pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
             pygame.draw.polygon(s, YELLOW, pts)
 
+        def _icon_exit(s, r):
+            cx, cy = r.centerx, r.centery
+            pygame.draw.circle(s, (40, 220, 255), (cx, cy), 9, 2)
+            pygame.draw.circle(s, (140, 255, 255), (cx, cy), 4)
+            pygame.draw.polygon(
+                s,
+                (90, 210, 255),
+                [(cx, cy - 7), (cx + 6, cy - 1), (cx + 3, cy + 6), (cx - 3, cy + 6), (cx - 6, cy - 1)],
+                1,
+            )
+
         def _make_ghost_icon(color):
             def _icon(s, r):
                 cx, cy, rad = r.centerx, r.centery, 9
@@ -906,6 +935,7 @@ def draw_creative_editor(
             (CREATIVE_TILE_DOT, "Pastille", (90, 90, 20), _icon_dot),
             (CREATIVE_TILE_PACGOMME, "Orbe", (130, 100, 25), _icon_pg),
             (CREATIVE_TOOL_SPAWN, "Spawn", (180, 140, 20), _icon_spawn),
+            (CREATIVE_TILE_EXIT, "Portail", (20, 90, 130), _icon_exit),
             (CREATIVE_TOOL_GHOST_BLUE, "Bleu", (30, 30, 50), _make_ghost_icon(BLUE)),
             (CREATIVE_TOOL_GHOST_RED, "Rouge", (50, 25, 25), _make_ghost_icon(RED)),
             (CREATIVE_TOOL_GHOST_ORANGE, "Brun", (50, 35, 15), _make_ghost_icon(CREATIVE_GHOST_ORANGE)),
@@ -1228,6 +1258,10 @@ def draw_ghost_path_page(screen, maze, ghost_entry, path):
             elif tile == CREATIVE_TILE_PACGOMME:
                 pygame.draw.rect(screen, BLACK, rect)
                 pygame.draw.circle(screen, YELLOW, rect.center, 4)
+            elif tile == CREATIVE_TILE_EXIT:
+                pygame.draw.rect(screen, BLACK, rect)
+                pygame.draw.circle(screen, (40, 220, 255), rect.center, max(3, preview_cell // 3), 1)
+                pygame.draw.circle(screen, (120, 255, 255), rect.center, max(2, preview_cell // 5))
             else:
                 pygame.draw.rect(screen, (25, 25, 35), rect)
                 pygame.draw.rect(screen, (45, 45, 55), rect, 1)
@@ -1350,6 +1384,10 @@ def draw_world_stats_blank_page(
             elif tile == CREATIVE_TILE_PACGOMME:
                 pygame.draw.rect(screen, BLACK, rect)
                 pygame.draw.circle(screen, YELLOW, rect.center, 4)
+            elif tile == CREATIVE_TILE_EXIT:
+                pygame.draw.rect(screen, BLACK, rect)
+                pygame.draw.circle(screen, (40, 220, 255), rect.center, max(3, preview_cell // 3), 1)
+                pygame.draw.circle(screen, (120, 255, 255), rect.center, max(2, preview_cell // 5))
             else:
                 pygame.draw.rect(screen, BLACK, rect)
 
@@ -1548,6 +1586,10 @@ def draw_sprite_detail_blank_page(screen, maze=None, creative_ghosts=None, selec
             elif tile == CREATIVE_TILE_PACGOMME:
                 pygame.draw.rect(screen, BLACK, rect)
                 pygame.draw.circle(screen, YELLOW, rect.center, 4)
+            elif tile == CREATIVE_TILE_EXIT:
+                pygame.draw.rect(screen, BLACK, rect)
+                pygame.draw.circle(screen, (40, 220, 255), rect.center, max(3, preview_cell // 3), 1)
+                pygame.draw.circle(screen, (120, 255, 255), rect.center, max(2, preview_cell // 5))
             else:
                 pygame.draw.rect(screen, BLACK, rect)
 

@@ -1216,10 +1216,23 @@ def count_pellets(maze):
 def maze_has_exit_portal(maze):
     return any(EXIT_PORTAL_CELL in row for row in maze)
 
-def place_exit_portal(maze, avoid_positions=None):
-    """Place un portail de sortie loin du spawn (si absent)."""
+def place_exit_portal(maze, avoid_positions=None, preferred=None):
+    """Place un portail de sortie (position créative préférée, sinon loin du joueur)."""
     if not maze or maze_has_exit_portal(maze):
         return None
+    if preferred is not None:
+        try:
+            px, py = int(preferred[0]), int(preferred[1])
+        except (TypeError, ValueError, IndexError):
+            px = py = None
+        if (
+            px is not None and py is not None
+            and 0 <= py < len(maze) and 0 <= px < len(maze[0])
+            and maze[py][px] != 1
+        ):
+            maze[py][px] = EXIT_PORTAL_CELL
+            invalidate_maze_layer_cache()
+            return (px, py)
     if avoid_positions is None:
         avoid_positions = [(10, 15)]
     best = None
