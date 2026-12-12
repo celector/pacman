@@ -318,16 +318,17 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
             market_selected_slot, inventaire_items, owned_skins, owned_accessories
         ) else left_panel.bottom - 12
 
-        # Gauche : skins + accessoires
+        # Gauche : skins + accessoires (clippés à l'intérieur du panneau)
         left_items = build_market_left_entries(inventaire_items, owned_skins, owned_accessories, search_q)
+        left_clip = pygame.Rect(left_panel.x + 2, list_top, left_panel.width - 4, max(0, list_bottom - list_top))
+        prev_clip = screen.get_clip()
+        screen.set_clip(left_clip)
 
         for idx, entry in enumerate(left_items):
             key = entry["key"]
             name = entry["label"]
             y = list_top + idx * row_h - market_scroll_left
-            if y + row_h < list_top or y > list_bottom:
-                rect = pygame.Rect(left_panel.x + 8, y, left_panel.width - 16, row_h - 2)
-                vente_item_rects[key] = rect
+            if y + row_h <= list_top or y >= list_bottom:
                 continue
             rect = pygame.Rect(left_panel.x + 8, y, left_panel.width - 16, row_h - 2)
             selected = market_selected_slot == key
@@ -343,7 +344,10 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
             pygame.draw.rect(screen, bg, rect, border_radius=5)
             pygame.draw.rect(screen, (255, 210, 80) if selected else (130, 115, 145), rect, 2 if selected else 1, border_radius=5)
             screen.blit(font_item.render(str(name)[:30], True, WHITE), (rect.x + 6, rect.y + 6))
-            vente_item_rects[key] = rect
+            vis_rect = rect.clip(left_clip)
+            if vis_rect.height > 4:
+                vente_item_rects[key] = vis_rect
+        screen.set_clip(prev_clip)
 
         # Zone prix + bouton vendre
         price_p_rect = price_c_rect = price_g_rect = list_btn = None
@@ -383,9 +387,13 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
             others.append(listing)
 
         right_list_top = right_panel.y + 38
+        right_list_bottom = right_panel.bottom - 8
+        right_clip = pygame.Rect(right_panel.x + 2, right_list_top, right_panel.width - 4, max(0, right_list_bottom - right_list_top))
+        prev_clip = screen.get_clip()
+        screen.set_clip(right_clip)
         for idx, listing in enumerate(others):
             y = right_list_top + idx * 54 - market_scroll_right
-            if y + 50 < right_list_top or y > right_panel.bottom - 8:
+            if y + 50 <= right_list_top or y >= right_list_bottom:
                 continue
             card = pygame.Rect(right_panel.x + 8, y, right_panel.width - 16, 50)
             is_mine = seller_index is not None and listing.get("seller_index") == seller_index
@@ -398,23 +406,30 @@ def draw_skin_menu(screen, active_tab="skin", selected_skin=None, inventaire_ite
             pp = int(listing.get("price_pacoins", 0) or 0)
             pc = int(listing.get("price_crowns", 0) or 0)
             pg = int(listing.get("price_gems", 0) or 0)
-            screen.blit(font_item.render(f"{kind_lbl}: {str(name)[:18]}", True, WHITE), (card.x + 6, card.y + 4))
-            owner_lbl = "toi" if is_mine else str(seller)
-            screen.blit(font_small.render(f"par {owner_lbl}  ·  {pp}p {pc}c {pg}g", True, (220, 200, 165)), (card.x + 6, card.y + 24))
             action_btn = pygame.Rect(card.right - 78, card.y + 10, 70, 30)
+            max_txt_w = max(40, action_btn.x - card.x - 10)
+            title_s = font_item.render(f"{kind_lbl}: {str(name)[:18]}", True, WHITE)
+            screen.blit(title_s, (card.x + 6, card.y + 4), area=pygame.Rect(0, 0, min(title_s.get_width(), max_txt_w), title_s.get_height()))
+            owner_lbl = "toi" if is_mine else str(seller)
+            info_s = font_small.render(f"par {owner_lbl} · {pp}p {pc}c {pg}g", True, (220, 200, 165))
+            screen.blit(info_s, (card.x + 6, card.y + 26), area=pygame.Rect(0, 0, min(info_s.get_width(), max_txt_w), info_s.get_height()))
+            vis_btn = action_btn.clip(right_clip)
             if is_mine:
                 pygame.draw.rect(screen, (200, 65, 65), action_btn, border_radius=5)
                 pygame.draw.rect(screen, (255, 195, 195), action_btn, 1, border_radius=5)
                 cancel_lbl = font_small.render("RETIRER", True, WHITE)
                 screen.blit(cancel_lbl, cancel_lbl.get_rect(center=action_btn.center))
-                market_cancel_rects[listing.get("id")] = action_btn
+                if vis_btn.height > 4:
+                    market_cancel_rects[listing.get("id")] = vis_btn
             else:
                 can_buy = jeton_poche >= pp and crown_poche >= pc and gemme_poche >= pg
                 pygame.draw.rect(screen, (55, 185, 95) if can_buy else (95, 95, 105), action_btn, border_radius=5)
                 pygame.draw.rect(screen, (200, 255, 220) if can_buy else (150, 150, 160), action_btn, 1, border_radius=5)
                 buy_lbl = font_small.render("ACHETER", True, WHITE)
                 screen.blit(buy_lbl, buy_lbl.get_rect(center=action_btn.center))
-                market_buy_rects[listing.get("id")] = action_btn
+                if vis_btn.height > 4:
+                    market_buy_rects[listing.get("id")] = vis_btn
+        screen.set_clip(prev_clip)
 
     # En-tête collé (RETOUR + onglets) translucide sombre harmonisé avec le fond
     header_bar = pygame.Surface((WINDOW_WIDTH, content_top), pygame.SRCALPHA)
