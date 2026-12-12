@@ -374,13 +374,13 @@ def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins
     return jeton_poche + 500, crown_poche, gemme_poche, "500 pacoins", (255, 210, 50)
 
 def push_starr_reward(reward_animations, text, color):
+    """Toast texte seul (pas d'étoile qui vole)."""
     reward_animations.append({
         "text": text,
         "x": WINDOW_WIDTH // 2,
         "y": WINDOW_HEIGHT // 2 - 10,
         "color": color,
         "timer": 0,
-        "style": "starr",
         "font_size": 34,
         "no_grow": True,
     })
