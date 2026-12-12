@@ -428,7 +428,7 @@ class ArenaFighter:
             screen, cx, cy, radius, self.color, direction, self.mouth_open, (0, 0, 0),
         )
         if self.is_player and self.theme and self.theme != "rien":
-            draw_theme(screen, cx, cy, radius, self.theme)
+            draw_theme(screen, cx, cy, radius, self.theme, scale=0.5)
 
     def draw(self, screen, offset_x, offset_y, cell):
         aw = ARENA_W * cell

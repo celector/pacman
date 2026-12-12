@@ -1287,7 +1287,7 @@ def draw_inventaire(screen, crown_poche=0, jeton_poche=0, pouvoir_items=None, in
                 acc_id = equipped_accessories.get(slot)
                 if acc_id:
                     draw_accessory_at(screen, acc_id, pacman_center_x, pacman_center_y, pacman_radius)
-        draw_character_theme(screen, pacman_center_x, pacman_center_y, pacman_radius, character_theme)
+        draw_character_theme(screen, pacman_center_x, pacman_center_y, pacman_radius, character_theme, scale=0.5)
     elif base_skin_id:
         draw_shape_skin(
             screen, base_skin_id, pacman_center_x, pacman_center_y, pacman_radius,

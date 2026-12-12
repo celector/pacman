@@ -1045,6 +1045,14 @@ def main():
                 })
         else:
             current_state = target
+            if show_win_message and target == CREATIVE_EDITOR:
+                reward_animations.append({
+                    'text': "Test réussi ! Retour à l'éditeur",
+                    'x': WINDOW_WIDTH // 2,
+                    'y': 90,
+                    'color': (80, 230, 140),
+                    'timer': 0,
+                })
 
     def start_creative_gameplay(level_name=None, floors=None, start_floor=0, return_state=None):
         nonlocal maze, pacman, ghosts, score, last_bonus_score, game_over, won
@@ -7264,6 +7272,7 @@ def main():
                         next_floor = creative_play_floor_index + 1
                         if next_floor < len(creative_play_floors):
                             if load_creative_play_floor_into_game(next_floor):
+                                play_game_sfx("level_up")
                                 level_transition = True
                                 level_transition_timer = 60
                             else:
@@ -7278,6 +7287,7 @@ def main():
                                 prepare_creative_play_floors(floors=next_floors, start_floor=0)
                                 if load_creative_play_floor_into_game(0):
                                     note_creative_test(next_name)
+                                    play_game_sfx("level_up")
                                     level_transition = True
                                     level_transition_timer = 60
                                 else:
@@ -7292,12 +7302,9 @@ def main():
                             won = True
                             level_transition = False
                             level_transition_timer = 0
-                        if (
-                            won
-                            and current_state == GAME
-                            and is_creative_mode
-                            and creative_game_return_state == CREATIVE_PLAY_MAP_PAGE
-                        ):
+                        # Fin du test / de la map : étage suivant déjà chargé, sinon retour
+                        # à l'écran d'origine (éditeur, communauté, partie…).
+                        if won and current_state == GAME and is_creative_mode:
                             leave_creative_gameplay(show_win_message=True)
                     if count_points(maze) == 0 and portal_level_clear and current_state == GAME and not is_creative_mode:
                         # Portail atteint : passer au niveau suivant (ou victoire)

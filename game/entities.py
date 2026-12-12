@@ -319,7 +319,7 @@ class Pacman:
                 if acc_id:
                     draw_accessory_at(screen, acc_id, center_x, center_y, radius)
 
-        draw_character_theme(screen, center_x, center_y, radius, character_theme)
+        draw_character_theme(screen, center_x, center_y, radius, character_theme, scale=0.5)
         
         # Dessiner la couronne si on en a une
         if has_crown:
@@ -1953,13 +1953,17 @@ def _theme_rays(screen, cx, cy, inner, outer, count, t, speed, color, width=2):
         y2 = cy + math.sin(ang) * outer
         pygame.draw.line(screen, color, (x1, y1), (x2, y2), width)
 
-def draw_character_theme(screen, cx, cy, radius, theme_id):
-    """Aura du perso : un style différent par rang, Ultime à part."""
+def draw_character_theme(screen, cx, cy, radius, theme_id, scale=1.0):
+    """Aura du perso : un style différent par rang, Ultime à part.
+
+    scale < 1 réduit l'empreinte visuelle (ex. 0.5 en partie).
+    """
     if not theme_id or theme_id == THEME_NONE:
         return
     t = pygame.time.get_ticks() / 1000.0
-    r = max(8, int(radius))
-    u = max(2, r // 7)
+    scale = max(0.25, float(scale or 1.0))
+    r = max(5, int(radius * scale))
+    u = max(1, r // 7)
 
     if theme_id == THEME_ULTIME:
         # Comètes en huit, traînée arc-en-ciel

@@ -1247,7 +1247,7 @@ def draw_ghost_hunt(screen, hunt):
             acc_id = hunt.accessories.get(slot)
             if acc_id:
                 p.draw_accessory_at(screen, acc_id, pcx, pcy, pr)
-    p.draw_character_theme(screen, pcx, pcy, pr, hunt.theme)
+    p.draw_character_theme(screen, pcx, pcy, pr, hunt.theme, scale=0.5)
     if hunt.indigestion > 0:
         pygame.draw.circle(screen, (40, 220, 80), (pcx, pcy), pr + 3, 2)
     if hunt.shield > 0:
