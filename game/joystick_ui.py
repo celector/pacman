@@ -152,7 +152,14 @@ class VirtualJoystick:
             ("down", (0, 1)),
         ):
             code = controls.get(action) if isinstance(controls, dict) else None
-            if isinstance(code, int) and 0 <= code < len(keys) and keys[code]:
+            # Les flèches ont des codes > 512 : ne pas filtrer avec len(keys).
+            if not isinstance(code, int):
+                continue
+            try:
+                pressed = bool(keys[code])
+            except (IndexError, TypeError, KeyError):
+                pressed = False
+            if pressed:
                 dx += delta[0]
                 dy += delta[1]
         self.set_from_direction(dx, dy)
