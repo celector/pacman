@@ -185,12 +185,15 @@ def get_previous_shop_event(today=None):
     return get_limited_rotation_slot(today)["prev_event"]
 
 def get_previous_seasonal_skin(today=None):
-    """Skin limité de la saison d'avant (printemps/été/automne/hiver), pas l'actuel.
+    """Skin limité de la saison d'avant — jamais un skin encore en boutique maintenant.
 
-    On remonte la rotation boutique jusqu'au premier skin dont la saison
-    calendaire diffère de celle du limité en cours.
-    Ex. Aurore (hiver) → Cavalier (automne).
+    La boutique peut montrer à la fois le limité de rotation (ex. Aurore) et un
+    événement live (ex. Cavalier / IA échecs / Tour). On remonte la rotation en
+    ignorant tout skin déjà disponible (id ou même nom), puis on prend le
+    premier d'une autre saison calendaire.
+    Ex. boutique = Cavalier+Aurore → Soleil (Canicule), pas Cavalier.
     """
+    today = today or get_shop_reference_date()
     slot = get_limited_rotation_slot(today)
     current = slot.get("skin")
     current_event = slot["event"]
@@ -200,24 +203,48 @@ def get_previous_seasonal_skin(today=None):
         if eid == current_event:
             cur_idx = i
             break
+
+    refresh_live_event_catalog()
+    now_ids = set()
+    now_names = set()
+    for skin in list(_LIVE_SKINS) + list(SEASONAL_SKINS):
+        if not is_shop_item_available(skin, today=today):
+            continue
+        if skin.get("id"):
+            now_ids.add(skin["id"])
+        name = (skin.get("name") or "").strip().lower()
+        if name:
+            now_names.add(name)
+
     n = len(_LIMITED_ROTATION_SCHEDULE)
+
+    def _is_current_shop_skin(skin):
+        if not skin:
+            return True
+        if skin.get("id") in now_ids:
+            return True
+        name = (skin.get("name") or "").strip().lower()
+        return bool(name and name in now_names)
+
     for offset in range(1, n + 1):
         prev_event = _LIMITED_ROTATION_SCHEDULE[(cur_idx - offset) % n][0]
         skin = next((s for s in SEASONAL_SKINS if s.get("event") == prev_event), None)
-        if not skin:
+        if _is_current_shop_skin(skin):
             continue
-        # Même saison calendaire que l'actuel → continuer (ex. 2 hivers d'affilée)
+        # Même saison calendaire que le limité rotation actuel → continuer
         if cur_season and skin.get("season") == cur_season:
             continue
         return skin
-    # Repli : créneau immédiatement précédent
-    prev_event = slot.get("prev_event")
-    if prev_event:
-        for skin in SEASONAL_SKINS:
-            if skin.get("event") == prev_event:
-                return skin
+
+    # Repli : premier skin de rotation pas en boutique
+    for offset in range(1, n + 1):
+        prev_event = _LIMITED_ROTATION_SCHEDULE[(cur_idx - offset) % n][0]
+        skin = next((s for s in SEASONAL_SKINS if s.get("event") == prev_event), None)
+        if skin and not _is_current_shop_skin(skin):
+            return skin
+
     for skin in SEASONAL_SKINS:
-        if skin.get("event") != current_event:
+        if skin.get("event") != current_event and not _is_current_shop_skin(skin):
             return skin
     return SEASONAL_SKINS[0] if SEASONAL_SKINS else None
 
