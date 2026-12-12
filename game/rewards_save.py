@@ -214,7 +214,7 @@ STREAK_SPECIAL_BUNDLES = {
     },
 }
 
-REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin", "argent_infini")
+REWARD_KIND_ORDER = ("pacoins", "couronnes", "gemmes", "skin")
 _SEASONAL_SKIN_IDS = {s["id"] for s in SEASONAL_SKINS}
 
 
@@ -341,9 +341,6 @@ def draw_starr_tap_pips(
             pygame.draw.circle(screen, (255, 252, 230), (cx - 4, cy - 4), max(2, radius // 4))
 
 def _roll_reward_kind(rng):
-    # ~8 % de chance d'argent infini, sinon tirage classique.
-    if rng.random() < 0.08:
-        return "argent_infini"
     kind = rng.choice(("pacoins", "couronnes", "gemmes", "skin"))
     if kind != "skin":
         return kind
@@ -353,7 +350,9 @@ def _roll_reward_kind(rng):
     return "skin:" + rng.choice(skins)["id"]
 
 def _reward_kind_ok(kind):
-    return kind in ("pacoins", "couronnes", "gemmes", "argent_infini") or (
+    if kind == "argent_infini":
+        return False  # plus proposé en récompense
+    return kind in ("pacoins", "couronnes", "gemmes") or (
         isinstance(kind, str) and (kind.startswith("skin:") or kind.startswith("streak_special:"))
     )
 
@@ -378,6 +377,19 @@ def ensure_reward_rolls(accounts, account_index, days=None):
     if not isinstance(rolls, dict):
         rolls = {}
         gd["streak_reward_rolls"] = rolls
+    # Purge les anciens tirages "argent_infini"
+    for key, val in list(rolls.items()):
+        if val != "argent_infini":
+            continue
+        try:
+            day_int = int(key)
+        except (TypeError, ValueError):
+            rolls[key] = "pacoins"
+            continue
+        if streak_special_kind(day_int):
+            rolls[key] = streak_special_kind(day_int)
+        else:
+            rolls[key] = _roll_reward_kind(random.Random(seed + day_int * 97 + 91))
     for day in target_days:
         day_int = int(day)
         key = str(day_int)
@@ -386,11 +398,11 @@ def ensure_reward_rolls(accounts, account_index, days=None):
             # Toujours forcer les jalons spéciaux (J100 / J360 / J500 / J1000).
             rolls[key] = special
             continue
-        if key not in rolls or not _reward_kind_ok(rolls.get(key)):
+        if rolls.get(key) == "argent_infini" or key not in rolls or not _reward_kind_ok(rolls.get(key)):
             rng = random.Random(seed + day_int * 97 + 91)
             rolls[key] = _roll_reward_kind(rng)
     kind = gd.get("daily_reward_kind")
-    if not _reward_kind_ok(kind):
+    if kind == "argent_infini" or not _reward_kind_ok(kind):
         gd["daily_reward_kind"] = _roll_reward_kind(random.Random(seed + 13))
     return gd["daily_reward_kind"], rolls
 
@@ -742,12 +754,6 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
 
     font_retour = pygame.font.Font(None, 36)
     retour_button = draw_retour_button(screen)
-    infinite_rect = get_infinite_money_rect()
-    if not opening:
-        pygame.draw.rect(screen, (180, 40, 55), infinite_rect, border_radius=8)
-        pygame.draw.rect(screen, (255, 210, 90), infinite_rect, 2, border_radius=8)
-        inf_lbl = pygame.font.Font(None, 24).render("Argent infini", True, WHITE)
-        screen.blit(inf_lbl, inf_lbl.get_rect(center=infinite_rect.center))
     bonus_rects = {}
     if hector_bonus_unlocked:
         bonus_rects = get_hector_bonus_rects()

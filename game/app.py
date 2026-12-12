@@ -364,7 +364,6 @@ from game.rewards_save import (
     enqueue_achievement_toast,
     ensure_reward_rolls,
     get_claimable_streak_milestones,
-    get_infinite_money_rect,
     get_streak_nav_rects,
     get_today_date_str,
     grant_account_trophy,
@@ -4208,22 +4207,6 @@ def main():
                             current_star_level = None
                             current_state = STAR_UPGRADE_MENU
                             play_game_sfx("ui_click")
-                        elif get_infinite_money_rect().collidepoint(mouse_pos):
-                            jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
-                                "argent_infini", jeton_poche, crown_poche, gemme_poche,
-                                owned_skins, accounts, current_account_index,
-                            )
-                            play_game_sfx("reward_chest")
-                            push_starr_reward(reward_animations, prize_text, prize_color)
-                            if current_account_index is not None:
-                                auto_save_account_data(
-                                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
-                                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
-                                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
-                                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
-                                    game_character, owned_skins, owned_accessories, equipped_accessories,
-                                )
                         else:
                             bonus_clicked = False
                             for reward_type, rect in bonus_rects.items():
