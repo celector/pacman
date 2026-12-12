@@ -156,6 +156,18 @@ MENU_TOUR_STEPS = (
     "tour_done",
 )
 
+# Rayons du magasin, dans l'ordre du doigt : on entre, puis on ressort.
+SHOP_HUB_ORDER = (
+    "shop_gadget",
+    "shop_pouvoir",
+    "shop_objet",
+    "shop_capacite",
+    "shop_vente",
+    "shop_boutique",
+)
+SHOP_PAGE_OF = {hub: hub + "_in" for hub in SHOP_HUB_ORDER}
+SHOP_HUB_OF_PAGE = {page: hub for hub, page in SHOP_PAGE_OF.items()}
+
 
 class GameplayTutorial:
     """Suite complète du tutoriel avec le doigt : menus -> Niveau 1 -> tour du menu."""
@@ -213,6 +225,15 @@ class GameplayTutorial:
 
     def is_menu_tour(self):
         return self.active and self.phase in MENU_TOUR_STEPS
+
+    def is_shop_tour(self):
+        return self.active and self.phase in (*SHOP_PAGE_OF, *SHOP_HUB_OF_PAGE)
+
+    def is_shop_hub(self):
+        return self.active and self.phase in SHOP_PAGE_OF
+
+    def is_shop_page(self):
+        return self.active and self.phase in SHOP_HUB_OF_PAGE
 
     def _open_tip(self, tip_id, **extra):
         self.seen.add(tip_id)
@@ -360,6 +381,10 @@ class GameplayTutorial:
         if mouse_pos is not None and self.handle_skip_click(mouse_pos):
             return "skipped"
 
+        if self.phase == "tour_magasin":
+            self.phase = SHOP_HUB_ORDER[0]
+            return "open_shop"
+
         idx = MENU_TOUR_STEPS.index(self.phase)
         if self.phase == "tour_done":
             clicked_jeu = mouse_pos is not None and jeu_button is not None and jeu_button.collidepoint(mouse_pos)
@@ -368,6 +393,28 @@ class GameplayTutorial:
 
         self.phase = MENU_TOUR_STEPS[idx + 1]
         return "consumed"
+
+    def consume_shop_navigation(self, mouse_pos=None):
+        """Avance le tour du magasin.
+
+        Retourne le rayon à ouvrir (gadget, pouvoir…), "shop", "menu" ou "skip".
+        None si on n'est pas dans ce tour.
+        """
+        if not self.is_shop_tour():
+            return None
+        if mouse_pos is not None and self.handle_skip_click(mouse_pos):
+            return "skip"
+        if self.phase in SHOP_PAGE_OF:
+            section = self.phase[len("shop_"):]
+            self.phase = SHOP_PAGE_OF[self.phase]
+            return section
+        current_hub = SHOP_HUB_OF_PAGE[self.phase]
+        idx = SHOP_HUB_ORDER.index(current_hub)
+        if idx + 1 >= len(SHOP_HUB_ORDER):
+            self.phase = "tour_inventaire"
+            return "menu"
+        self.phase = SHOP_HUB_ORDER[idx + 1]
+        return "shop"
 
     # --- Rendu sur chaque écran ---
 
@@ -393,7 +440,7 @@ class GameplayTutorial:
         step_map = {
             "tour_magasin": (
                 magasin_button,
-                ["MAGASIN : achète Pouvoirs, Gadgets (Clic gauche),", "Objets et Capacités pour devenir plus fort"],
+                ["On entre dans le MAGASIN", "pour voir chacun de ses boutons"],
             ),
             "tour_inventaire": (
                 inventaire_button,
@@ -429,9 +476,71 @@ class GameplayTutorial:
         subhint = (
             "Clique sur JEU (ou Espace) pour finir"
             if self.phase == "tour_done"
-            else f"Clic ou Espace pour la suite ({idx}/{len(MENU_TOUR_STEPS)})"
+            else (
+                "Clic ou Espace pour entrer"
+                if self.phase == "tour_magasin"
+                else f"Clic ou Espace pour la suite ({idx}/{len(MENU_TOUR_STEPS)})"
+            )
         )
         _draw_finger_spotlight(screen, target, lines, subhint=subhint)
+
+    def draw_shop_hub_overlay(self, screen, buttons):
+        """Doigt sur le rayon du magasin à ouvrir."""
+        self.skip_rect = None
+        if not self.is_shop_hub():
+            return
+        copy = {
+            "shop_gadget": (
+                "gadget",
+                ["GADGET : à activer en jeu avec le clic gauche", "Explosion, tir, portail, piège…"],
+            ),
+            "shop_pouvoir": (
+                "pouvoir",
+                ["POUVOIR : des bonus permanents", "Longue vue, glace, bonne vue…"],
+            ),
+            "shop_objet": (
+                "objet",
+                ["OBJET : à équiper dans l'inventaire", "Armures, flamme, givre, coffres…"],
+            ),
+            "shop_capacite": (
+                "capacite",
+                ["CAPACITÉ : des améliorations à monter", "Bon marché, invincibilité, et les autres"],
+            ),
+            "shop_vente": (
+                "vente",
+                ["VENTE : revends ce que tu n'utilises plus", "contre des OrbeCoins et des couronnes"],
+            ),
+            "shop_boutique": (
+                "boutique",
+                ["BOUTIQUE : échange tes monnaies", "OrbeCoins, couronnes et gemmes"],
+            ),
+        }
+        key, lines = copy[self.phase]
+        idx = SHOP_HUB_ORDER.index(self.phase) + 1
+        _draw_finger_spotlight(
+            screen, buttons.get(key), lines,
+            subhint=f"Clic ou Espace pour entrer ({idx}/{len(SHOP_HUB_ORDER)})",
+        )
+
+    def draw_shop_page_overlay(self, screen, retour_button):
+        """Doigt dans le rayon ouvert, puis on revient au magasin."""
+        self.skip_rect = None
+        if not self.is_shop_page():
+            return
+        copy = {
+            "shop_gadget_in": ["Voici les gadgets", "Chaque bouton s'achète, puis s'active en partie"],
+            "shop_pouvoir_in": ["Voici les pouvoirs", "Une fois achetés, ils restent sur ton compte"],
+            "shop_objet_in": ["Voici les objets", "Équipe-les dans l'inventaire avant de jouer"],
+            "shop_capacite_in": ["Voici les capacités", "Tu peux en acheter plusieurs niveaux"],
+            "shop_vente_in": ["Voici la vente", "Clique un objet possédé pour le revendre"],
+            "shop_boutique_in": ["Voici les échanges", "Convertis une monnaie en une autre"],
+        }
+        target = retour_button if retour_button is not None else pygame.Rect(10, 10, 110, 40)
+        idx = SHOP_HUB_ORDER.index(SHOP_HUB_OF_PAGE[self.phase]) + 1
+        _draw_finger_spotlight(
+            screen, target, copy[self.phase],
+            subhint=f"Clic ou Espace pour le bouton suivant ({idx}/{len(SHOP_HUB_ORDER)})",
+        )
 
     def draw_play_mode_overlay(self, screen, play_mode_ui):
         """Dessine le doigt sur JOUER dans l'écran de choix de mode."""

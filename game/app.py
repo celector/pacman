@@ -2206,6 +2206,24 @@ def main():
                             continue
                     ui_press_pos = None
 
+                    if gameplay_tuto.is_shop_tour() and current_state in (
+                        SHOP, SHOP_GADGET, SHOP_POUVOIR, SHOP_OBJET, SHOP_CAPACITE, VENTE, BOUTIQUE,
+                    ):
+                        dest = gameplay_tuto.consume_shop_navigation(mouse_pos)
+                        shop_dest = {
+                            "gadget": SHOP_GADGET,
+                            "pouvoir": SHOP_POUVOIR,
+                            "objet": SHOP_OBJET,
+                            "capacite": SHOP_CAPACITE,
+                            "vente": VENTE,
+                            "boutique": BOUTIQUE,
+                            "shop": SHOP,
+                            "menu": MENU,
+                        }
+                        if dest in shop_dest:
+                            current_state = shop_dest[dest]
+                        continue
+
                     if current_state == START_MENU and delete_confirmation_step == 0:
                         # Si on relâche avant le temps d'appui long, c'est un clic normal
                         if account_long_press_index is not None and account_long_press_timer < 60:  # Moins de 1 seconde (60 frames à 60 FPS)
@@ -3181,7 +3199,10 @@ def main():
                                 tour_res = gameplay_tuto.handle_menu_tour_advance(
                                     mouse_pos=mouse_pos, jeu_button=jeu_button
                                 )
-                                if tour_res == "open_play":
+                                if tour_res == "open_shop":
+                                    overflow_menu_open = False
+                                    current_state = SHOP
+                                elif tour_res == "open_play":
                                     overflow_menu_open = False
                                     current_state = PLAY_MODE_MENU
                                 continue
@@ -6168,7 +6189,29 @@ def main():
             elif event.type == pygame.KEYDOWN:
                 if current_state == MENU and gameplay_tuto.is_menu_tour():
                     if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
-                        gameplay_tuto.handle_menu_tour_advance()
+                        tour_res = gameplay_tuto.handle_menu_tour_advance()
+                        if tour_res == "open_shop":
+                            current_state = SHOP
+                        elif tour_res == "open_play":
+                            current_state = PLAY_MODE_MENU
+                    continue
+                if gameplay_tuto.is_shop_tour() and current_state in (
+                    SHOP, SHOP_GADGET, SHOP_POUVOIR, SHOP_OBJET, SHOP_CAPACITE, VENTE, BOUTIQUE,
+                ):
+                    if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                        dest = gameplay_tuto.consume_shop_navigation()
+                        shop_dest = {
+                            "gadget": SHOP_GADGET,
+                            "pouvoir": SHOP_POUVOIR,
+                            "objet": SHOP_OBJET,
+                            "capacite": SHOP_CAPACITE,
+                            "vente": VENTE,
+                            "boutique": BOUTIQUE,
+                            "shop": SHOP,
+                            "menu": MENU,
+                        }
+                        if dest in shop_dest:
+                            current_state = shop_dest[dest]
                     continue
                 if current_state in (MENU, CREATIVE_MENU) and event.unicode:
                     hector_code_buffer, hector_done = feed_hector_secret(hector_code_buffer, event.unicode)
@@ -8871,22 +8914,36 @@ def main():
                 draw_delete_confirmation(screen, delete_confirmation_step, accounts[account_to_delete].get('player_name', ''))
         elif current_state == SHOP:
             shop_retour_button, shop_gadget_button, shop_pouvoir_button, shop_objet_button, shop_capacite_button, shop_vente_button, shop_boutique_button = draw_shop(screen)
+            gameplay_tuto.draw_shop_hub_overlay(screen, {
+                "gadget": shop_gadget_button,
+                "pouvoir": shop_pouvoir_button,
+                "objet": shop_objet_button,
+                "capacite": shop_capacite_button,
+                "vente": shop_vente_button,
+                "boutique": shop_boutique_button,
+            })
         elif current_state == SHOP_GADGET:
             shop_gadget_retour_button, shop_explosion_button, shop_vision_x_button, shop_feu_button, shop_tir_button, shop_mort_button, shop_bombe_button, shop_piege_button, shop_tp_button, shop_portail_button, shop_mur_button = draw_shop_gadget(screen, jeton_poche, gadget_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
+            gameplay_tuto.draw_shop_page_overlay(screen, shop_gadget_retour_button)
         elif current_state == SHOP_POUVOIR:
             shop_pouvoir_retour_button, shop_longue_vue_button, shop_double_longue_vue_button, shop_puenteur_button, shop_bon_gout_button, shop_pas_indigestion_button, shop_glace_button, shop_skin_bleu_button, shop_skin_orange_button, shop_skin_rose_button, shop_skin_rouge_button = draw_shop_pouvoir(screen, jeton_poche, pouvoir_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
+            gameplay_tuto.draw_shop_page_overlay(screen, shop_pouvoir_retour_button)
         elif current_state == SHOP_CAPACITE:
             shop_capacite_retour_button, shop_bon_marche_button, shop_gadget_button, shop_piquant_button, shop_pacgum_button, shop_bonbe_button, shop_indigestion_button, shop_bon_vue_button, shop_gel_button, shop_lunette_button, shop_invincibilite_button, shop_ameliorer_button = draw_shop_capacite(screen, jeton_poche, capacite_items, crown_poche, item_description, bon_marche_ameliore)
+            gameplay_tuto.draw_shop_page_overlay(screen, shop_capacite_retour_button)
         elif current_state == SHOP_OBJET:
             shop_objet_retour_button, shop_piece_mythique_button, shop_grosse_armure_button, shop_armure_fer_button, shop_flamme_button, shop_givre_button, shop_infra_rouge_button, shop_bric_button, shop_coffre_fort_button, shop_coffre_tresor_button, shop_double_gadget_button = draw_shop_objet(screen, jeton_poche, objet_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
+            gameplay_tuto.draw_shop_page_overlay(screen, shop_objet_retour_button)
         elif current_state == DIFFICULTY:
             retour_button, button1, button2, button3, button4 = draw_difficulty(screen)
         elif current_state == POCHE:
             draw_poche(screen, crown_poche, jeton_poche, gemme_poche)
         elif current_state == BOUTIQUE:
             boutique_retour_button, boutique_exchange1_button, boutique_exchange2_button, boutique_exchange3_button = draw_boutique(screen, jeton_poche, crown_poche, gemme_poche)
+            gameplay_tuto.draw_shop_page_overlay(screen, boutique_retour_button)
         elif current_state == VENTE:
             vente_retour_button, vente_item_rects, vente_sell_prices = draw_vente(screen, inventaire_items, jeton_poche, crown_poche, vente_scroll_offset, capacite_items, bon_marche_ameliore)
+            gameplay_tuto.draw_shop_page_overlay(screen, vente_retour_button)
         elif current_state == INVENTAIRE:
             # Obtenir la position de la souris pour le tooltip
             mouse_pos = pygame.mouse.get_pos()
