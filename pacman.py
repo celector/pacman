@@ -1,4 +1,4 @@
-"""Point d'entrée principal de Pacman.
+"""Point d'entrée principal d'Eaterman.
 
 Le code du jeu est organisé dans le package `game/` (et `game/modes/` pour les
 modes alternatifs). Ce fichier ré-exporte les symboles utiles pour la

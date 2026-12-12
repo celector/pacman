@@ -16,6 +16,8 @@ except pygame.error:
     pass
 
 # Constantes
+GAME_TITLE = "Eaterman"
+
 CELL_SIZE = 30
 
 GRID_WIDTH = 21

@@ -12,6 +12,7 @@ except ImportError:
 
 from game.constants import (
     BLUE,
+    GAME_TITLE,
     GHOST_ORANGE,
     GHOST_PINK,
     MUNCHER_TEAL,
@@ -567,7 +568,7 @@ def _draw_rewards_sparkle(screen, x, y, size, color):
 
 
 def _draw_procedural_pacman_logo(screen, cx, y, t):
-    """Titre ORBERUSH néon premium avec halo, emblème lumineux et soulignement laser."""
+    """Titre Eaterman néon premium avec halo, emblème lumineux et soulignement laser."""
     pulse = 0.72 + 0.28 * math.sin(t * 2.4)
     _blit_glow(screen, cx + 10, y, (30, 215, 235), 140, alpha=int(62 * pulse))
     _blit_glow(screen, cx - 146, y, (255, 215, 60), 42, alpha=int(95 * pulse))
@@ -579,7 +580,7 @@ def _draw_procedural_pacman_logo(screen, cx, y, t):
     font = pygame.font.SysFont("segoeuiblack", 42, bold=True)
     if font is None:
         font = pygame.font.Font(None, 54)
-    label = "ORBERUSH"
+    label = GAME_TITLE.upper()
     shadow = font.render(label, True, (18, 6, 46))
     screen.blit(shadow, shadow.get_rect(center=(cx + 21, y + 3)))
     edge = font.render(label, True, (20, 140, 200))
@@ -596,6 +597,28 @@ def _draw_procedural_pacman_logo(screen, cx, y, t):
     comet_x = x0 + int(((t * 0.45) % 1.0) * w)
     _blit_glow(screen, comet_x, y + 26, (130, 245, 255), 18, alpha=140)
     pygame.draw.line(screen, (150, 250, 255), (max(x0, comet_x - 24), y + 26), (min(x1, comet_x + 24), y + 26), 3)
+
+
+def _draw_game_brand(screen, t, *, y=None, compact=True):
+    """Marque Eaterman discrète (tous les écrans hors logo héros du menu)."""
+    label = GAME_TITLE
+    if compact:
+        font = get_game_font(22)
+        cy = WINDOW_HEIGHT - 18 if y is None else y
+        pulse = 0.75 + 0.25 * math.sin(t * 2.2)
+        main = font.render(label, True, (120, 230, 245))
+        rect = main.get_rect(center=(WINDOW_WIDTH // 2, cy))
+        glow = font.render(label, True, (30, 120, 180))
+        screen.blit(glow, glow.get_rect(center=(rect.centerx, rect.centery + 1)))
+        screen.blit(main, rect)
+        pygame.draw.circle(
+            screen,
+            (int(80 + 40 * pulse), int(220 * pulse), int(230 * pulse)),
+            (rect.left - 10, rect.centery),
+            3,
+        )
+    else:
+        _draw_procedural_pacman_logo(screen, WINDOW_WIDTH // 2, y if y is not None else 40, t)
 
 
 # ——— 16 Fonds thématiques exceptionnels ———
@@ -1667,6 +1690,9 @@ def _draw_page_background(screen, theme="menu", playing=False):
         elif theme == "perso":
             _draw_perso_background(screen, t)
 
+    if theme != "menu":
+        _draw_game_brand(screen, t, compact=True)
+
     _draw_luxury_frame(screen, frame, frame2)
 
 
@@ -1811,6 +1837,7 @@ def draw_exceptional_skin_background(screen, active_tab="skin"):
 
     # Bordure lumineuse subtile coordonnée à l'onglet
     _draw_luxury_frame(screen, c_main, c_gold)
+    _draw_game_brand(screen, t, compact=True)
 
 
 def draw_light_gallery_background(screen, active_tab="skin"):

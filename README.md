@@ -1,4 +1,4 @@
-# Pacman — Jeu de labyrinthe en Python
+# Eaterman — Jeu de labyrinthe en Python
 
 Un jeu de labyrinthe créé avec Python et Pygame.
 

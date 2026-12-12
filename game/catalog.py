@@ -712,7 +712,7 @@ def _http_json(url, timeout=2.2):
         socket.setdefaulttimeout(timeout)
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "PacmanLocalGame/1.0 (live-events; educational)"},
+            headers={"User-Agent": "EatermanLocalGame/1.0 (live-events; educational)"},
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="ignore"))

@@ -61,6 +61,7 @@ from game.constants import (
     EQUIPMENT_TROPHY_TREE,
     EXIT_PORTAL_CELL,
     FANTOME_AMI_TOUCHES,
+    GAME_TITLE,
     GHOST_ORANGE,
     GHOST_PINK,
     GRID_HEIGHT,
@@ -133,7 +134,7 @@ from game.assets import (
     render_fitted_name,
     update_maze_cell_display,
 )
-from game.backgrounds import _draw_page_background
+from game.backgrounds import _draw_game_brand, _draw_page_background
 from game.catalog import (
     ACCESSORY_BY_ID,
     SHAPE_SKIN_BY_ID,
@@ -420,7 +421,7 @@ from game.tutorial import GameplayTutorial
 
 def main():
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-    pygame.display.set_caption("Pacman")
+    pygame.display.set_caption(GAME_TITLE)
     clock = pygame.time.Clock()
     
     # États du jeu
@@ -9053,6 +9054,7 @@ def main():
             )
         elif current_state == GHOST_MODE and ghost_hunt is not None:
             draw_ghost_hunt(screen, ghost_hunt)
+            _draw_game_brand(screen, pygame.time.get_ticks() / 1000.0, compact=True)
             if should_use_joystick(game_settings):
                 virtual_joystick.draw(screen)
         elif current_state == PLAY_MODE_MENU:
@@ -9167,6 +9169,7 @@ def main():
                 screen, arena_match, WINDOW_WIDTH, WINDOW_HEIGHT,
                 {"BLACK": BLACK, "WHITE": WHITE, "YELLOW": YELLOW, "RED": RED, "DARK_BLUE": DARK_BLUE},
             )
+            _draw_game_brand(screen, pygame.time.get_ticks() / 1000.0, compact=True)
             if should_use_joystick(game_settings):
                 virtual_joystick.draw(screen)
         elif current_state == RANKED_RESULT_MENU and ranked_result_info:
@@ -9506,6 +9509,7 @@ def main():
             # Bouton retour
             font_button = pygame.font.Font(None, 36)
             game_retour_button = draw_retour_button(screen, right=True, mouse_pos=pygame.mouse.get_pos())
+            _draw_game_brand(screen, pygame.time.get_ticks() / 1000.0, compact=True)
             if should_use_joystick(game_settings):
                 virtual_joystick.draw(screen)
             
