@@ -447,6 +447,93 @@ def _draw_bg_pacman(screen, x, y, radius=18):
     draw_muncher_body(screen, x, y, radius, MUNCHER_TEAL, (1, 0), True, (6, 6, 18))
 
 
+def _draw_menu_tp_portal(screen, x, y, t, *, hot=0.0):
+    """Portail de téléportation (bas du menu) : anneaux tournants + flash si hot."""
+    pulse = 0.55 + 0.45 * math.sin(t * 4.2)
+    heat = max(0.0, min(1.0, float(hot)))
+    base = (90, 210, 255) if heat < 0.4 else (160, 255, 220)
+    if heat > 0.7:
+        base = (255, 240, 120)
+    r = int(16 + 6 * pulse + 10 * heat)
+    _blit_glow(screen, x, y, base, r + 14, alpha=int(70 + 90 * heat))
+    for i in range(3):
+        rr = r - i * 4
+        if rr <= 2:
+            continue
+        ang = t * (2.4 + i * 0.7) + i
+        pts = []
+        for k in range(14):
+            a = ang + k * (math.pi * 2 / 14)
+            px = x + math.cos(a) * rr
+            py = y + math.sin(a) * rr * 1.25
+            pts.append((int(px), int(py)))
+        pygame.draw.lines(screen, base, True, pts, 2 if i == 0 else 1)
+    pygame.draw.circle(screen, (20, 30, 50), (int(x), int(y)), max(3, int(5 + 4 * heat)))
+    pygame.draw.circle(screen, base, (int(x), int(y)), max(2, int(3 + 3 * heat)), 1)
+    if heat > 0.35:
+        for i in range(6):
+            a = t * 8 + i * (math.pi / 3)
+            sx = int(x + math.cos(a) * (10 + 8 * heat))
+            sy = int(y + math.sin(a) * (12 + 8 * heat))
+            pygame.draw.circle(screen, (255, 255, 200), (sx, sy), 1 + (i % 2))
+
+
+def _draw_menu_bottom_chase(screen, t):
+    """Pac-Man coursé par des fantômes en bas ; TP à droite → ressort à gauche."""
+    chase_y = WINDOW_HEIGHT - 56
+    tp_left = 34
+    tp_right = WINDOW_WIDTH - 34
+    span = max(1, tp_right - tp_left)
+    speed = 92.0
+
+    # Position le long du corridor (0 = sortie gauche, span = entrée droite)
+    pac_along = (t * speed) % span
+    near_exit = max(0.0, 1.0 - pac_along / 28.0)
+    near_enter = max(0.0, 1.0 - (span - pac_along) / 28.0)
+
+    _draw_menu_tp_portal(screen, tp_left, chase_y, t, hot=near_exit)
+    _draw_menu_tp_portal(screen, tp_right, chase_y, t + 0.9, hot=near_enter)
+
+    def _actor_x(along):
+        return tp_left + (along % span)
+
+    def _fade(along):
+        # Disparaît dans le portail de droite, réapparaît à gauche
+        d_right = span - (along % span)
+        d_left = along % span
+        if d_right < 22:
+            return max(0.15, d_right / 22.0)
+        if d_left < 18:
+            return max(0.2, d_left / 18.0)
+        return 1.0
+
+    pac_x = _actor_x(pac_along)
+    pac_fade = _fade(pac_along)
+    if pac_fade > 0.12:
+        mouth = abs(math.sin(t * 11)) > 0.32
+        rad = max(8, int(15 * (0.65 + 0.35 * pac_fade)))
+        _blit_glow(screen, pac_x, chase_y, MUNCHER_TEAL, 28, alpha=int(50 + 40 * pac_fade))
+        draw_muncher_body(
+            screen, pac_x, chase_y, rad, MUNCHER_TEAL, (1, 0), mouth, (6, 10, 28)
+        )
+
+    for i, gc in enumerate((RED, BLUE, GHOST_ORANGE, GHOST_PINK)):
+        # Fantômes derrière Pac-Man, même TP
+        along = (pac_along - 40 - i * 34) % span
+        gx = _actor_x(along)
+        fade = _fade(along)
+        if fade <= 0.12:
+            continue
+        _blit_glow(screen, gx, chase_y, gc, 22, alpha=int(40 + 40 * fade))
+        draw_hunter_body(screen, gx, chase_y, max(8, int(13 * (0.7 + 0.3 * fade))), gc)
+
+    # Flash TP quand quelqu'un traverse
+    if near_enter > 0.55:
+        _blit_glow(screen, tp_right, chase_y, (255, 250, 160), 36, alpha=int(80 * near_enter))
+    if near_exit > 0.55:
+        _blit_glow(screen, tp_left, chase_y, (160, 255, 230), 32, alpha=int(70 * near_exit))
+
+
 def _draw_music_note(screen, x, y, scale, color):
     """Note de musique lumineuse (halo + tête inclinée + hampe + crochet)."""
     _blit_glow(screen, x + 6 * scale, y - 4 * scale, color, int(22 * scale), alpha=52)
@@ -683,16 +770,8 @@ def draw_exceptional_main_menu_background(screen, t):
             else:
                 pygame.draw.circle(screen, (255, 215, 95), (px, ly), 3)
 
-    # Poursuite iconique Muncher + 4 fantômes sur la piste inférieure (propre et dégagée)
-    chase_y = lane_y[1]
-    pac_x = int((t * 95 + 240) % (WINDOW_WIDTH + 90)) - 45
-    _blit_glow(screen, pac_x, chase_y, MUNCHER_TEAL, 32, alpha=85)
-    draw_muncher_body(screen, pac_x, chase_y, 15, MUNCHER_TEAL, (1, 0), abs(math.sin(t * 10)) > 0.3, (6, 10, 28))
-    for i, gc in enumerate((RED, BLUE, GHOST_ORANGE, GHOST_PINK)):
-        gx = pac_x - 44 - i * 36
-        if gx < -24:
-            gx += WINDOW_WIDTH + 130
-        _draw_bg_ghost(screen, gx, chase_y, gc)
+    # Poursuite en bas : Pac-Man + fantômes, TP à droite → ressort à gauche
+    _draw_menu_bottom_chase(screen, t)
 
     # Champ d'étoiles scintillantes multi-profondeurs
     for i in range(44):
