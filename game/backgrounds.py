@@ -35,7 +35,7 @@ _BG_THEMES = {
     "inventory": ((7, 11, 26), (16, 28, 62), (80, 140, 240), (155, 210, 255)),
     "pass": ((24, 11, 3), (62, 26, 6), (245, 135, 25), (255, 220, 95)),
     "music": ((7, 6, 26), (18, 12, 58), (55, 145, 255), (210, 110, 255)),
-    "creative": ((3, 20, 22), (8, 48, 50), (0, 205, 180), (110, 255, 235)),
+    "creative": ((2, 16, 28), (6, 42, 58), (0, 230, 200), (130, 255, 240)),
     "ranked": ((18, 5, 30), (48, 10, 68), (185, 65, 245), (255, 195, 90)),
     "trophy": ((20, 14, 4), (52, 36, 8), (225, 175, 35), (255, 235, 125)),
     "settings": ((10, 14, 22), (24, 32, 48), (95, 135, 180), (175, 215, 245)),
@@ -101,10 +101,15 @@ _THEME_SPECS = {
         "pattern": "waves", "pat_col": (110, 175, 255, 17), "vig": 0.45,
     },
     "creative": {
-        "stops": ((3, 18, 22), (8, 46, 52), (3, 16, 20)),
-        "nebula": (15, 190, 175),
-        "glows": ((0.50, 0.38, 0.48, (0, 225, 195), 0.26), (0.18, 0.82, 0.36, (40, 160, 240), 0.22), (0.84, 0.18, 0.34, (70, 245, 170), 0.20)),
-        "pattern": "blueprint", "pat_col": (75, 235, 210, 20), "vig": 0.42,
+        "stops": ((2, 14, 26), (6, 44, 60), (3, 18, 28)),
+        "nebula": (10, 210, 195),
+        "glows": (
+            (0.50, 0.34, 0.52, (0, 235, 210), 0.30),
+            (0.16, 0.78, 0.40, (55, 150, 255), 0.24),
+            (0.86, 0.20, 0.38, (90, 255, 175), 0.22),
+            (0.78, 0.72, 0.34, (255, 120, 210), 0.14),
+        ),
+        "pattern": "blueprint", "pat_col": (70, 245, 220, 22), "vig": 0.40,
     },
     "ranked": {
         "stops": ((18, 4, 30), (46, 10, 68), (12, 4, 24)),
@@ -1237,49 +1242,199 @@ def _draw_music_background(screen, t, playing=False):
     screen.blit(eq_layer, (0, 0))
 
 
+def _draw_creative_maze_tile(surface, x, y, size, color, filled=False, alpha=160):
+    """Petite case de labyrinthe holographique (mur ou chemin)."""
+    rect = pygame.Rect(int(x), int(y), int(size), int(size))
+    if filled:
+        pygame.draw.rect(surface, (*color, alpha), rect, border_radius=2)
+        pygame.draw.rect(surface, (*color, min(255, alpha + 50)), rect, 1, border_radius=2)
+    else:
+        pygame.draw.rect(surface, (*color, max(30, alpha // 3)), rect, border_radius=2)
+        pygame.draw.rect(surface, (*color, alpha), rect, 1, border_radius=2)
+
+
+def _draw_creative_pencil(screen, x, y, angle, scale=1.0):
+    """Crayon d'architecte turquoise en perspective."""
+    s = max(0.55, float(scale))
+    layer = pygame.Surface((42, 14), pygame.SRCALPHA)
+    pygame.draw.polygon(layer, (40, 210, 190, 220), ((2, 7), (10, 2), (34, 2), (38, 7), (34, 12), (10, 12)))
+    pygame.draw.polygon(layer, (255, 230, 140, 230), ((34, 2), (40, 7), (34, 12)))
+    pygame.draw.polygon(layer, (30, 40, 55, 240), ((38, 5), (41, 7), (38, 9)))
+    pygame.draw.line(layer, (180, 255, 240, 180), (12, 4), (30, 4), 1)
+    rotated = pygame.transform.rotozoom(layer, -math.degrees(angle), s)
+    screen.blit(rotated, rotated.get_rect(center=(int(x), int(y))))
+
+
 def _draw_creative_background(screen, t):
-    """Mode Créatif — Atelier blueprint holographique, compas néon et faisceau d'analyse."""
+    """Mode Créatif — Atelier blueprint holographique : grille vivante, outils et scan."""
     cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2
+    teal = (0, 235, 210)
+    azure = (55, 170, 255)
+    mint = (95, 255, 185)
+    magenta = (255, 110, 210)
 
-    # Faisceau scanner horizontal turquoise
-    scan_x = int(((t * 85) % (WINDOW_WIDTH + 140)) - 70)
-    scan = pygame.Surface((90, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for col_x in range(90):
-        d = abs(col_x - 45) / 45.0
-        a = int(30 * (1.0 - d) ** 2.2)
-        pygame.draw.line(scan, (40, 245, 215, a), (col_x, 0), (col_x, WINDOW_HEIGHT))
-    pygame.draw.line(scan, (150, 255, 240, 90), (45, 0), (45, WINDOW_HEIGHT), 1)
-    screen.blit(scan, (scan_x - 45, 0))
+    # Halo central + rayons d'atelier
+    _blit_glow(screen, cx, cy - 20, teal, 210, alpha=70)
+    _blit_glow(screen, cx - 160, cy + 80, azure, 120, alpha=48)
+    _blit_glow(screen, cx + 170, cy + 40, mint, 110, alpha=42)
+    _draw_god_rays(screen, cx, 90, t, 10, (0, 230, 210, 10), (70, 160, 255, 7), length=500, spread=0.09, speed=0.11)
 
-    # Cercles de compas d'architecte tournants
+    # Planche holographique en bas (laisse le centre libre pour les boutons)
+    board = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    cell = 18
+    cols, rows = 13, 7
+    ox = cx - (cols * cell) // 2
+    oy = WINDOW_HEIGHT - rows * cell - 78
+    pulse = 0.55 + 0.45 * math.sin(t * 1.4)
+    for gy in range(rows):
+        for gx in range(cols):
+            # Motif de labyrinthe procédural qui « s'écrit » avec le temps
+            seed = (gx * 17 + gy * 31) % 7
+            phase = (t * 0.55 + gx * 0.18 + gy * 0.22) % (math.pi * 2)
+            build = 0.5 + 0.5 * math.sin(phase)
+            is_wall = seed in (0, 2, 5) or (gx in (0, cols - 1) or gy in (0, rows - 1))
+            if gx == cols // 2 and gy == rows // 2:
+                is_wall = False
+            alpha = int((35 + 70 * build) * (0.70 + 0.30 * pulse))
+            col = azure if (gx + gy + int(t)) % 5 == 0 else teal
+            _draw_creative_maze_tile(
+                board, ox + gx * cell, oy + gy * cell, cell - 2,
+                col, filled=is_wall and build > 0.35, alpha=alpha,
+            )
+    # Cadre de la planche à dessin
+    frame_rect = pygame.Rect(ox - 10, oy - 10, cols * cell + 20, rows * cell + 20)
+    pygame.draw.rect(board, (70, 255, 230, 35), frame_rect, border_radius=10)
+    pygame.draw.rect(board, (120, 255, 240, 110), frame_rect, 2, border_radius=10)
+    # Coins lumineux
+    for px, py in (
+        (frame_rect.left, frame_rect.top),
+        (frame_rect.right, frame_rect.top),
+        (frame_rect.left, frame_rect.bottom),
+        (frame_rect.right, frame_rect.bottom),
+    ):
+        pygame.draw.circle(board, (160, 255, 245, 180), (px, py), 3)
+    screen.blit(board, (0, 0))
+
+    # Scanners croisés (horizontal + vertical)
+    scan = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    scan_x = int(((t * 95) % (WINDOW_WIDTH + 160)) - 80)
+    for col_x in range(70):
+        d = abs(col_x - 35) / 35.0
+        a = int(34 * (1.0 - d) ** 2.1)
+        pygame.draw.line(scan, (40, 250, 220, a), (scan_x - 35 + col_x, 0), (scan_x - 35 + col_x, WINDOW_HEIGHT))
+    pygame.draw.line(scan, (170, 255, 245, 100), (scan_x, 0), (scan_x, WINDOW_HEIGHT), 1)
+    scan_y = int(((t * 70) % (WINDOW_HEIGHT + 140)) - 70)
+    for row_y in range(54):
+        d = abs(row_y - 27) / 27.0
+        a = int(26 * (1.0 - d) ** 2.1)
+        pygame.draw.line(scan, (70, 180, 255, a), (0, scan_y - 27 + row_y), (WINDOW_WIDTH, scan_y - 27 + row_y))
+    pygame.draw.line(scan, (150, 220, 255, 80), (0, scan_y), (WINDOW_WIDTH, scan_y), 1)
+    screen.blit(scan, (0, 0))
+
+    # Compas d'architecte multi-anneaux (centré un peu plus haut pour dégager les menus)
+    compass_y = cy - 36
     draft = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i, r in enumerate((130, 200, 265)):
-        st = t * (0.28 if i % 2 == 0 else -0.22) + i * 1.2
-        _draw_neon_arc(draft, (45, 235, 205), (cx, cy), r, st, st + 1.8, width=1, glow_alpha=26)
+    for i, (r, col) in enumerate(((100, teal), (148, azure), (198, mint), (248, magenta))):
+        st = t * (0.32 if i % 2 == 0 else -0.26) + i * 1.15
+        _draw_neon_arc(draft, col, (cx, compass_y), r, st, st + 1.7, width=2, glow_alpha=26)
+        _draw_neon_arc(draft, col, (cx, compass_y), r, st + math.pi, st + math.pi + 1.1, width=1, glow_alpha=18)
+    # Aiguilles du compas
+    needle = t * 0.55
+    for ang, length, col in ((needle, 130, teal), (needle + math.pi * 0.55, 95, azure)):
+        ex = cx + int(math.cos(ang) * length)
+        ey = compass_y + int(math.sin(ang) * length)
+        pygame.draw.line(draft, (*col, 140), (cx, compass_y), (ex, ey), 2)
+        pygame.draw.circle(draft, (*col, 190), (ex, ey), 3)
+    pygame.draw.circle(draft, (180, 255, 245, 200), (cx, compass_y), 5)
     screen.blit(draft, (0, 0))
 
-    # Règles graduées d'architecte le long des bords gauche et bas
+    # Règles graduées (gauche, bas, haut)
     ruler = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for y in range(40, WINDOW_HEIGHT - 40, 16):
-        tick = 11 if (y % 64 == 0) else 5
-        pygame.draw.line(ruler, (90, 245, 220, 90), (14, y), (14 + tick, y), 1)
-    for x in range(40, WINDOW_WIDTH - 40, 16):
-        tick = 11 if (x % 64 == 0) else 5
-        pygame.draw.line(ruler, (90, 245, 220, 90), (x, WINDOW_HEIGHT - 14), (x, WINDOW_HEIGHT - 14 - tick), 1)
+    for y in range(36, WINDOW_HEIGHT - 36, 14):
+        tick = 14 if (y % 56 == 0) else 6
+        a = 120 if tick > 10 else 70
+        pygame.draw.line(ruler, (90, 250, 225, a), (12, y), (12 + tick, y), 1)
+        pygame.draw.line(ruler, (90, 250, 225, a), (WINDOW_WIDTH - 12, y), (WINDOW_WIDTH - 12 - tick, y), 1)
+    for x in range(36, WINDOW_WIDTH - 36, 14):
+        tick = 14 if (x % 56 == 0) else 6
+        a = 120 if tick > 10 else 70
+        pygame.draw.line(ruler, (90, 250, 225, a), (x, WINDOW_HEIGHT - 12), (x, WINDOW_HEIGHT - 12 - tick), 1)
+        pygame.draw.line(ruler, (70, 190, 255, a // 2), (x, 12), (x, 12 + tick), 1)
     screen.blit(ruler, (0, 0))
 
-    # Hexagones wireframe flottants sur les bords
-    for i, (bx, by, rad) in enumerate(((60, 130, 20), (WINDOW_WIDTH - 62, 160, 24), (58, WINDOW_HEIGHT - 120, 22), (WINDOW_WIDTH - 60, WINDOW_HEIGHT - 110, 19))):
-        ang = t * (0.45 if i % 2 == 0 else -0.40) + i
-        y = by + int(math.sin(t * 1.1 + i) * 7)
-        pts = [(bx + int(math.cos(ang + k * math.pi / 3) * rad), y + int(math.sin(ang + k * math.pi / 3) * rad)) for k in range(6)]
-        _blit_glow(screen, bx, y, (0, 235, 200), rad * 2, alpha=48)
-        pygame.draw.polygon(screen, (90, 255, 225), pts, 2)
+    # Tuiles / briques flottantes qui rejoignent la planche
+    for i in range(14):
+        progress = ((t * 0.18 + i * 0.11) % 1.0)
+        side = -1 if i % 2 == 0 else 1
+        start_x = 28 if side < 0 else WINDOW_WIDTH - 28
+        start_y = 90 + (i * 37) % (WINDOW_HEIGHT - 160)
+        end_x = ox + (i % cols) * cell + cell // 2
+        end_y = oy + ((i * 3) % rows) * cell + cell // 2
+        ease = progress * progress * (3 - 2 * progress)
+        px = int(start_x + (end_x - start_x) * ease)
+        py = int(start_y + (end_y - start_y) * ease + math.sin(t * 2 + i) * 4)
+        sz = int(10 + 8 * (1.0 - ease))
+        col = mint if i % 3 == 0 else (azure if i % 2 == 0 else teal)
+        _blit_glow(screen, px, py, col, sz + 10, alpha=int(55 * (1.0 - ease * 0.5)))
+        tile = pygame.Surface((sz + 4, sz + 4), pygame.SRCALPHA)
+        _draw_creative_maze_tile(tile, 2, 2, sz, col, filled=True, alpha=int(140 + 80 * (1 - ease)))
+        screen.blit(tile, tile.get_rect(center=(px, py)))
 
-    for i in range(26):
-        px = (i * 61 + int(t * 14)) % WINDOW_WIDTH
-        py = int(WINDOW_HEIGHT - ((i * 53 + t * (18 + i % 4 * 5)) % (WINDOW_HEIGHT + 20)))
-        pygame.draw.circle(screen, (110, 255, 235), (px, py), 1 + (i % 2))
+    # Outils flottants : crayons + diamants de sélection
+    for i, (bx, by) in enumerate(((58, 150), (WINDOW_WIDTH - 58, 175), (70, WINDOW_HEIGHT - 140), (WINDOW_WIDTH - 66, WINDOW_HEIGHT - 125))):
+        ang = t * (0.55 if i % 2 == 0 else -0.48) + i
+        y = by + int(math.sin(t * 1.15 + i) * 8)
+        _blit_glow(screen, bx, y, teal if i % 2 == 0 else azure, 36, alpha=55)
+        if i % 2 == 0:
+            _draw_creative_pencil(screen, bx, y, ang * 0.35, scale=0.95)
+        else:
+            # Carré de sélection holographique
+            sel = pygame.Surface((34, 34), pygame.SRCALPHA)
+            pygame.draw.rect(sel, (80, 240, 220, 40), (4, 4, 26, 26), border_radius=3)
+            pygame.draw.rect(sel, (120, 255, 240, 200), (4, 4, 26, 26), 2, border_radius=3)
+            for corner in ((4, 4), (22, 4), (4, 22), (22, 22)):
+                pygame.draw.rect(sel, (200, 255, 250, 230), (*corner, 8, 2))
+                pygame.draw.rect(sel, (200, 255, 250, 230), (*corner, 2, 8))
+            rot = pygame.transform.rotate(sel, math.degrees(ang * 0.2))
+            screen.blit(rot, rot.get_rect(center=(bx, y)))
+
+    # Silhouettes Muncher / fantôme en mode « brouillon » sur les flancs
+    draft_y = cy + int(math.sin(t * 0.9) * 10)
+    _blit_glow(screen, 78, draft_y, MUNCHER_TEAL, 34, alpha=60)
+    draw_muncher_body(
+        screen, 78, draft_y, 14, MUNCHER_TEAL,
+        (1 if math.cos(t * 0.9) >= 0 else -1, 0),
+        abs(math.sin(t * 10)) > 0.35, (4, 18, 24),
+    )
+    ghost_x = WINDOW_WIDTH - 78
+    ghost_col = (55, 170, 255) if int(t * 0.7) % 2 == 0 else (255, 120, 200)
+    _blit_glow(screen, ghost_x, draft_y + 8, ghost_col, 34, alpha=55)
+    draw_hunter_body(screen, ghost_x, draft_y + 8, 14, ghost_col, walk_phase=t * 7)
+
+    # Hexagones wireframe d'angle
+    for i, (bx, by, rad) in enumerate((
+        (48, 95, 18), (WINDOW_WIDTH - 50, 105, 22),
+        (52, WINDOW_HEIGHT - 85, 20), (WINDOW_WIDTH - 52, WINDOW_HEIGHT - 78, 17),
+    )):
+        ang = t * (0.50 if i % 2 == 0 else -0.42) + i
+        y = by + int(math.sin(t * 1.2 + i) * 6)
+        pts = [
+            (bx + int(math.cos(ang + k * math.pi / 3) * rad),
+             y + int(math.sin(ang + k * math.pi / 3) * rad))
+            for k in range(6)
+        ]
+        _blit_glow(screen, bx, y, mint if i % 2 else teal, rad * 2, alpha=45)
+        pygame.draw.polygon(screen, (110, 255, 230), pts, 2)
+
+    # Particules / étincelles d'atelier
+    for i in range(36):
+        px = (i * 57 + int(math.sin(t * 0.85 + i) * 14)) % WINDOW_WIDTH
+        py = int(WINDOW_HEIGHT - ((i * 49 + t * (20 + i % 4 * 6)) % (WINDOW_HEIGHT + 24)))
+        col = teal if i % 3 == 0 else (azure if i % 3 == 1 else mint)
+        if i % 6 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, col)
+        else:
+            pygame.draw.circle(screen, col, (px, py), 1 + (i % 2))
 
 
 def _draw_ranked_background(screen, t):
