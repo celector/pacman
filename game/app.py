@@ -375,6 +375,7 @@ from game.rewards_save import (
     push_starr_reward,
     reward_kind_text,
     reroll_daily_reward,
+    try_upgrade_star_rarity,
     save_accounts_data,
     save_game_data_for_account,
     streak_reward_label,
@@ -497,6 +498,7 @@ def main():
     current_state = START_MENU  # Commencer par le menu de démarrage
     game_settings = load_settings()
     virtual_joystick = VirtualJoystick()
+    virtual_joystick.apply_layout(game_settings)
     joystick_press = False
     settings_binding_action = None
     settings_ui_cache = None
@@ -641,8 +643,9 @@ def main():
     star_rarity = "rare"  # Rareté de l'étoile (rare, super_rare, epique, legendaire)
     star_clicks_remaining = 5  # Nombre de clics restants sur l'étoile
     star_punch_timer = 0  # Frames d'animation punch après un tap
-    rewards_star_taps = None  # None ou 1..5 pendant l'ouverture d'une récompense
-    rewards_star_payload = None  # ("daily",) ou ("streak", day, kind)
+    star_return_state = None  # PASSE_MENU ou DAILY_REWARD_MENU
+    rewards_star_payload = None  # ("daily",) ou ("streak", day, kind) si depuis Récompenses
+    rewards_star_taps = None  # legacy overlay (désactivé)
     rewards_star_color = None
     rewards_star_punch = 0
     xp_doubler_active = False  # Doubleur d'XP actif pour la prochaine partie
@@ -2282,6 +2285,23 @@ def main():
             elif event.type == pygame.MOUSEMOTION:
                 if virtual_joystick.owns(MOUSE_POINTER_ID):
                     virtual_joystick.move(event.pos, MOUSE_POINTER_ID)
+                if (
+                    current_state == SETTINGS_MENU
+                    and mobile_layout_drag
+                    and pygame.mouse.get_pressed()[0]
+                ):
+                    ui = settings_ui_cache or {}
+                    photo = ui.get("mobile_photo") or {}
+                    inner = photo.get("inner") or photo.get("preview")
+                    if inner is not None:
+                        game_pos = preview_to_game(inner, event.pos)
+                        layout = layout_from_settings(game_settings)
+                        game_settings["mobile_layout"] = apply_mobile_layout_drag(
+                            layout,
+                            mobile_layout_drag["kind"],
+                            game_pos,
+                            mobile_layout_drag["grab"],
+                        )
                 if current_state == CREATIVE_EDITOR and pygame.mouse.get_pressed()[0] and not creative_reset_confirm:
                     cell = creative_screen_to_cell(
                         event.pos[0], event.pos[1], creative_tools_panel_open, creative_levels_panel_open
@@ -2309,6 +2329,10 @@ def main():
                     painted_during_drag = creative_paint_active
                     creative_paint_last_cell = None
                     creative_paint_active = False
+                    if mobile_layout_drag is not None:
+                        mobile_layout_drag = None
+                        virtual_joystick.apply_layout(game_settings)
+                        save_settings(game_settings)
                     if virtual_joystick.owns(MOUSE_POINTER_ID):
                         virtual_joystick.end(MOUSE_POINTER_ID)
                         joystick_press = False
@@ -4029,6 +4053,8 @@ def main():
                         ui = settings_ui_cache or {}
                         if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
                             settings_binding_action = None
+                            mobile_layout_drag = None
+                            virtual_joystick.apply_layout(game_settings)
                             current_state = MENU
                         elif ui.get("music_minus") and ui["music_minus"].collidepoint(mouse_pos):
                             game_settings["music_volume"] = max(0.0, game_settings["music_volume"] - 0.05)
@@ -4062,12 +4088,29 @@ def main():
                             music.set_sfx_volume(game_settings["sfx_volume"])
                             save_settings(game_settings)
                             play_game_sfx("ui_buy")
-                        elif ui.get("preset_arrows") and ui["preset_arrows"].collidepoint(mouse_pos):
+                        elif ui.get("mobile_mode") and ui.get("mobile_photo"):
+                            photo = ui["mobile_photo"]
+                            kind = hit_mobile_control_preview(photo, mouse_pos)
+                            if kind:
+                                inner = photo.get("inner") or photo.get("preview")
+                                game_pos = preview_to_game(inner, mouse_pos)
+                                layout = layout_from_settings(game_settings)
+                                mobile_layout_drag = {
+                                    "kind": kind,
+                                    "grab": grab_offset_for(layout, kind, game_pos),
+                                }
+                                play_game_sfx("ui_click")
+                            elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
+                                reset_mobile_layout(game_settings)
+                                virtual_joystick.apply_layout(game_settings)
+                                save_settings(game_settings)
+                                play_game_sfx("ui_back")
+                        elif ui.get("preset_arrows") and ui["preset_arrows"] and ui["preset_arrows"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "arrows")
                             virtual_joystick.reset()
                             save_settings(game_settings)
                             play_game_sfx("ui_click")
-                        elif ui.get("preset_zqsd") and ui["preset_zqsd"].collidepoint(mouse_pos):
+                        elif ui.get("preset_zqsd") and ui["preset_zqsd"] and ui["preset_zqsd"].collidepoint(mouse_pos):
                             apply_control_preset(game_settings, "zqsd")
                             virtual_joystick.reset()
                             save_settings(game_settings)
@@ -4075,6 +4118,7 @@ def main():
                         elif ui.get("reset") and ui["reset"].collidepoint(mouse_pos):
                             reset_controls(game_settings)
                             virtual_joystick.reset()
+                            virtual_joystick.apply_layout(game_settings)
                             save_settings(game_settings)
                             play_game_sfx("ui_back")
                         else:
@@ -4152,60 +4196,17 @@ def main():
                         daily_claim_button = REWARDS_DAILY_CLAIM if claimable else None
                         bonus_rects = get_hector_bonus_rects() if hector_bonus_unlocked else {}
                         if daily_retour_button.collidepoint(mouse_pos):
-                            if rewards_star_taps is not None:
-                                rewards_star_taps = None
-                                rewards_star_payload = None
-                                rewards_star_color = None
-                                rewards_star_punch = 0
-                            else:
-                                current_state = MENU
-                        elif rewards_star_taps is not None:
-                            # Ouverture Brawl Stars : tap partout
-                            rewards_star_punch = 8
-                            play_game_sfx("ui_click", min_interval_ms=40)
-                            if rewards_star_taps <= 1:
-                                payload = rewards_star_payload
-                                rewards_star_taps = None
-                                rewards_star_payload = None
-                                rewards_star_color = None
-                                rewards_star_punch = 0
-                                if payload and payload[0] == "daily":
-                                    daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
-                                    jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
-                                        daily_kind, jeton_poche, crown_poche, gemme_poche,
-                                        owned_skins, accounts, current_account_index,
-                                    )
-                                    login_streak, streak_claimed_milestones = advance_login_streak_on_daily_claim(
-                                        last_daily_reward_date, login_streak, streak_claimed_milestones
-                                    )
-                                    last_daily_reward_date = get_today_date_str()
-                                    last_login_date = last_daily_reward_date
-                                    reroll_daily_reward(accounts, current_account_index)
-                                    if login_streak >= SIECL_DAYS_NEEDED:
-                                        unlock_trophy(TROPHY_SECRET_SIECL, "Un siècle")
-                                    play_game_sfx("reward_chest")
-                                    push_starr_reward(reward_animations, prize_text, prize_color)
-                                    if current_account_index is not None:
-                                        auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
-                                elif payload and payload[0] == "streak":
-                                    _day, kind = payload[1], payload[2]
-                                    jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
-                                        kind, jeton_poche, crown_poche, gemme_poche,
-                                        owned_skins, accounts, current_account_index,
-                                    )
-                                    streak_claimed_milestones.append(_day)
-                                    play_game_sfx("reward_chest")
-                                    push_starr_reward(reward_animations, prize_text, prize_color)
-                                    if current_account_index is not None:
-                                        auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones, game_character, owned_skins, owned_accessories, equipped_accessories)
-                            else:
-                                rewards_star_taps -= 1
+                            current_state = MENU
                         elif daily_claim_button is not None and daily_claim_button.collidepoint(mouse_pos):
-                            daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
-                            _pt, rewards_star_color = reward_kind_text(daily_kind)
-                            rewards_star_taps = 5
+                            # Même amélioration d'étoile que le passe
                             rewards_star_payload = ("daily",)
-                            rewards_star_punch = 8
+                            star_rarity = "rare"
+                            star_clicks_remaining = 5
+                            star_punch_timer = 0
+                            star_return_state = DAILY_REWARD_MENU
+                            is_plus_star = False
+                            current_star_level = None
+                            current_state = STAR_UPGRADE_MENU
                             play_game_sfx("ui_click")
                         elif get_infinite_money_rect().collidepoint(mouse_pos):
                             jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
@@ -4258,10 +4259,14 @@ def main():
                                         streak_page=rewards_streak_page,
                                     ):
                                         if row_rect.collidepoint(mouse_pos):
-                                            _pt, rewards_star_color = reward_kind_text(kind)
-                                            rewards_star_taps = 5
                                             rewards_star_payload = ("streak", day_req, kind)
-                                            rewards_star_punch = 8
+                                            star_rarity = "rare"
+                                            star_clicks_remaining = 5
+                                            star_punch_timer = 0
+                                            star_return_state = DAILY_REWARD_MENU
+                                            is_plus_star = False
+                                            current_star_level = None
+                                            current_state = STAR_UPGRADE_MENU
                                             play_game_sfx("ui_click")
                                             break
                     elif current_state == PASSE_MENU:
@@ -4315,6 +4320,8 @@ def main():
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = False  # Étoile du pass normal
+                                            rewards_star_payload = None
+                                            star_return_state = PASSE_MENU
                                         break
                                     # Si c'est une case avec étoile mais le niveau n'est pas atteint, ne rien faire
                                     elif reward_type == "reward" and reward_level in STAR_LEVELS:
@@ -4329,6 +4336,8 @@ def main():
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = False  # Étoile du pass normal
+                                            rewards_star_payload = None
+                                            star_return_state = PASSE_MENU
                                         break
                                     # Vérifier si le niveau est atteint et si la récompense n'a pas été récupérée
                                     reward_claimed = False
@@ -4467,6 +4476,8 @@ def main():
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = True  # Marquer que c'est une étoile du pass +
+                                            rewards_star_payload = None
+                                            star_return_state = PASSE_PLUS_MENU
                                         break
                                     # Si c'est une case avec étoile mais le niveau n'est pas atteint, ne rien faire
                                     elif reward_type == "reward" and reward_level in STAR_LEVELS:
@@ -4481,6 +4492,8 @@ def main():
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = True  # Marquer que c'est une étoile du pass +
+                                            rewards_star_payload = None
+                                            star_return_state = PASSE_PLUS_MENU
                                         break
                                     # Vérifier si le niveau est atteint et si la récompense n'a pas été récupérée (pass +)
                                     # Ne peut récupérer que si le pass + est acheté
@@ -4566,14 +4579,66 @@ def main():
                                     break
                     elif current_state == STAR_UPGRADE_MENU:
                         if star_retour_button.collidepoint(mouse_pos):
-                            current_state = PASSE_MENU
+                            current_state = star_return_state or PASSE_MENU
                             star_punch_timer = 0
+                            rewards_star_payload = None
                         elif star_clicks_remaining > 0:
                             # Clic partout (sauf retour) pour taper l'étoile
                             star_punch_timer = 8
                             play_game_sfx("ui_click", min_interval_ms=40)
                             # Si c'est le 5ème clic (quand il reste 1 clic, donc après 4 clics), ouvrir l'étoile et donner une récompense
-                            if star_clicks_remaining == 1:
+                            if star_clicks_remaining == 1 and rewards_star_payload is not None:
+                                payload = rewards_star_payload
+                                rewards_star_payload = None
+                                if payload[0] == "daily":
+                                    daily_kind, _rolls = ensure_reward_rolls(accounts, current_account_index)
+                                    jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                        daily_kind, jeton_poche, crown_poche, gemme_poche,
+                                        owned_skins, accounts, current_account_index, rarity=star_rarity,
+                                    )
+                                    login_streak, streak_claimed_milestones = advance_login_streak_on_daily_claim(
+                                        last_daily_reward_date, login_streak, streak_claimed_milestones
+                                    )
+                                    last_daily_reward_date = get_today_date_str()
+                                    last_login_date = last_daily_reward_date
+                                    reroll_daily_reward(accounts, current_account_index)
+                                    if login_streak >= SIECL_DAYS_NEEDED:
+                                        unlock_trophy(TROPHY_SECRET_SIECL, "Un siècle")
+                                    play_game_sfx("reward_chest")
+                                    push_starr_reward(reward_animations, prize_text, prize_color)
+                                    if current_account_index is not None:
+                                        auto_save_account_data(
+                                            current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
+                                            inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
+                                            battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
+                                            battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                            last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
+                                            game_character, owned_skins, owned_accessories, equipped_accessories,
+                                        )
+                                elif payload[0] == "streak":
+                                    _day, kind = payload[1], payload[2]
+                                    jeton_poche, crown_poche, gemme_poche, prize_text, prize_color = apply_rolled_reward(
+                                        kind, jeton_poche, crown_poche, gemme_poche,
+                                        owned_skins, accounts, current_account_index, rarity=star_rarity,
+                                    )
+                                    streak_claimed_milestones.append(_day)
+                                    play_game_sfx("reward_chest")
+                                    push_starr_reward(reward_animations, prize_text, prize_color)
+                                    if current_account_index is not None:
+                                        auto_save_account_data(
+                                            current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
+                                            inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
+                                            battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
+                                            battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
+                                            last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
+                                            game_character, owned_skins, owned_accessories, equipped_accessories,
+                                        )
+                                star_rarity = "rare"
+                                star_clicks_remaining = 5
+                                current_star_level = None
+                                current_state = star_return_state or DAILY_REWARD_MENU
+                                star_return_state = None
+                            elif star_clicks_remaining == 1:
                                 # Ouvrir l'étoile et donner une récompense aléatoire selon la rareté
                                 rand = random.random() * 100  # 0-100
                                 
@@ -4928,38 +4993,17 @@ def main():
                                 star_rarity = "rare"
                                 star_clicks_remaining = 5
                                 current_star_level = None
-                                current_state = PASSE_MENU  # Retourner au menu du passe
+                                current_state = star_return_state or (PASSE_PLUS_MENU if is_plus_star else PASSE_MENU)
+                                star_return_state = None
                                 
                                 # Afficher un message (on pourrait ajouter un système de message ici)
                                 print(reward_message)
                             else:
-                                # Clics 1-4 : tenter d'améliorer la rareté
-                                rand = random.random() * 100  # 0-100
-                                
-                                # Probabilités de montée en rareté
-                                # L'étoile ne peut que monter, pas descendre
-                                if star_rarity == "rare":
-                                    # 10% super rare, 5% épique, 1% légendaire
-                                    if rand < 1:
-                                        star_rarity = "legendaire"
-                                    elif rand < 6:  # 1% + 5%
-                                        star_rarity = "epique"
-                                    elif rand < 16:  # 1% + 5% + 10%
-                                        star_rarity = "super_rare"
-                                    # Sinon reste rare
-                                elif star_rarity == "super_rare":
-                                    # 5% épique, 1% légendaire
-                                    if rand < 1:
-                                        star_rarity = "legendaire"
-                                    elif rand < 6:  # 1% + 5%
-                                        star_rarity = "epique"
-                                    # Sinon reste super rare
-                                elif star_rarity == "epique":
-                                    # 1% légendaire
-                                    if rand < 1:
-                                        star_rarity = "legendaire"
-                                    # Sinon reste épique
-                                # Légendaire reste légendaire
+                                # Clics 1-4 : tenter d'améliorer la rareté (passe + récompenses)
+                                prev = star_rarity
+                                star_rarity = try_upgrade_star_rarity(star_rarity)
+                                if star_rarity != prev:
+                                    play_game_sfx("success", min_interval_ms=60)
                             
                             star_clicks_remaining -= 1
                     elif current_state == SHOP:
@@ -6906,6 +6950,7 @@ def main():
 
         # Joystick virtuel : suit les touches, puis applique la direction
         if should_use_joystick(game_settings):
+            virtual_joystick.apply_layout(game_settings)
             virtual_joystick.sync_from_keys(game_settings.get("controls"))
             joy_move = virtual_joystick.get_direction()
             if joy_move is not None and virtual_joystick.active:
@@ -9257,7 +9302,12 @@ def main():
             )
             draw_reward_animation(screen, reward_animations)
         elif current_state == SETTINGS_MENU:
-            settings_ui_cache = draw_settings_menu(screen, game_settings, settings_binding_action)
+            settings_ui_cache = draw_settings_menu(
+                screen,
+                game_settings,
+                settings_binding_action,
+                layout_drag_kind=(mobile_layout_drag or {}).get("kind"),
+            )
             draw_reward_animation(screen, reward_animations)
         elif current_state == MUSIC_LISTENER_MENU:
             music_listener_ui_cache = draw_music_listener_menu(screen, music_listener_selected)
@@ -9300,15 +9350,10 @@ def main():
                 _dq_claim_rects.append(_dq_bonus)
             gameplay_tuto.draw_page_tour_overlay(screen, defis_claim_rects=_dq_claim_rects)
         elif current_state == DAILY_REWARD_MENU:
-            if rewards_star_punch > 0:
-                rewards_star_punch -= 1
             daily_retour_button, daily_claim_button, _, _ = draw_rewards_menu(
                 screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked,
                 accounts, current_account_index,
                 streak_page=rewards_streak_page,
-                star_open_taps=rewards_star_taps,
-                star_open_color=rewards_star_color,
-                star_punch_timer=rewards_star_punch,
             )
             draw_reward_animation(screen, reward_animations)
             gameplay_tuto.draw_page_tour_overlay(
@@ -9617,6 +9662,7 @@ def main():
             # Bouton retour
             font_button = pygame.font.Font(None, 36)
             game_retour_button = draw_retour_button(screen, right=True, mouse_pos=pygame.mouse.get_pos())
+            _mobile_layout = layout_from_settings(game_settings) if should_use_joystick(game_settings) else None
             game_gadget_button = draw_game_gadget_button(
                 screen,
                 inventaire_items,
@@ -9627,6 +9673,7 @@ def main():
                 mort_cooldown_max=mort_cooldown_max,
                 bombe_cooldown_max=bombe_cooldown_max,
                 mouse_pos=pygame.mouse.get_pos(),
+                layout=_mobile_layout,
             )
             if should_use_joystick(game_settings):
                 virtual_joystick.draw(screen)

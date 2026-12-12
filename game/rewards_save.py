@@ -372,22 +372,60 @@ def reward_kind_text(kind):
         return f"Skin {name}", (255, 120, 210)
     return "500 pacoins", (255, 210, 50)
 
-def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index):
+STAR_RARITY_MULT = {
+    "rare": 1,
+    "super_rare": 2,
+    "epique": 3,
+    "legendaire": 5,
+}
+
+
+def try_upgrade_star_rarity(star_rarity):
+    """Tentative d'amélioration (même proba que le passe). Ne descend jamais."""
+    rand = random.random() * 100
+    if star_rarity == "rare":
+        if rand < 1:
+            return "legendaire"
+        if rand < 6:
+            return "epique"
+        if rand < 16:
+            return "super_rare"
+    elif star_rarity == "super_rare":
+        if rand < 1:
+            return "legendaire"
+        if rand < 6:
+            return "epique"
+    elif star_rarity == "epique":
+        if rand < 1:
+            return "legendaire"
+    return star_rarity
+
+
+def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index, rarity="rare"):
+    mult = STAR_RARITY_MULT.get(rarity, 1)
     if kind == "argent_infini":
         amt = INFINITE_MONEY_AMOUNT
         return amt, amt, amt, "Argent infini", (255, 90, 70)
     if kind == "couronnes":
-        return jeton_poche, crown_poche + 10, gemme_poche, "10 couronnes", (255, 196, 60)
+        amt = 10 * mult
+        return jeton_poche, crown_poche + amt, gemme_poche, f"{amt} couronnes", (255, 196, 60)
     if kind == "gemmes":
-        return jeton_poche, crown_poche, gemme_poche + 10, "10 gemmes", (80, 220, 255)
+        amt = 10 * mult
+        return jeton_poche, crown_poche, gemme_poche + amt, f"{amt} gemmes", (80, 220, 255)
     if isinstance(kind, str) and kind.startswith("skin:"):
         sid = kind.split(":", 1)[1]
         name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name", "Skin")
         if sid and sid not in owned_skins:
             owned_skins.append(sid)
             remember_cosmetic(accounts, account_index, sid)
-        return jeton_poche, crown_poche, gemme_poche, f"Skin {name}", (255, 120, 210)
-    return jeton_poche + 500, crown_poche, gemme_poche, "500 pacoins", (255, 210, 50)
+        bonus = ""
+        if mult > 1:
+            pac = 250 * (mult - 1)
+            jeton_poche += pac
+            bonus = f" +{pac} pacoins"
+        return jeton_poche, crown_poche, gemme_poche, f"Skin {name}{bonus}", (255, 120, 210)
+    amt = 500 * mult
+    return jeton_poche + amt, crown_poche, gemme_poche, f"{amt} pacoins", (255, 210, 50)
 
 def push_starr_reward(reward_animations, text, color):
     """Toast texte seul (pas d'étoile qui vole)."""
