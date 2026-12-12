@@ -495,19 +495,19 @@ class GameplayTutorial:
             ),
             "tour_inventaire": (
                 inventaire_button,
-                ["INVENTAIRE : équipe ton Pouvoir, ton Gadget", "et tes Objets avant de lancer une partie"],
+                ["On entre dans l'INVENTAIRE", "Pouvoir, Gadget et les 3 cases OBJET"],
             ),
             "tour_poche": (
                 poche_button,
-                ["POCHE : retrouve tes Jetons (Pacoins),", "tes Couronnes et tes Gemmes"],
+                ["On entre dans la POCHE", "Jetons, Couronnes et Gemmes y sont rangés"],
             ),
             "tour_recompenses": (
                 rewards_button,
-                ["RÉCOMPENSES : ouvre ton coffre chaque jour", "pour garder ta série et gagner des cadeaux"],
+                ["On entre dans RÉCOMPENSES", "pour récupérer ton coffre du jour"],
             ),
             "tour_defis": (
                 defis_button,
-                ["DÉFIS : 3 missions renouvelées chaque jour", "avec un gros bonus quand tu finis les 3"],
+                ["On entre dans DÉFIS", "3 missions : récupère leurs cadeaux ici"],
             ),
             "tour_passe": (
                 passe_button,
@@ -524,12 +524,13 @@ class GameplayTutorial:
         }
         target, lines = step_map[self.phase]
         idx = MENU_TOUR_STEPS.index(self.phase) + 1
+        enter_steps = ("tour_magasin", "tour_inventaire", "tour_poche", "tour_recompenses", "tour_defis")
         subhint = (
             "Clique sur JEU (ou Espace) pour finir"
             if self.phase == "tour_done"
             else (
                 "Clic ou Espace pour entrer"
-                if self.phase == "tour_magasin"
+                if self.phase in enter_steps
                 else f"Clic ou Espace pour la suite ({idx}/{len(MENU_TOUR_STEPS)})"
             )
         )
@@ -614,6 +615,80 @@ class GameplayTutorial:
             _draw_finger_spotlight(
                 screen, start_button,
                 ["Voici ton inventaire • Clique sur COMMENCER pour le Niveau 1"],
+            )
+
+    def draw_page_tour_overlay(self, screen, *, inventaire_slots=None, claim_button=None, defis_claim_rects=None):
+        """Doigt à l'intérieur d'Inventaire / Poche / Récompenses / Défis pendant le tour."""
+        self.skip_rect = None
+        if not self.is_page_tour():
+            return
+
+        if self.phase == "tour_inventaire_in":
+            slots = inventaire_slots or {}
+            objet_rects = [slots.get(f"objet{i}") for i in range(3) if slots.get(f"objet{i}") is not None]
+            if objet_rects:
+                left = min(r.left for r in objet_rects)
+                top = min(r.top for r in objet_rects)
+                right = max(r.right for r in objet_rects)
+                bottom = max(r.bottom for r in objet_rects)
+                target = pygame.Rect(left, top, right - left, bottom - top)
+            else:
+                # Même géométrie que draw_inventaire (3 cases OBJET)
+                target = pygame.Rect(100, 80, 50, 150)
+            _draw_finger_spotlight(
+                screen, target,
+                [
+                    "Les 3 cases OBJET : glisse ici armures, flamme, coffres…",
+                    "À gauche : POUVOIR et GADGET • la grille stocke le reste",
+                ],
+                subhint="Clic ou Espace pour la suite",
+            )
+            return
+
+        if self.phase == "tour_poche_in":
+            # Les 3 monnaies affichées au centre de l'écran POCHE
+            target = pygame.Rect(WINDOW_WIDTH // 2 - 180, 170, 360, 200)
+            _draw_finger_spotlight(
+                screen, target,
+                [
+                    "Voici ta POCHE : Jetons, Couronnes et Gemmes",
+                    "Tout ce que tu récupères (défis, coffres…) arrive ici",
+                ],
+                subhint="Clic ou Espace pour la suite",
+            )
+            return
+
+        if self.phase == "tour_recompenses_in":
+            target = claim_button if claim_button is not None else pygame.Rect(
+                WINDOW_WIDTH // 2 - 150, 58, 300, 148
+            )
+            _draw_finger_spotlight(
+                screen, target,
+                [
+                    "Coffre du jour : clique OUVRIR pour le récupérer",
+                    "La récompense part dans ta POCHE • en bas : série J1, J2…",
+                ],
+                subhint="Clic ou Espace pour récupérer et continuer",
+            )
+            return
+
+        if self.phase == "tour_defis_in":
+            rects = [r for r in (defis_claim_rects or []) if r is not None]
+            if rects:
+                left = min(r.left for r in rects)
+                top = min(r.top for r in rects)
+                right = max(r.right for r in rects)
+                bottom = max(r.bottom for r in rects)
+                target = pygame.Rect(left, top, right - left, bottom - top)
+            else:
+                target = pygame.Rect(36, 78, WINDOW_WIDTH - 72, 320)
+            _draw_finger_spotlight(
+                screen, target,
+                [
+                    "3 défis par jour : quand c'est terminé, clique RÉCUPÉRER",
+                    "Les gains vont dans ta POCHE • bonus spécial si tu finis les 3",
+                ],
+                subhint="Clic ou Espace pour la suite",
             )
 
     def draw_game_overlay(self, screen, *, maze, pacman, ghosts, lives, retour_button):
