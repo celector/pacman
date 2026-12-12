@@ -1521,6 +1521,141 @@ def _draw_music_listener_background(screen, playing=False):
 
 
 _LIGHT_GALLERY_BASE = None
+_SKIN_BG_BASE_CACHE = {}
+
+
+def _get_skin_bg_base(w, h, active_tab="skin"):
+    """Base pré-rendue luxueuse pour l'écran Skin (dégradé 3 tons + halos + losanges + vignette)."""
+    key = (w, h, active_tab)
+    if key in _SKIN_BG_BASE_CACHE:
+        return _SKIN_BG_BASE_CACHE[key]
+
+    palettes = {
+        "skin": {
+            "stops": ((18, 8, 34), (42, 14, 68), (11, 7, 26)),
+            "nebula": (195, 70, 215),
+            "glows": (
+                (0.50, 0.24, 0.50, (235, 95, 205), 0.30),
+                (0.16, 0.60, 0.40, (105, 95, 255), 0.24),
+                (0.86, 0.72, 0.42, (255, 185, 75), 0.22),
+            ),
+            "pat_col": (235, 155, 255, 17),
+        },
+        "accessoire": {
+            "stops": ((7, 14, 34), (16, 38, 76), (8, 12, 28)),
+            "nebula": (55, 150, 240),
+            "glows": (
+                (0.50, 0.22, 0.50, (75, 190, 255), 0.30),
+                (0.15, 0.65, 0.40, (95, 110, 245), 0.22),
+                (0.85, 0.72, 0.42, (255, 195, 80), 0.20),
+            ),
+            "pat_col": (135, 205, 255, 17),
+        },
+        "vente": {
+            "stops": ((24, 13, 6), (56, 28, 10), (16, 9, 6)),
+            "nebula": (225, 135, 35),
+            "glows": (
+                (0.50, 0.24, 0.50, (255, 185, 65), 0.30),
+                (0.16, 0.70, 0.40, (235, 105, 45), 0.22),
+                (0.84, 0.68, 0.40, (255, 215, 95), 0.22),
+            ),
+            "pat_col": (255, 205, 110, 17),
+        },
+    }
+    spec = palettes.get(active_tab, palettes["skin"])
+
+    if _HAS_NUMPY:
+        y = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+        x = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+        c0, c1, c2 = [np.array(c, dtype=np.float32) for c in spec["stops"]]
+        mid_m = np.clip(y * 2.0, 0.0, 1.0)[:, :, None]
+        bot_m = np.clip((y - 0.5) * 2.0, 0.0, 1.0)[:, :, None]
+        img = np.where(y[:, :, None] < 0.5, c0 * (1.0 - mid_m) + c1 * mid_m, c1 * (1.0 - bot_m) + c2 * bot_m)
+        # Nébuleuse douce multi-ondes
+        neb = (
+            0.5
+            + 0.28 * np.sin(x * 5.2 + y * 3.1)
+            + 0.22 * np.cos(x * 3.6 - y * 4.8 + 0.9)
+        )
+        neb = np.clip((neb - 0.32) / 0.68, 0.0, 1.0) ** 1.7
+        img = img + np.array(spec["nebula"], dtype=np.float32) * (neb[:, :, None] * 0.16)
+        # Halos lumineux atmosphériques
+        for gx, gy, rad, col, st in spec["glows"]:
+            d = np.sqrt((x - gx) ** 2 + (y - gy) ** 2) / rad
+            f = np.clip(1.0 - d, 0.0, 1.0) ** 2.1
+            img = img + np.array(col, dtype=np.float32) * (f[:, :, None] * st)
+        # Vignette cinématique douce
+        vx = (x - 0.5) * 1.85
+        vy = (y - 0.5) * 1.85
+        vig = np.clip(1.0 - (vx * vx + vy * vy) * 0.24, 0.52, 1.0)
+        img = img * vig[:, :, None]
+        rgb = np.clip(img, 0, 255).astype(np.uint8)
+        base = pygame.surfarray.make_surface(np.transpose(rgb, (1, 0, 2)))
+    else:
+        base = pygame.Surface((w, h))
+        base.fill(spec["stops"][1])
+
+    _draw_pattern_overlay(base, "artdeco", spec["pat_col"])
+    _SKIN_BG_BASE_CACHE[key] = base
+    return base
+
+
+def draw_exceptional_skin_background(screen, active_tab="skin"):
+    """Fond galerie/podium cosmique animé pour les écrans Skin / Accessoire / Vente."""
+    w, h = screen.get_size()
+    screen.blit(_get_skin_bg_base(w, h, active_tab), (0, 0))
+    t = pygame.time.get_ticks() / 1000.0
+
+    accents = {
+        "skin": ((235, 95, 205), (120, 210, 255), (255, 215, 105)),
+        "accessoire": ((75, 185, 255), (135, 245, 220), (255, 215, 105)),
+        "vente": ((255, 175, 55), (255, 225, 125), (255, 120, 65)),
+    }
+    c_main, c_sec, c_gold = accents.get(active_tab, accents["skin"])
+
+    # Faisceaux de projecteurs doux depuis le haut de la vitrine
+    beams = pygame.Surface((w, h), pygame.SRCALPHA)
+    for idx, bx_ratio in enumerate((0.20, 0.50, 0.80)):
+        sway = math.sin(t * (0.45 + idx * 0.12) + idx * 1.9) * 58
+        top_x = int(w * bx_ratio)
+        bot_x = int(top_x + sway)
+        spread = 88 + idx * 10
+        col = c_main if idx == 1 else c_sec
+        pts = [
+            (top_x - 16, 0),
+            (top_x + 16, 0),
+            (bot_x + spread, h),
+            (bot_x - spread, h),
+        ]
+        pygame.draw.polygon(beams, (*col, 14), pts)
+    screen.blit(beams, (0, 0))
+
+    # Halos atmosphériques doux (vrais bloom gaussiens)
+    for bx, by, rad, col, alpha in (
+        (w * 0.18 + math.sin(t * 0.7) * 28, h * 0.30 + math.cos(t * 0.6) * 18, 118, c_main, 85),
+        (w * 0.82 + math.cos(t * 0.65) * 26, h * 0.34 + math.sin(t * 0.55) * 18, 112, c_sec, 80),
+        (w * 0.50 + math.sin(t * 0.5) * 34, h * 0.82 + math.cos(t * 0.5) * 14, 130, c_gold, 75),
+    ):
+        _blit_glow(screen, bx, by, col, rad, alpha=alpha)
+
+    # Gemmes losanges translucides + étincelles montantes
+    for i in range(10):
+        px = int((i * 73 + math.sin(t * 0.65 + i * 1.3) * 18) % (w - 30) + 15)
+        py = int(h - ((i * 67 + t * (12 + (i % 3) * 5)) % (h + 24)))
+        col = c_gold if i % 3 == 0 else (c_main if i % 2 == 0 else c_sec)
+        _draw_crystal_diamond(screen, px, py, 6, 10, col, alpha=90)
+
+    for i in range(26):
+        px = int((i * 53 + math.sin(t * 0.9 + i) * 12) % w)
+        py = int(h - ((i * 47 + t * (16 + (i % 4) * 5)) % (h + 16)))
+        if i % 5 == 0:
+            _draw_rewards_sparkle(screen, px, py, 4, c_gold)
+        else:
+            c_dot = c_sec if i % 2 == 0 else c_main
+            pygame.draw.circle(screen, c_dot, (px, py), 1 + (i % 2))
+
+    # Bordure lumineuse subtile coordonnée à l'onglet
+    _draw_luxury_frame(screen, c_main, c_gold)
 
 
 def draw_light_gallery_background(screen, active_tab="skin"):
