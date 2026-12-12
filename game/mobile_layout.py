@@ -19,8 +19,10 @@ JOY_RADIUS_MIN = 40
 JOY_RADIUS_MAX = 110
 GADGET_SIZE_MIN = 48
 GADGET_SIZE_MAX = 110
-# Bande du bord (px écran preview) pour redimensionner sans poignée.
-RESIZE_EDGE_BAND = 16
+# Partie extérieure du contrôle = resize (pas besoin de viser le trait).
+RESIZE_OUTER_RATIO = 0.42
+# Marge hors du contrôle encore acceptée pour resize.
+RESIZE_OUTSIDE_PAD = 10
 
 _preview_maze_cache = {"key": None, "surface": None}
 
@@ -83,48 +85,51 @@ def gadget_bounds(layout):
     return pygame.Rect(layout["gadget_x"], layout["gadget_y"], s, s)
 
 
-def _on_circle_rim(pos, center, radius, band=RESIZE_EDGE_BAND):
+def _circle_hit_kind(pos, center, radius):
+    """Centre = move, couronne extérieure = resize (large, pas le pixel du contour)."""
     dx = pos[0] - center[0]
     dy = pos[1] - center[1]
     dist = (dx * dx + dy * dy) ** 0.5
-    return max(0.0, radius - band) <= dist <= radius + band
+    if dist > radius + RESIZE_OUTSIDE_PAD:
+        return None
+    move_r = radius * (1.0 - RESIZE_OUTER_RATIO)
+    if dist <= move_r:
+        return "move"
+    return "size"
 
 
-def _on_rect_edge(pos, rect, band=RESIZE_EDGE_BAND):
-    outer = rect.inflate(band * 2, band * 2)
+def _rect_hit_kind(pos, rect):
+    """Centre = move, bande extérieure = resize."""
+    pad = RESIZE_OUTSIDE_PAD
+    outer = rect.inflate(pad * 2, pad * 2)
     if not outer.collidepoint(pos):
-        return False
-    inset = max(8, min(band, rect.width // 3, rect.height // 3))
+        return None
+    inset = max(10, int(min(rect.width, rect.height) * RESIZE_OUTER_RATIO))
     inner = rect.inflate(-inset * 2, -inset * 2)
-    if inner.width > 4 and inner.height > 4:
-        return not inner.collidepoint(pos)
-    # Petit contrôle : uniquement près des bords
-    return (
-        abs(pos[0] - rect.left) <= band
-        or abs(pos[0] - rect.right) <= band
-        or abs(pos[1] - rect.top) <= band
-        or abs(pos[1] - rect.bottom) <= band
-    )
+    if inner.width > 8 and inner.height > 8 and inner.collidepoint(pos):
+        return "move"
+    return "size"
 
 
 def hit_mobile_control_preview(photo_ui, mouse_pos):
-    """Hit-test : bord = resize, intérieur = déplacer."""
+    """Hit-test : large zone extérieure = resize, centre = déplacer."""
     if not photo_ui:
         return None
     joy = photo_ui.get("joy_bounds")
     if joy is not None:
         cx, cy = joy.center
         r = max(joy.width, joy.height) / 2
-        if _on_circle_rim(mouse_pos, (cx, cy), r):
+        kind = _circle_hit_kind(mouse_pos, (cx, cy), r)
+        if kind == "size":
             return "joy_size"
-        dx, dy = mouse_pos[0] - cx, mouse_pos[1] - cy
-        if dx * dx + dy * dy <= (r + 4) ** 2:
+        if kind == "move":
             return "joy_move"
     gad = photo_ui.get("gadget_bounds")
     if gad is not None:
-        if _on_rect_edge(mouse_pos, gad):
+        kind = _rect_hit_kind(mouse_pos, gad)
+        if kind == "size":
             return "gadget_size"
-        if gad.collidepoint(mouse_pos):
+        if kind == "move":
             return "gadget_move"
     return None
 
