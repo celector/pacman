@@ -185,14 +185,44 @@ def get_previous_shop_event(today=None):
     return get_limited_rotation_slot(today)["prev_event"]
 
 def get_previous_seasonal_skin(today=None):
-    """Retourne le skin limité de la période précédente, jamais l'actuel."""
+    """Skin limité juste avant l'actuel, en ignorant ceux déjà vendus maintenant (live inclus).
+
+    Ex. si la boutique a un live « Cavalier » et que le créneau précédent est aussi
+    Cavalier, on recule encore d'un cran pour ne pas donner un skin qui a l'air actuel.
+    """
+    today = today or get_shop_reference_date()
     slot = get_limited_rotation_slot(today)
     current_event = slot["event"]
-    prev_event = slot["prev_event"]
-    if prev_event:
-        for skin in SEASONAL_SKINS:
-            if skin.get("event") == prev_event:
-                return skin
+    # Index du créneau actuel dans la rotation
+    cur_idx = 0
+    for i, (eid, _dur) in enumerate(_LIMITED_ROTATION_SCHEDULE):
+        if eid == current_event:
+            cur_idx = i
+            break
+    # Noms déjà « maintenant » en boutique (événement actif + lives)
+    refresh_live_event_catalog()
+    now_names = set()
+    now_ids = set()
+    for skin in list(_LIVE_SKINS) + list(SEASONAL_SKINS):
+        if not is_shop_item_available(skin, today=today):
+            continue
+        now_ids.add(skin.get("id"))
+        name = (skin.get("name") or "").strip().lower()
+        if name:
+            now_names.add(name)
+    n = len(_LIMITED_ROTATION_SCHEDULE)
+    for offset in range(1, n + 1):
+        prev_event = _LIMITED_ROTATION_SCHEDULE[(cur_idx - offset) % n][0]
+        skin = next((s for s in SEASONAL_SKINS if s.get("event") == prev_event), None)
+        if not skin:
+            continue
+        sid = skin.get("id")
+        name = (skin.get("name") or "").strip().lower()
+        if sid and sid in now_ids:
+            continue
+        if name and name in now_names:
+            continue
+        return skin
     for skin in SEASONAL_SKINS:
         if skin.get("event") != current_event:
             return skin

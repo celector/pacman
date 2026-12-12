@@ -433,7 +433,9 @@ def reward_kind_text(kind):
         if day == STREAK_DAY_100:
             sid = _limited_skin_id()
             name = (SHAPE_SKIN_BY_ID.get(sid) or {}).get("name") if sid else None
-            return (f"Skin {name}" if name else "Skin limité (précédent)"), (255, 170, 60)
+            if name:
+                return f"Skin {name} (avant)", (255, 170, 60)
+            return "Skin limité (avant)", (255, 170, 60)
         return f"{tag} · lot", (255, 95, 160)
     if isinstance(kind, str) and kind.startswith("skin:"):
         sid = kind.split(":", 1)[1]
