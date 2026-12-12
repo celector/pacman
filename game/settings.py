@@ -55,12 +55,8 @@ def _normalize_settings(data):
             key = raw_controls.get(name)
             if isinstance(key, int) and key > 0:
                 controls[name] = key
-    if "use_joystick" in data:
-        use_joystick = bool(data.get("use_joystick"))
-    else:
-        # Premier lancement : Mobile auto si appareil tactile / téléphone
-        from game.joystick_ui import detect_mobile
-        use_joystick = detect_mobile()
+    # Valeur lue du fichier (peut être écrasée au lancement par detect_mobile)
+    use_joystick = bool(data.get("use_joystick", DEFAULT_SETTINGS["use_joystick"]))
     from game.mobile_layout import normalize_mobile_layout
     mobile_layout = normalize_mobile_layout(data.get("mobile_layout"))
     return {
@@ -72,14 +68,27 @@ def _normalize_settings(data):
     }
 
 
+def apply_launch_device_mode(settings):
+    """Au lancement : Mobile sur téléphone/tactile, PC sinon."""
+    from game.joystick_ui import detect_mobile
+    if not isinstance(settings, dict):
+        settings = _normalize_settings({})
+    settings["use_joystick"] = detect_mobile()
+    return settings
+
+
 def load_settings():
     if os.path.isfile(SETTINGS_FILE):
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as f:
-                return _normalize_settings(json.load(f))
+                settings = _normalize_settings(json.load(f))
         except (OSError, json.JSONDecodeError, TypeError):
-            pass
-    return _normalize_settings({})
+            settings = _normalize_settings({})
+    else:
+        settings = _normalize_settings({})
+    # Toujours le bon mode pour l'appareil dès le démarrage
+    apply_launch_device_mode(settings)
+    return settings
 
 
 def save_settings(settings):

@@ -496,6 +496,8 @@ def main():
     
     current_state = START_MENU  # Commencer par le menu de démarrage
     game_settings = load_settings()
+    # Persiste le mode détecté (Mobile/PC) pour que le bouton comptes soit cohérent
+    save_settings(game_settings)
     virtual_joystick = VirtualJoystick()
     virtual_joystick.apply_layout(game_settings)
     joystick_press = False
