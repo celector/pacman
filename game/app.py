@@ -27,7 +27,12 @@ from game.settings import (
     reset_controls,
     save_settings,
 )
-from game.joystick_ui import VirtualJoystick, finger_to_screen, should_use_joystick
+from game.joystick_ui import (
+    MOUSE_POINTER_ID,
+    VirtualJoystick,
+    finger_to_screen,
+    should_use_joystick,
+)
 from game.modes.ghost_mode import GhostHunt, draw_ghost_hunt
 from game.modes.local_concours import (
     LocalConcoursSearcher,
@@ -2094,7 +2099,10 @@ def main():
                         should_use_joystick(game_settings)
                         and current_state in (GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME)
                         and (game_retour_button is None or not game_retour_button.collidepoint(mouse_pos))
-                        and virtual_joystick.start(mouse_pos, -1)
+                        # Sur Android, le 2e doigt synthétise aussi la souris :
+                        # ne pas voler un stick déjà tenu par un doigt.
+                        and not virtual_joystick.owned_by_finger()
+                        and virtual_joystick.start(mouse_pos, MOUSE_POINTER_ID, from_finger=False)
                     ):
                         joystick_press = True
                         continue
@@ -2238,8 +2246,8 @@ def main():
                         if cell is not None:
                             remove_creative_teleport_at(creative_player_teleports, cell[0], cell[1])
             elif event.type == pygame.MOUSEMOTION:
-                if joystick_press or virtual_joystick.active:
-                    virtual_joystick.move(event.pos, -1)
+                if virtual_joystick.owns(MOUSE_POINTER_ID):
+                    virtual_joystick.move(event.pos, MOUSE_POINTER_ID)
                 if current_state == CREATIVE_EDITOR and pygame.mouse.get_pressed()[0] and not creative_reset_confirm:
                     cell = creative_screen_to_cell(
                         event.pos[0], event.pos[1], creative_tools_panel_open, creative_levels_panel_open
@@ -2267,9 +2275,13 @@ def main():
                     painted_during_drag = creative_paint_active
                     creative_paint_last_cell = None
                     creative_paint_active = False
-                    if joystick_press or virtual_joystick.active:
-                        virtual_joystick.end(-1)
+                    if virtual_joystick.owns(MOUSE_POINTER_ID):
+                        virtual_joystick.end(MOUSE_POINTER_ID)
                         joystick_press = False
+                        ui_press_pos = None
+                        continue
+                    if virtual_joystick.owned_by_finger():
+                        # Relâchement souris synthétique (2e doigt) : ne coupe pas le stick.
                         ui_press_pos = None
                         continue
                     # Après une action au mouse-down (changement d'écran), ignorer ce relâchement
@@ -6394,17 +6406,18 @@ def main():
                     GAME, GHOST_MODE, RANKED_ARENA, LOCAL_CONCOURS_GAME,
                 ):
                     pos = finger_to_screen(event)
+                    fid = getattr(event, "finger_id", 0)
                     if game_retour_button is None or not game_retour_button.collidepoint(pos):
-                        if virtual_joystick.start(pos, getattr(event, "finger_id", 0)):
+                        # 1er doigt = stick ; 2e doigt ailleurs n'interrompt pas.
+                        if virtual_joystick.start(pos, fid, from_finger=True):
                             joystick_press = True
             elif event.type == getattr(pygame, "FINGERMOTION", None):
-                if joystick_press or virtual_joystick.active:
-                    virtual_joystick.move(
-                        finger_to_screen(event), getattr(event, "finger_id", 0)
-                    )
+                fid = getattr(event, "finger_id", 0)
+                if virtual_joystick.owns(fid):
+                    virtual_joystick.move(finger_to_screen(event), fid)
             elif event.type == getattr(pygame, "FINGERUP", None):
-                if joystick_press or virtual_joystick.active:
-                    virtual_joystick.end(getattr(event, "finger_id", 0))
+                fid = getattr(event, "finger_id", 0)
+                if virtual_joystick.end(fid):
                     joystick_press = False
             elif event.type == pygame.KEYDOWN:
                 if current_state == MENU and gameplay_tuto.is_menu_tour():
