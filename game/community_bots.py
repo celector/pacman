@@ -92,7 +92,11 @@ COMMUNITY_BOT_MAP_WORDS = (
     "Delta", "Cascade", "Spire", "Mini", "Vortex", "Arcade",
 )
 
-COMMUNITY_BOT_MAP_CAP = 5
+COMMUNITY_BOT_MAP_CAP = 3
+
+COMMUNITY_BOT_SEED_MAPS = 12
+
+COMMUNITY_BOT_TOTAL_MAP_CAP = 30
 
 COMMUNITY_BOT_LISTING_CAP = 2
 
@@ -195,14 +199,20 @@ def _bot_fresh_map_name(used_names, rng):
     return None
 
 def _bot_publish_map(accounts, index):
+    all_published = list_published_creative_maps()
+    bot_keys = {_creative_account_key(i) for i in _community_bot_indexes(accounts)}
+    bot_total = sum(1 for entry in all_published if entry.get("author_account") in bot_keys)
+    if bot_total >= COMMUNITY_BOT_TOTAL_MAP_CAP:
+        return False
     author_key = _creative_account_key(index)
     published = [
-        entry for entry in list_published_creative_maps()
+        entry for entry in all_published
         if entry.get("author_account") == author_key
     ]
     if len(published) >= COMMUNITY_BOT_MAP_CAP:
         return False
-    name = _bot_fresh_map_name({entry["name"] for entry in published}, random.Random())
+    used_names = {entry["name"] for entry in all_published}
+    name = _bot_fresh_map_name(used_names, random.Random())
     if not name:
         return False
     maze, ghosts, spawn = _bot_build_maze(random.Random())
@@ -386,8 +396,20 @@ def _collect_bot_payments(accounts):
         save_accounts_data(accounts)
 
 def _seed_community_bot_world(accounts):
-    """Quelques ventes au départ. Publier une map reste facultatif."""
+    """Quelques maps jouables et ventes au départ pour animer la communauté."""
     indexes = _community_bot_indexes(accounts)
+    bot_keys = {_creative_account_key(i) for i in indexes}
+    published = list_published_creative_maps()
+    bot_maps = sum(1 for entry in published if entry.get("author_account") in bot_keys)
+    published_authors = {entry.get("author_account") for entry in published}
+    for index in indexes:
+        if bot_maps >= COMMUNITY_BOT_SEED_MAPS:
+            break
+        if _creative_account_key(index) in published_authors:
+            continue
+        if _bot_publish_map(accounts, index):
+            bot_maps += 1
+            published_authors.add(_creative_account_key(index))
     listings = load_marketplace()
     listed_sellers = {listing.get("seller_index") for listing in listings}
     added = 0
@@ -478,7 +500,7 @@ def tick_community_bots(accounts, current_state):
         return
     _collect_bot_payments(accounts)
     index = random.choice(indexes)
-    action = random.choice((_bot_list_item, _bot_buy_listing, _bot_follow, _bot_like_map))
+    action = random.choice((_bot_publish_map, _bot_list_item, _bot_buy_listing, _bot_follow, _bot_like_map))
     try:
         action(accounts, index)
     except (OSError, TypeError, ValueError, KeyError):
