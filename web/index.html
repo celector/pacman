@@ -33,9 +33,10 @@
         <h1 class="hero__title">Mange. Fuis. Survive.</h1>
         <p class="hero__lead">Un labyrinthe pixel où le Muncher chase les orbes pendant que les fantômes ferment la nasse.</p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href="#jouer">Lancer le jeu</a>
+          <button type="button" class="btn btn--primary" data-launch>Lancer le jeu</button>
           <a class="btn btn--ghost" href="#modes">Voir les modes</a>
         </div>
+        <p class="launch-status" data-launch-status hidden></p>
       </div>
       <div class="hero__chase" aria-hidden="true">
         <span class="dot"></span>
@@ -96,10 +97,12 @@
     <section class="play" id="jouer">
       <div class="play__panel">
         <h2>Prêt à croquer le labyrinthe ?</h2>
-        <p>Installe les dépendances, lance Python, et le Muncher est à toi.</p>
-        <pre class="play__code" tabindex="0"><code>pip install -r requirements.txt
-python pacman.py</code></pre>
-        <p class="play__note">Nécessite Python 3 et Pygame. Le dépôt est sur GitHub : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
+        <p>Un clic installe les dépendances puis ouvre Eaterman sur le PC qui héberge le site.</p>
+        <button type="button" class="btn btn--primary" data-launch>Installer et lancer</button>
+        <p class="launch-status" data-launch-status hidden></p>
+        <pre class="play__code" tabindex="0"><code>python serve_site.py
+# puis ouvre http://127.0.0.1:8765/ (ou l'IP du PC sur le Wi‑Fi)</code></pre>
+        <p class="play__note">Nécessite Python 3. Manuellement : <code>pip install -r requirements.txt</code> puis <code>python pacman.py</code>. Dépôt : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
       </div>
     </section>
   </main>

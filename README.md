@@ -18,11 +18,15 @@ python pacman.py
 
 ## Site web
 
-Vitrine du jeu dans `web/`.
+Vitrine du jeu dans `web/`. Le bouton **Lancer le jeu** installe les dépendances puis démarre Eaterman.
 
-- En local : ouvrir `web/index.html`, ou `python -m http.server 8765 --bind 0.0.0.0 --directory web`
-- Sur un autre appareil (même Wi‑Fi) : `http://<IP-de-ce-PC>:8765/` (ex. `http://192.168.1.27:8765/`)
-- En ligne : GitHub Pages via le workflow `.github/workflows/pages.yml` (à activer une fois dans Settings → Pages)
+```bash
+python serve_site.py
+```
+
+- Local : `http://127.0.0.1:8765/`
+- Autre appareil (même Wi‑Fi) : `http://<IP-de-ce-PC>:8765/`
+- Le jeu s'ouvre sur le PC qui exécute `serve_site.py`
 
 ## Contrôles
 
