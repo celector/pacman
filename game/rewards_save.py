@@ -28,7 +28,7 @@ from game.catalog import (
     SEASONAL_SKINS,
     SHAPE_SKINS,
     SHAPE_SKIN_BY_ID,
-    get_previous_seasonal_skin,
+    get_limited_rotation_slot,
     remember_cosmetic,
 )
 from game.entities import (
@@ -197,10 +197,14 @@ def get_infinite_money_rect():
 
 
 def streak_day_100_reward_kind(today=None):
-    """Récompense spéciale du jour 100 : le skin limité précédent (pas l'actuel)."""
-    skin = get_previous_seasonal_skin(today=today)
+    """Récompense spéciale du jour 100 : le skin limité actuellement en boutique."""
+    skin = get_limited_rotation_slot(today).get("skin")
     if skin and skin.get("id"):
         return "skin:" + skin["id"]
+    if SEASONAL_SKINS:
+        sid = SEASONAL_SKINS[0].get("id")
+        if sid:
+            return "skin:" + sid
     return "pacoins"
 
 
