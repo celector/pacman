@@ -18,7 +18,11 @@ python pacman.py
 
 ## Site web
 
-Vitrine du jeu dans `web/` — ouvrir `web/index.html` dans un navigateur.
+Vitrine du jeu dans `web/`.
+
+- En local : ouvrir `web/index.html`, ou `python -m http.server 8765 --bind 0.0.0.0 --directory web`
+- Sur un autre appareil (même Wi‑Fi) : `http://<IP-de-ce-PC>:8765/` (ex. `http://192.168.1.27:8765/`)
+- En ligne : GitHub Pages via le workflow `.github/workflows/pages.yml` (à activer une fois dans Settings → Pages)
 
 ## Contrôles
 
