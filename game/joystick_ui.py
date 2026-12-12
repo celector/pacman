@@ -121,6 +121,42 @@ class VirtualJoystick:
             return None
         return self.direction
 
+    def set_from_direction(self, dx, dy):
+        """Place le stick selon une direction clavier (ex. droite → (1, 0))."""
+        if self.active:
+            return
+        dx = int(dx or 0)
+        dy = int(dy or 0)
+        if dx == 0 and dy == 0:
+            self.knob_pos = self.center
+            self.direction = (0, 0)
+            return
+        if abs(dx) >= abs(dy):
+            dx, dy = (1 if dx > 0 else -1, 0)
+        else:
+            dx, dy = (0, 1 if dy > 0 else -1)
+        max_r = float(self.base_radius - 6)
+        self.direction = (dx, dy)
+        self.knob_pos = (self.center[0] + dx * max_r, self.center[1] + dy * max_r)
+
+    def sync_from_keys(self, controls):
+        """Suit les touches de déplacement tant qu'on ne tient pas le stick à la souris/doigt."""
+        if self.active:
+            return
+        keys = pygame.key.get_pressed()
+        dx = dy = 0
+        for action, delta in (
+            ("left", (-1, 0)),
+            ("right", (1, 0)),
+            ("up", (0, -1)),
+            ("down", (0, 1)),
+        ):
+            code = controls.get(action) if isinstance(controls, dict) else None
+            if isinstance(code, int) and 0 <= code < len(keys) and keys[code]:
+                dx += delta[0]
+                dy += delta[1]
+        self.set_from_direction(dx, dy)
+
     def draw(self, screen):
         cx, cy = int(self.center[0]), int(self.center[1])
         overlay = pygame.Surface((self.base_radius * 2 + 8, self.base_radius * 2 + 8), pygame.SRCALPHA)
@@ -139,7 +175,8 @@ class VirtualJoystick:
         screen.blit(overlay, (cx - ox, cy - oy))
 
         kx, ky = int(self.knob_pos[0]), int(self.knob_pos[1])
-        color = YELLOW if self.active and self.direction != (0, 0) else (220, 230, 245)
+        lit = self.direction != (0, 0)
+        color = YELLOW if lit else (220, 230, 245)
         pygame.draw.circle(screen, (10, 12, 18), (kx + 2, ky + 3), self.knob_radius)
         pygame.draw.circle(screen, color, (kx, ky), self.knob_radius)
         pygame.draw.circle(screen, WHITE, (kx, ky), self.knob_radius, 2)

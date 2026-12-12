@@ -6807,10 +6807,11 @@ def main():
 
         sync_equipment_trophies()
 
-        # Joystick virtuel : appliquer la direction à chaque frame
+        # Joystick virtuel : suit les touches, puis applique la direction
         if should_use_joystick(game_settings):
+            virtual_joystick.sync_from_keys(game_settings.get("controls"))
             joy_move = virtual_joystick.get_direction()
-            if joy_move is not None:
+            if joy_move is not None and virtual_joystick.active:
                 if current_state == GAME and not gameplay_tuto.is_game_paused() and pacman is not None:
                     if bombe_active:
                         new_bombe_x = bombe_x + joy_move[0]
