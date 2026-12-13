@@ -39,9 +39,9 @@
         <p class="hero__lead">Joue en ligne depuis n'importe quel appareil — pas besoin de ce PC.</p>
         <div class="hero__actions">
           <a class="btn btn--primary" href="play/index.html">Jouer maintenant</a>
-          <button type="button" class="btn btn--ghost" id="btn-install" hidden>Installer l'app</button>
+          <a class="btn btn--ghost" href="installer.html">Installer l'app</a>
         </div>
-        <p class="launch-status" id="install-hint">Lien public (autre téléphone / PC) : cdn.jsdelivr.net — pas 127.0.0.1.</p>
+        <p class="launch-status" data-install-hint>Sur le téléphone ou le PC où tu veux l'app : ouvre Installer, puis valide.</p>
       </div>
       <div class="hero__chase" aria-hidden="true">
         <span class="dot"></span>
@@ -105,9 +105,9 @@
         <p>Sur un autre appareil, ouvre le lien public ci-dessous (évite 127.0.0.1 — ça ne marche que sur ce PC).</p>
         <div class="hero__actions">
           <a class="btn btn--primary" href="play/index.html">Ouvrir le jeu</a>
-          <button type="button" class="btn btn--ghost" id="btn-install-2" hidden>Installer l'app</button>
+          <a class="btn btn--ghost" href="installer.html">Installer l'app</a>
         </div>
-        <pre class="play__code" tabindex="0"><code>https://cdn.jsdelivr.net/gh/celector/pacman@main/web/play/index.html</code></pre>
+        <pre class="play__code" tabindex="0"><code>https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/installer.html</code></pre>
         <p class="play__note">Version complète Python (Pygame) : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
       </div>
     </section>
@@ -118,5 +118,6 @@
   </footer>
 
   <script src="script.js"></script>
+  <script src="install.js"></script>
 </body>
 </html>

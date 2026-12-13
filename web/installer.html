@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#071018" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Eaterman" />
+  <title>Installer Eaterman</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Sora:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .install-page {
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: 2rem 1.25rem 3rem;
+      text-align: center;
+      background:
+        radial-gradient(ellipse 70% 50% at 50% 0%, #143a6b 0%, transparent 55%),
+        #071018;
+    }
+    .install-page h1 {
+      margin: 0 0 0.75rem;
+      font-family: "Bungee", system-ui, sans-serif;
+      color: #ffe600;
+      font-size: clamp(2rem, 8vw, 3.2rem);
+    }
+    .install-page p {
+      margin: 0 auto 1.25rem;
+      max-width: 36ch;
+      color: #a8b4c0;
+      font-family: "Sora", system-ui, sans-serif;
+    }
+    .install-page .icon {
+      width: 96px;
+      height: 96px;
+      border-radius: 22px;
+      margin: 0 auto 1.25rem;
+      display: block;
+    }
+    .install-page .steps {
+      text-align: left;
+      max-width: 34rem;
+      margin: 1.5rem auto 0;
+      color: #f3f0e6;
+      font-family: "Sora", system-ui, sans-serif;
+      line-height: 1.55;
+    }
+    .install-page .steps li { margin: 0.55rem 0; }
+    .install-page .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      justify-content: center;
+      margin-top: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="install-page">
+    <div>
+      <img class="icon" src="assets/icon-192.png" width="192" height="192" alt="Eaterman" />
+      <h1>Eaterman</h1>
+      <p>Installe le jeu comme une application sur <strong>cet</strong> téléphone ou PC.</p>
+      <div class="actions">
+        <button type="button" class="btn btn--primary" data-install>Installer l'app</button>
+        <a class="btn btn--ghost" href="play/index.html">Jouer sans installer</a>
+      </div>
+      <p class="launch-status" data-install-hint></p>
+      <ol class="steps">
+        <li><strong>Android</strong> : bouton ci-dessus, ou menu ⋮ → Installer / Ajouter à l'écran d'accueil.</li>
+        <li><strong>iPhone</strong> : Safari → Partager → Sur l'écran d'accueil.</li>
+        <li><strong>PC</strong> : Chrome ou Edge → Installer l'app (ou menu ⋮).</li>
+      </ol>
+      <p style="margin-top:1.5rem;font-size:0.9rem">
+        Ouvre cette page <em>sur l'appareil</em> où tu veux l'app.
+        Lien : ouvre le site Eaterman puis « Installer ».
+      </p>
+      <p><a href="index.html">← Retour au site</a></p>
+    </div>
+  </main>
+  <script src="install.js"></script>
+</body>
+</html>

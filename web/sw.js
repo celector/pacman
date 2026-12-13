@@ -1,11 +1,13 @@
-const CACHE = "eaterman-v2";
+const CACHE = "eaterman-v3";
 const ASSETS = [
   "./",
   "./index.html",
+  "./installer.html",
   "./play.html",
   "./play/index.html",
   "./styles.css",
   "./script.js",
+  "./install.js",
   "./manifest.webmanifest",
   "./assets/icon-192.png",
   "./assets/icon-512.png",

@@ -21,8 +21,10 @@ python pacman.py
 Site vitrine + **vrai Eaterman** (Pygame via pygbag) dans `web/play/`.
 
 - Accueil : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/index.html`
-- Jouer (autre appareil) : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/play/index.html`
-- Ne pas utiliser `127.0.0.1` sur un autre appareil (connexion refusée). Même Wi‑Fi optionnel : `http://192.168.x.x:8765/play/` avec `python serve_site.py`
+- Jouer : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/play/index.html`
+- Installer l'app (sur le tel/PC où tu l'ouvres) : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/installer.html`
+- L'app s'installe **sur l'appareil qui ouvre le lien** (PWA). Impossible de pousser l'install à distance sur un autre téléphone.
+- Ne pas utiliser `127.0.0.1` sur un autre appareil.
 
 Rebuild web du jeu : `python -m pygbag --build --ume_block 0 --title Eaterman --package eaterman .` puis copier `build/web/*` vers `web/play/`.
 
