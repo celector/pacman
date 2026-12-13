@@ -9673,11 +9673,8 @@ async def main():
             if level_transition and not won:
                 if is_creative_mode:
                     transition_text = font.render(f"ÉTAGE {level} !", True, YELLOW)
-                elif is_multi_map_mode:
-                    transition_text = font.render(f"NIVEAU {level} - MAP {map_x + 1},{map_y + 1}/4x4", True, YELLOW)
                 else:
-                    maze_index = (level - 1) % len(MAZES)
-                    transition_text = font.render(f"NIVEAU {level} - CARTE {maze_index + 1}!", True, YELLOW)
+                    transition_text = font.render(f"NIVEAU {level}", True, YELLOW)
                 text_rect = transition_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2))
                 screen.blit(transition_text, text_rect)
             
