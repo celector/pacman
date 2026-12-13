@@ -172,6 +172,8 @@ from game.entities import (
     apply_coffre_level_rewards,
     best_tp_destination,
     calculate_armor_lives_bonus,
+    extra_life_jeton_threshold,
+    jeton_bank_threshold,
     calculate_fire_duration,
     calculate_gadget_cooldown_duration,
     calculate_indigestion_chance,
@@ -7585,18 +7587,11 @@ async def main():
                                 indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
                                 indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
                                 ghosts.append(indigestion_ghost)
-                    # Vérifier si on a atteint le seuil de jetons pour gagner une vie (100 en facile, 1000 en difficile, 2000 en hardcore, 200 sinon)
-                    if difficulty == "facile":
-                        jeton_threshold = 100
-                    elif difficulty == "difficile":
-                        jeton_threshold = 1000
-                    elif difficulty == "hardcore":
-                        jeton_threshold = 2000  # Pas de bonus de vie en hardcore (seuil très élevé)
-                    else:
-                        jeton_threshold = 200
+                    # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
+                    jeton_threshold = jeton_bank_threshold(difficulty)
+                    life_threshold = extra_life_jeton_threshold(difficulty)
                     if jeton_count >= jeton_threshold:
-                        # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                        if lives < current_max_lives and difficulty != "difficile" and difficulty != "hardcore":
+                        if life_threshold is not None and lives < current_max_lives:
                             lives += 1
                             play_game_sfx("extra_life", min_interval_ms=250)
                         # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
@@ -7814,18 +7809,11 @@ async def main():
                             'color': (255, 80, 200),
                             'timer': 0,
                         })
-                    # Vérifier si on a atteint le seuil de jetons pour gagner une vie (100 en facile, 1000 en difficile, 2000 en hardcore, 200 sinon)
-                    if difficulty == "facile":
-                        jeton_threshold = 100
-                    elif difficulty == "difficile":
-                        jeton_threshold = 1000
-                    elif difficulty == "hardcore":
-                        jeton_threshold = 2000  # Pas de bonus de vie en hardcore (seuil très élevé)
-                    else:
-                        jeton_threshold = 200
+                    # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
+                    jeton_threshold = jeton_bank_threshold(difficulty)
+                    life_threshold = extra_life_jeton_threshold(difficulty)
                     if jeton_count >= jeton_threshold:
-                        # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                        if lives < current_max_lives and difficulty != "difficile" and difficulty != "hardcore":
+                        if life_threshold is not None and lives < current_max_lives:
                             lives += 1
                             play_game_sfx("extra_life", min_interval_ms=250)
                         # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
@@ -7834,19 +7822,6 @@ async def main():
                         crown_poche += crown_count
                         jeton_count = 0  # Réinitialiser le compteur de jetons
                         crown_count = 0  # Réinitialiser le compteur de couronnes
-                    
-                    # Mode difficile : bonus spécial à 4000 pacoins
-                    if difficulty == "difficile" and jeton_count >= 4000:
-                        # Transférer les pacoins et couronnes à la poche (sauf en mode aventure)
-                        if not is_adventure_mode:
-                            jeton_poche += jeton_count
-                        crown_poche += crown_count
-                        # Gagner 1 cœur
-                        if lives < current_max_lives:
-                            lives += 1
-                        # Réinitialiser les compteurs
-                        jeton_count = 0
-                        crown_count = 0
                     
                     # Orbe = onde de 10 cases en 1,5 s (Orbe+ agrandit la zone, ne casse pas les murs)
                     play_game_sfx("orbe_blast", min_interval_ms=80)
@@ -7941,33 +7916,16 @@ async def main():
                                             indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
                                             indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
                                             ghosts.append(indigestion_ghost)
-                                # Vérifier si on a atteint le seuil de jetons pour gagner une vie
-                                if difficulty == "facile":
-                                    jeton_threshold = 100
-                                elif difficulty == "difficile":
-                                    jeton_threshold = 1000
-                                else:
-                                    jeton_threshold = 200
+                                # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
+                                jeton_threshold = jeton_bank_threshold(difficulty)
+                                life_threshold = extra_life_jeton_threshold(difficulty)
                                 if jeton_count >= jeton_threshold:
-                                    # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                                    if lives < MAX_LIVES and difficulty != "difficile" and difficulty != "hardcore":
+                                    if life_threshold is not None and lives < MAX_LIVES:
                                         lives += 1
+                                        play_game_sfx("extra_life", min_interval_ms=250)
                                     if not is_adventure_mode:
                                         jeton_poche += jeton_count
                                     crown_poche += crown_count
-                                    jeton_count = 0
-                                    crown_count = 0
-                                
-                                # Mode difficile : bonus spécial à 4000 pacoins
-                                if difficulty == "difficile" and jeton_count >= 4000:
-                                    # Transférer les pacoins et couronnes à la poche (sauf en mode aventure)
-                                    if not is_adventure_mode:
-                                        jeton_poche += jeton_count
-                                    crown_poche += crown_count
-                                    # Gagner 1 cœur
-                                    if lives < MAX_LIVES:
-                                        lives += 1
-                                    # Réinitialiser les compteurs
                                     jeton_count = 0
                                     crown_count = 0
                                 
@@ -8155,17 +8113,13 @@ async def main():
                                         'color': (255, 80, 200),
                                         'timer': 0,
                                     })
-                                # Vérifier si on a atteint le seuil de jetons pour gagner une vie
-                                if difficulty == "facile":
-                                    jeton_threshold = 100
-                                elif difficulty == "difficile":
-                                    jeton_threshold = 1000
-                                else:
-                                    jeton_threshold = 200
+                                # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
+                                jeton_threshold = jeton_bank_threshold(difficulty)
+                                life_threshold = extra_life_jeton_threshold(difficulty)
                                 if jeton_count >= jeton_threshold:
-                                    # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                                    if lives < MAX_LIVES and difficulty != "difficile" and difficulty != "hardcore":
+                                    if life_threshold is not None and lives < MAX_LIVES:
                                         lives += 1
+                                        play_game_sfx("extra_life", min_interval_ms=250)
                                     if not is_adventure_mode:
                                         jeton_poche += jeton_count
                                     crown_poche += crown_count
@@ -8528,23 +8482,17 @@ async def main():
                             # Manger le fantôme vulnérable avec longue vue (mode normal)
                             music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
                             score += 300
-                            if difficulty == "facile":
-                                jeton_threshold = 100
-                            elif difficulty == "difficile":
-                                jeton_threshold = 1000
-                            elif difficulty == "hardcore":
-                                jeton_threshold = 2000
-                            else:
-                                jeton_threshold = 200
+                            jeton_threshold = jeton_bank_threshold(difficulty)
+                            life_threshold = extra_life_jeton_threshold(difficulty)
                             if jeton_count >= jeton_threshold:
-                                # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                                    if lives < MAX_LIVES and difficulty != "difficile" and difficulty != "hardcore":
-                                        lives += 1
-                                    if not is_adventure_mode:
-                                        jeton_poche += jeton_count
-                                    crown_poche += crown_count
-                                    jeton_count = 0
-                                    crown_count = 0
+                                if life_threshold is not None and lives < MAX_LIVES:
+                                    lives += 1
+                                    play_game_sfx("extra_life", min_interval_ms=250)
+                                if not is_adventure_mode:
+                                    jeton_poche += jeton_count
+                                crown_poche += crown_count
+                                jeton_count = 0
+                                crown_count = 0
                             # En mode aventure, marquer le fantôme pour suppression définitive (pas de réapparition)
                             if is_adventure_mode:
                                 # Marquer le fantôme pour suppression (on le supprimera après la boucle)
@@ -8611,17 +8559,13 @@ async def main():
                             # Sauvegarder l'XP gagné
                             if current_account_index is not None:
                                 auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus)
-                            # Vérifier si on a atteint le seuil de jetons pour gagner une vie (100 en facile, 1000 en difficile, 200 sinon)
-                            if difficulty == "facile":
-                                jeton_threshold = 100
-                            elif difficulty == "difficile":
-                                jeton_threshold = 1000
-                            else:
-                                jeton_threshold = 200
+                            # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
+                            jeton_threshold = jeton_bank_threshold(difficulty)
+                            life_threshold = extra_life_jeton_threshold(difficulty)
                             if jeton_count >= jeton_threshold:
-                                # En mode difficile et hardcore, on ne peut pas gagner de vies avec les jetons
-                                if lives < MAX_LIVES and difficulty != "difficile" and difficulty != "hardcore":
+                                if life_threshold is not None and lives < MAX_LIVES:
                                     lives += 1
+                                    play_game_sfx("extra_life", min_interval_ms=250)
                                 # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
                                 if not is_adventure_mode:
                                     jeton_poche += jeton_count

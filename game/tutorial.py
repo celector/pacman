@@ -716,7 +716,7 @@ class GameplayTutorial:
             target = pygame.Rect(6, 6, 175, 148)
             _draw_finger_spotlight(
                 screen, target,
-                ["Pastilles = Jetons (100 = +1 cœur et mis en Poche)", "Cœurs rouges = tes vies (5 en Facile • Clic droit pour relancer vite)"],
+                ["Pastilles = Jetons (Facile 100 / Normal 200 / Difficile 500 = +1 cœur)", "Cœurs rouges = tes vies (6 en Facile • Hardcore : jamais de +vie)"],
                 pad=6, subhint="Clic ou Espace pour continuer (2/4)",
             )
             return

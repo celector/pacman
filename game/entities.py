@@ -1708,6 +1708,23 @@ def migrate_legacy_inventaire_items(inventaire_items):
             )
     return inventaire_items
 
+def extra_life_jeton_threshold(difficulty):
+    """Seuil de pacoins pour +1 vie. None = jamais (hardcore)."""
+    if difficulty == "facile":
+        return 100
+    if difficulty == "difficile":
+        return 500
+    if difficulty == "hardcore":
+        return None
+    return 200  # moyen / défaut
+
+
+def jeton_bank_threshold(difficulty):
+    """Seuil pour vider les pacoins vers la poche (hardcore banke sans +vie)."""
+    life_th = extra_life_jeton_threshold(difficulty)
+    return 200 if life_th is None else life_th
+
+
 def calculate_armor_lives_bonus(inventaire_items):
     """Calcule le bonus de vies selon les armures équipées (grosse armure et armure de fer)"""
     has_grosse_armure = (('objet0' in inventaire_items and inventaire_items['objet0'].get('type') == 'grosse armure') or
