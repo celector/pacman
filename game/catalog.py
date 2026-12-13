@@ -998,7 +998,20 @@ def discover_and_merge_live_events(force=False):
             finally:
                 _live_discovery_try["fetching"] = False
 
-        threading.Thread(target=fetch_online, daemon=True).start()
+        import sys
+        if sys.platform in ("emscripten", "wasi"):
+            try:
+                fetch_online()
+            except Exception:
+                _live_discovery_try["fetching"] = False
+        else:
+            try:
+                threading.Thread(target=fetch_online, daemon=True).start()
+            except RuntimeError:
+                try:
+                    fetch_online()
+                except Exception:
+                    _live_discovery_try["fetching"] = False
 
 def refresh_live_event_catalog(force=False):
     """Publie automatiquement les objets des events live en cours."""
