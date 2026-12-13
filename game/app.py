@@ -588,7 +588,7 @@ async def main():
     
     score = 0
     level = 1
-    MAX_LIVES = 5  # Nombre maximum de vies
+    MAX_LIVES = 6  # Nombre maximum de vies (plafond facile)
     last_bonus_score = 0  # Dernier multiple de 2000 atteint
     game_over = False
     won = False

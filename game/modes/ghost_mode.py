@@ -12,7 +12,7 @@ import pygame
 from game.sfx import play_ghost_eat_sfx, play_pellet_sfx, play_sfx
 
 
-DIFF_LIVES = {"facile": 5, "moyen": 2, "difficile": 1, "hardcore": 1}
+DIFF_LIVES = {"facile": 6, "moyen": 5, "difficile": 3, "hardcore": 1}
 FLEE_RADIUS = {"facile": 3, "moyen": 5, "difficile": 6, "hardcore": 7}
 AI_LADDER = ["feu", "tp", "piège", "tir", "bombe téléguidée", "explosion", "mort"]
 AI_START = {"facile": 0, "moyen": 1, "difficile": 2, "hardcore": 3}

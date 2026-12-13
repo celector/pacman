@@ -1862,15 +1862,15 @@ def start_game_with_difficulty(difficulty, inventaire_items, capacite_items, inv
     maze, pacman, ghosts = start_next_level(1)
     armor_lives_bonus_init = calculate_armor_lives_bonus(inventaire_items)
     if difficulty == "facile":
-        lives = 5 + armor_lives_bonus_init
+        lives = 6 + armor_lives_bonus_init
     elif difficulty == "moyen":
-        lives = 2 + armor_lives_bonus_init
+        lives = 5 + armor_lives_bonus_init
     elif difficulty == "difficile":
-        lives = 1 + armor_lives_bonus_init
+        lives = 3 + armor_lives_bonus_init
     elif difficulty == "hardcore":
         lives = 1 + armor_lives_bonus_init
     else:
-        lives = 2 + armor_lives_bonus_init
+        lives = 5 + armor_lives_bonus_init
     
     # Initialisations communes
     score = 0
