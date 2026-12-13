@@ -20,9 +20,9 @@ python pacman.py
 
 Site vitrine + **vrai Eaterman** (Pygame via pygbag) dans `web/play/`.
 
-- Accueil : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/index.html`
-- Jouer : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/play/index.html`
-- Installer l'app (sur le tel/PC où tu l'ouvres) : `https://cdn.jsdelivr.net/gh/celector/pacman@d971d0f/web/installer.html`
+- Accueil : `https://celector.github.io/pacman/`
+- Jouer : `https://celector.github.io/pacman/play/`
+- Installer l'app (sur le tel/PC où tu l'ouvres) : `https://celector.github.io/pacman/installer.html`
 - L'app s'installe **sur l'appareil qui ouvre le lien** (PWA). Impossible de pousser l'install à distance sur un autre téléphone.
 - Ne pas utiliser `127.0.0.1` sur un autre appareil.
 
