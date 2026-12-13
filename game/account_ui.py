@@ -42,6 +42,7 @@ from game.assets import (
     is_unlockable_avatar,
     is_unlockable_font,
     normalize_font_selection,
+    render_fitted_label,
     render_fitted_name,
 )
 from game.backgrounds import _draw_music_listener_background, _draw_page_background
@@ -606,7 +607,9 @@ def draw_font_tile_guide(screen, font_rects, focus_file=None, owned_fonts=None, 
     if valider_button is not None:
         pygame.draw.rect(screen, (0, 200, 0), valider_button)
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        valider_text = pygame.font.Font(None, 32).render("VALIDER", True, WHITE)
+        valider_text = render_fitted_label(
+            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
+        )
         screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
     if hand_target is not None:
         draw_tutorial_finger(screen, hand_target)
@@ -647,7 +650,9 @@ def draw_avatar_tile_guide(screen, avatar_rects, focus_path=None, owned_avatars=
     if valider_button is not None:
         pygame.draw.rect(screen, (0, 200, 0), valider_button)
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        valider_text = pygame.font.Font(None, 32).render("VALIDER", True, WHITE)
+        valider_text = render_fitted_label(
+            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
+        )
         screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
     if hand_target is not None:
         draw_tutorial_finger(screen, hand_target)
@@ -1217,7 +1222,9 @@ def _draw_unlock_all_button(screen):
     rect = pygame.Rect(WINDOW_WIDTH - 205, 10, 195, 40)
     pygame.draw.rect(screen, (215, 145, 20), rect, border_radius=8)
     pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
-    label = get_game_font(24).render("TOUT DÉBLOQUER", True, WHITE)
+    label = render_fitted_label(
+        "TOUT DÉBLOQUER", WHITE, max_width=rect.w - 12, max_height=rect.h - 8, max_size=22, min_size=11
+    )
     screen.blit(label, label.get_rect(center=rect.center))
     return rect
 
@@ -1281,10 +1288,10 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)  # Vert
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        font_valider = get_game_font(32)
-        valider_text = font_valider.render("VALIDER", True, WHITE)
-        valider_text_rect = valider_text.get_rect(center=valider_button.center)
-        screen.blit(valider_text, valider_text_rect)
+        valider_text = render_fitted_label(
+            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
+        )
+        screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
 
     if hovered_locked is not None:
         tip_rect, tip_font = hovered_locked
@@ -1419,8 +1426,9 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
         valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
         pygame.draw.rect(screen, (0, 200, 0), valider_button)
         pygame.draw.rect(screen, WHITE, valider_button, 2)
-        font_valider = get_game_font(32)
-        valider_text = font_valider.render("VALIDER", True, WHITE)
+        valider_text = render_fitted_label(
+            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
+        )
         screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
 
     if hovered_locked is not None:

@@ -195,6 +195,22 @@ def render_fitted_name(name, color, max_width, max_size=40, min_size=14, chars_p
         size -= 1
     return get_game_font(min_size).render(name, True, color)
 
+
+def render_fitted_label(text, color, max_width, max_height=None, max_size=32, min_size=12):
+    """Texte d'un bouton : réduit la police pour tenir dans la largeur (et hauteur)."""
+    text = text or ""
+    if not text:
+        return get_game_font(max_size).render("", True, color)
+    size = max_size
+    while size >= min_size:
+        surf = get_game_font(size).render(text, True, color)
+        too_wide = surf.get_width() > max_width
+        too_tall = max_height is not None and surf.get_height() > max_height
+        if (not too_wide and not too_tall) or size == min_size:
+            return surf
+        size -= 1
+    return get_game_font(min_size).render(text, True, color)
+
 def _trim_cache(cache_dict, limit=_CACHE_LIMIT):
     if len(cache_dict) > limit:
         cache_dict.clear()
@@ -675,8 +691,11 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
         2,
     )
     font_size = 22 if rect.h < 32 else 28
-    text = get_game_font(font_size).render(label, True, text_col)
     text_x = rect.x + (28 if rect.w < 90 else 38)
+    max_w = max(12, rect.right - text_x - 6)
+    text = render_fitted_label(
+        label, text_col, max_w, max_height=max(10, rect.h - 6), max_size=font_size, min_size=12
+    )
     screen.blit(text, text.get_rect(midleft=(text_x, rect.centery)))
     return rect
 
