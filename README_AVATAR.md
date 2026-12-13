@@ -2,8 +2,8 @@
 
 Placez vos images dans :
 
-- **Avatars** → `avatar et font/avatar/`
-- **Fonts** (fonds de profil) → `avatar et font/font/`
+- **Avatars** → `avatar_et_font/avatar/`
+- **Fonts** (fonds de profil) → `avatar_et_font/font/`
 
 Formats acceptés : PNG, JPG, JPEG, WEBP.
 

@@ -18,13 +18,13 @@ python pacman.py
 
 ## Site web / app
 
-Site + mini-jeu jouable + PWA installable (PC / mobile) dans `web/`.
+Site vitrine + **vrai Eaterman** (Pygame via pygbag) dans `web/play/`.
 
-- En ligne : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/index.html`
-- Jouer : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/play.html`
-- Sur l'autre appareil : ouvrir le lien → **Installer l'app** / « Sur l'écran d'accueil »
+- Accueil : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/index.html`
+- Jouer : `https://cdn.jsdelivr.net/gh/celector/pacman@main/web/play/index.html`
+- Sur un autre appareil : ouvrir le lien jeu, attendre le chargement, cliquer pour démarrer
 
-En local (dev) : `python serve_site.py` puis `http://127.0.0.1:8765/`
+Rebuild web du jeu : `python -m pygbag --build --ume_block 0 --title Eaterman --package eaterman .` puis copier `build/web/*` vers `web/play/`.
 
 ## Contrôles
 

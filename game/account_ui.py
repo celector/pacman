@@ -1258,7 +1258,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         screen.blit(info_text, info_rect)
         
         font_info2 = get_game_font(24)
-        info_text2 = font_info2.render("Placez les images dans « avatar et font/font »", True, WHITE)
+        info_text2 = font_info2.render("Placez les images dans « avatar_et_font/font »", True, WHITE)
         info_rect2 = info_text2.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2 + 40))
         screen.blit(info_text2, info_rect2)
     
@@ -1399,7 +1399,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
         info_text = font_info.render("Images d'avatar non trouvées", True, WHITE)
         screen.blit(info_text, info_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2)))
         font_info2 = get_game_font(24)
-        info_text2 = font_info2.render("Placez les images dans « avatar et font/avatar »", True, WHITE)
+        info_text2 = font_info2.render("Placez les images dans « avatar_et_font/avatar »", True, WHITE)
         screen.blit(info_text2, info_text2.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 40)))
 
     retour_button = draw_retour_button(screen)

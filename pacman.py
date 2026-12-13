@@ -201,4 +201,6 @@ from game.tutorial import *  # noqa: F401,F403
 from game.app import *  # noqa: F401,F403
 
 if __name__ == "__main__":
-    main()
+    import asyncio
+
+    asyncio.run(main())

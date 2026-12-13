@@ -50,9 +50,9 @@ def draw_profile_hex_animated(screen, cx, cy, circle_radius, color=None):
     screen.blit(surf, (cx - circle_radius, cy - circle_radius))
 
 # Configuration des images de font / avatar
-FONT_DIR = os.path.join("avatar et font", "font")
+FONT_DIR = os.path.join("avatar_et_font", "font")
 
-AVATAR_DIR = os.path.join("avatar et font", "avatar")
+AVATAR_DIR = os.path.join("avatar_et_font", "avatar")
 
 FONT_IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp')
 
@@ -604,7 +604,7 @@ def load_font_surface(font_key):
     return None
 
 def _is_avatar_asset(path):
-    """Vrai avatar, pas un fichier du dossier « avatar et font/font »."""
+    """Vrai avatar, pas un fichier du dossier « avatar_et_font/font »."""
     norm = str(path or "").replace("\\", "/").lower()
     if "/avatar/" in f"/{norm}":
         return True

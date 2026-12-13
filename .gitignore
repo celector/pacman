@@ -9,6 +9,8 @@ __pycache__/
 # Distribution / packaging
 .Python
 build/
+# garder web/play (build publié) ; ignorer seulement le cache pygbag
+build/web-cache/
 develop-eggs/
 dist/
 downloads/

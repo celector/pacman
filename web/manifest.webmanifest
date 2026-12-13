@@ -2,7 +2,7 @@
   "name": "Eaterman",
   "short_name": "Eaterman",
   "description": "Labyrinthe, orbes et fantômes — joue sur PC ou mobile.",
-  "start_url": "./play.html",
+  "start_url": "./play/index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

@@ -8,7 +8,7 @@ import urllib.request
 import os
 
 _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AVATAR_DIR = os.path.join(_ROOT_DIR, "avatar et font", "avatar")
+AVATAR_DIR = os.path.join(_ROOT_DIR, "avatar_et_font", "avatar")
 
 
 def download_image(url, filename="avatar.png"):
