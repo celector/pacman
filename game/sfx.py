@@ -525,7 +525,7 @@ class SoundFXManager:
         if not _HAS_NUMPY or name not in SFX_BUILDERS:
             return None
         try:
-            if not pygame.mixer.get_init():
+            if not hasattr(pygame, "mixer") or not pygame.mixer.get_init():
                 return None
             raw = SFX_BUILDERS[name]()
             sound = pygame.mixer.Sound(buffer=raw)

@@ -1,0 +1,129 @@
+<html lang="fr"><script src="https://pygame-web.github.io/cdn/0.9.3/pythons.js" type=module id="site" data-python="python{{ cookiecutter.PYBUILD }}" data-LINES={LINES} data-COLUMNS={COLUMNS} data-os="vtx,snd,gui" async defer>#<!--
+
+print("""
+Chargement d'Eaterman…
+""")
+
+import sys
+import asyncio
+import platform
+import json
+from pathlib import Path
+
+async def custom_site():
+    import embed
+    platform.document.body.style.background = "#071018"
+
+    platform.window.transfer.hidden = true
+    platform.window.canvas.style.visibility = "visible"
+
+    bundle = "{{ cookiecutter.archive }}"
+    appdir = Path(f"/data/data/{bundle}")
+    appdir.mkdir()
+
+    if platform.window.location.host.find('.itch.zone')>0:
+        import zipfile
+        async with platform.fopen("{{ cookiecutter.archive }}.apk", "rb") as archive:
+            with zipfile.ZipFile(archive) as zip_ref:
+                zip_ref.extractall(appdir.as_posix())
+    else:
+        import tarfile
+        async with platform.fopen("{{ cookiecutter.archive }}.tar.gz", "rb") as archive:
+            tar = tarfile.open(fileobj=archive, mode="r:gz")
+            tar.extractall(path=appdir.as_posix(), filter='tar')
+            tar.close()
+
+    platform.run_main(PyConfig, loaderhome= appdir / "assets", loadermain=None)
+
+    while embed.counter()<0:
+        await asyncio.sleep(.1)
+
+    main = appdir / "assets" / "main.py"
+    __import__(__name__).__file__ = main
+
+    if not platform.window.MM.UME:
+        msg = "Prêt ! Clique ou touche l'écran pour jouer"
+        platform.window.infobox.innerText = msg
+        print(msg)
+        while not platform.window.MM.UME:
+            await asyncio.sleep(.1)
+
+    await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
+    __import__(__name__).__file__ = main
+
+    def ui_callback(pkg):
+        platform.window.infobox.innerText = f"Installation de {pkg}…"
+
+    await shell.source(main, callback=ui_callback)
+
+    platform.window.infobox.style.display = "none"
+    platform.window.config.gui_divider = 1
+    platform.window.window_resize()
+    print("Eaterman prêt")
+    shell.interactive()
+
+asyncio.run( custom_site() )
+
+# BEGIN BLOCK
+# --></script><head><!--
+--><script type="application/javascript">
+config = {
+    xtermjs : "1" ,
+    _sdl2 : "canvas",
+    user_canvas : 0,
+    user_canvas_managed : 0,
+    gui_divider : 2,
+    ume_block : {{ cookiecutter.ume_block }} ,
+    can_close : 0,
+    archive : "{{ cookiecutter.archive }}",
+    gui_debug : 2,
+    cdn : "{{ cookiecutter.cdn }}",
+    autorun : 0,
+    PYBUILD : "{{ cookiecutter.PYBUILD }}",
+    fb_ar   :  {{ cookiecutter.aspect }} ,
+    fb_width : "{{ cookiecutter.width }}",
+    fb_height : "{{ cookiecutter.height }}"
+}
+</script>
+<title>Eaterman</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
+<style>
+#status { display:inline-block; margin: 24px 0 8px; font-weight:700; color:#ffe600; font-family: system-ui, sans-serif; }
+#progress { height: 12px; width: min(320px, 80vw); }
+#infobox {
+  position: fixed; background:#ffe600; color:#071018; font-weight:700;
+  padding: 14px 22px; z-index:999999; border-radius: 8px;
+  font-family: system-ui, sans-serif;
+}
+canvas.emscripten {
+  border:0; background:transparent; width:100%; height:100%;
+  position:absolute; inset:0; z-index:5; padding:0; margin:0;
+}
+body { margin:0; background:#071018; color:#f3f0e6; font-family: system-ui, sans-serif; }
+</style>
+<script src="{{ cookiecutter.cdn }}/browserfs.min.js"></script>
+</head>
+<body>
+<div id="transfer" align=center>
+  <div class="emscripten" id="status">Téléchargement d'Eaterman…</div>
+  <div class="emscripten"><progress value="0" max="100" id="progress"></progress></div>
+</div>
+<canvas class="emscripten" id="canvas" width="1px" height="1px" oncontextmenu="event.preventDefault()" tabindex=1></canvas>
+<canvas class="emscripten" id="canvas3d" width="1px" height="1px" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
+<div id="infobox">Chargement, patientez…</div>
+<script type="text/javascript">
+function show_infobox(){
+  const box = document.getElementById("infobox");
+  if(!box) return;
+  box.style.display = "block";
+  const w = box.offsetWidth, h = box.offsetHeight;
+  box.style.left = ((window.innerWidth - w) / 2) + "px";
+  box.style.top = ((window.innerHeight - h) / 2) + "px";
+}
+</script>
+</body>
+</html>

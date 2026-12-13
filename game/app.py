@@ -440,6 +440,9 @@ from game.shop_ui import (
 from game.tutorial import GameplayTutorial
 
 async def main():
+    from game.constants import ensure_pygame
+
+    ensure_pygame()
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
     pygame.display.set_caption(GAME_TITLE)
     clock = pygame.time.Clock()

@@ -6,11 +6,18 @@ import pygame
 
 SETTINGS_FILE = "pacman_settings.json"
 
+# Codes SDL2 (valides desktop + web ; pygame.K_* peut manquer au chargement wasm)
+_KEY_UP = int(getattr(pygame, "K_UP", 1073741906))
+_KEY_DOWN = int(getattr(pygame, "K_DOWN", 1073741905))
+_KEY_LEFT = int(getattr(pygame, "K_LEFT", 1073741904))
+_KEY_RIGHT = int(getattr(pygame, "K_RIGHT", 1073741903))
+_KEY_ESCAPE = int(getattr(pygame, "K_ESCAPE", 27))
+
 DEFAULT_CONTROLS = {
-    "up": int(pygame.K_UP),
-    "down": int(pygame.K_DOWN),
-    "left": int(pygame.K_LEFT),
-    "right": int(pygame.K_RIGHT),
+    "up": _KEY_UP,
+    "down": _KEY_DOWN,
+    "left": _KEY_LEFT,
+    "right": _KEY_RIGHT,
 }
 
 DEFAULT_SETTINGS = {
@@ -31,7 +38,7 @@ CONTROL_LABELS = {
 CONTROL_ORDER = ("up", "down", "left", "right")
 
 FORBIDDEN_BIND_KEYS = {
-    pygame.K_ESCAPE,
+    _KEY_ESCAPE,
 }
 
 
@@ -145,8 +152,16 @@ def movement_from_key(key_code, controls):
 def can_bind_key(key_code):
     if key_code in FORBIDDEN_BIND_KEYS:
         return False
-    if key_code in (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LCTRL, pygame.K_RCTRL,
-                    pygame.K_LALT, pygame.K_RALT, pygame.K_TAB):
+    blocked = (
+        getattr(pygame, "K_LSHIFT", 1073742049),
+        getattr(pygame, "K_RSHIFT", 1073742053),
+        getattr(pygame, "K_LCTRL", 1073742048),
+        getattr(pygame, "K_RCTRL", 1073742052),
+        getattr(pygame, "K_LALT", 1073742050),
+        getattr(pygame, "K_RALT", 1073742054),
+        getattr(pygame, "K_TAB", 9),
+    )
+    if key_code in blocked:
         return False
     return True
 
@@ -154,10 +169,10 @@ def can_bind_key(key_code):
 def apply_control_preset(settings, preset):
     if preset == "zqsd":
         settings["controls"] = {
-            "up": int(pygame.K_z),
-            "down": int(pygame.K_s),
-            "left": int(pygame.K_q),
-            "right": int(pygame.K_d),
+            "up": int(getattr(pygame, "K_z", ord("z"))),
+            "down": int(getattr(pygame, "K_s", ord("s"))),
+            "left": int(getattr(pygame, "K_q", ord("q"))),
+            "right": int(getattr(pygame, "K_d", ord("d"))),
         }
     else:
         settings["controls"] = DEFAULT_CONTROLS.copy()

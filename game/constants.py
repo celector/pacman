@@ -4,16 +4,36 @@ import math
 import os
 import pygame
 
-# Initialisation de Pygame
-pygame.mixer.pre_init(44100, -16, 2, 1024)
+_PYGAME_READY = False
 
-pygame.init()
 
-try:
-    pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=1024)
-    pygame.mixer.set_num_channels(24)
-except pygame.error:
-    pass
+def ensure_pygame():
+    """Initialise Pygame quand le runtime est prêt (surtout important sur web/wasm)."""
+    global _PYGAME_READY
+    if _PYGAME_READY:
+        return
+    if not hasattr(pygame, "init"):
+        return
+    if hasattr(pygame, "mixer"):
+        try:
+            pygame.mixer.pre_init(44100, -16, 2, 1024)
+        except Exception:
+            pass
+    try:
+        pygame.init()
+    except Exception:
+        return
+    if hasattr(pygame, "mixer"):
+        try:
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=1024)
+            pygame.mixer.set_num_channels(24)
+        except Exception:
+            pass
+    _PYGAME_READY = True
+
+
+# Desktop : init tout de suite. Web : sera rappelé depuis main() une fois Pygame prêt.
+ensure_pygame()
 
 # Constantes
 GAME_TITLE = "Eaterman"

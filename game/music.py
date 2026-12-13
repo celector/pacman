@@ -1425,8 +1425,9 @@ class MusicManager:
         self._sfx = get_sfx_manager()
         self._sfx.set_volume(sfx_volume)
         try:
-            pygame.mixer.music.set_volume(self._volume)
-        except pygame.error:
+            if hasattr(pygame, "mixer"):
+                pygame.mixer.music.set_volume(self._volume)
+        except Exception:
             pass
 
     @property
@@ -1435,15 +1436,18 @@ class MusicManager:
 
     def is_playing(self):
         try:
+            if not hasattr(pygame, "mixer"):
+                return False
             return pygame.mixer.music.get_busy()
-        except pygame.error:
+        except Exception:
             return False
 
     def set_volume(self, volume):
         self._volume = max(0.0, min(1.0, float(volume)))
         try:
-            pygame.mixer.music.set_volume(self._volume)
-        except pygame.error:
+            if hasattr(pygame, "mixer"):
+                pygame.mixer.music.set_volume(self._volume)
+        except Exception:
             pass
 
     def set_sfx_volume(self, volume):
