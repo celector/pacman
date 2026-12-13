@@ -2,9 +2,13 @@
 
 import math
 import os
+import sys
 import pygame
 
 _PYGAME_READY = False
+_WEB_RUNTIME = sys.platform in ("emscripten", "wasi")
+# Sur navigateur : rendu 2× pour éviter le flou (630→1260)
+UI_SCALE = 2 if _WEB_RUNTIME else 1
 
 
 def ensure_pygame():
@@ -29,6 +33,17 @@ def ensure_pygame():
             pygame.mixer.set_num_channels(24)
         except Exception:
             pass
+    # Polices 2× sur le web pour rester lisibles à haute résolution
+    if UI_SCALE != 1 and not getattr(pygame.font, "_eaterman_scaled", False):
+        _orig_font = pygame.font.Font
+
+        def _scaled_font(name, size):
+            if size is None:
+                return _orig_font(name, size)
+            return _orig_font(name, max(1, int(size * UI_SCALE)))
+
+        pygame.font.Font = _scaled_font
+        pygame.font._eaterman_scaled = True
     _PYGAME_READY = True
 
 
@@ -38,7 +53,7 @@ ensure_pygame()
 # Constantes
 GAME_TITLE = "Eaterman"
 
-CELL_SIZE = 30
+CELL_SIZE = 30 * UI_SCALE
 
 GRID_WIDTH = 21
 

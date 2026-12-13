@@ -447,7 +447,10 @@ async def main():
     from game.constants import ensure_pygame
 
     ensure_pygame()
-    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    display_flags = 0
+    if hasattr(pygame, "SCALED"):
+        display_flags |= pygame.SCALED
+    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), display_flags)
     pygame.display.set_caption(GAME_TITLE)
     clock = pygame.time.Clock()
     

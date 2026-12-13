@@ -12,6 +12,7 @@ from game.constants import (
     GRID_HEIGHT,
     GRID_WIDTH,
     RED,
+    UI_SCALE,
     WHITE,
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
@@ -71,11 +72,11 @@ LEGACY_FONT_MAPPINGS = {
     "font3": ["tout pleins de couleur.png", "carré carré.png"]
 }
 
-FONT_GRID_IMAGE_SIZE = 80
+FONT_GRID_IMAGE_SIZE = 80 * UI_SCALE
 
-FONT_GRID_SPACING = 90
+FONT_GRID_SPACING = 90 * UI_SCALE
 
-FONT_GRID_START_Y = 120
+FONT_GRID_START_Y = 120 * UI_SCALE
 
 # Fonts déblocables : toujours en dernière ligne du menu Font
 UNLOCKABLE_FONT_BASENAMES = (
@@ -627,9 +628,9 @@ def _get_font_grid_surface(font_file, size=FONT_GRID_IMAGE_SIZE):
             _font_grid_surface_cache[cache_key] = None
     return _font_grid_surface_cache[cache_key]
 
-RETOUR_BTN_W = 118
+RETOUR_BTN_W = 118 * UI_SCALE
 
-RETOUR_BTN_H = 40
+RETOUR_BTN_H = 40 * UI_SCALE
 
 def make_retour_button_rect(x=10, y=10, *, right=False, width=None, height=None):
     """Rect du bouton retour (coin haut-gauche, ou haut-droite si right=True)."""
