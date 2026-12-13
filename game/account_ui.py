@@ -63,7 +63,15 @@ from game.unlocks import (
     is_avatar_unlocked,
     is_font_unlocked,
 )
-from game.rewards_save import draw_prize_star, draw_starr_tap_pips, save_accounts_data
+from game.rewards_save import (
+    STAR_RARITY_COLORS,
+    STAR_RARITY_NAMES,
+    STAR_RARITY_ORDER,
+    draw_prize_star,
+    draw_starr_tap_pips,
+    normalize_star_rarity,
+    save_accounts_data,
+)
 
 def draw_delete_confirmation(screen, step=1, account_name=""):
     """Dessine la boîte de dialogue de confirmation de suppression"""
@@ -1063,19 +1071,8 @@ def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch
 
     retour_button = draw_retour_button(screen)
 
-    rarity_colors = {
-        "rare": (40, 210, 70),
-        "super_rare": (40, 130, 255),
-        "epique": (175, 55, 235),
-        "legendaire": (255, 210, 45),
-    }
-    rarity_names = {
-        "rare": "RARE",
-        "super_rare": "SUPER RARE",
-        "epique": "ÉPIQUE",
-        "legendaire": "LÉGENDAIRE",
-    }
-    star_color = rarity_colors.get(star_rarity, (40, 210, 70))
+    star_rarity = normalize_star_rarity(star_rarity)
+    star_color = STAR_RARITY_COLORS.get(star_rarity, (40, 210, 70))
     t = pygame.time.get_ticks() / 1000.0
     punch = max(0, int(punch_timer))
     punch_scale = 1.0 + (0.22 if punch > 0 else 0.0) * (punch / 8.0)
@@ -1109,8 +1106,20 @@ def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch
             pygame.draw.circle(screen, star_color, (px, py), max(2, 5 - punch // 2))
 
     font_rarity = pygame.font.Font(None, 48)
-    rarity_text = font_rarity.render(rarity_names.get(star_rarity, "RARE"), True, star_color)
+    rarity_text = font_rarity.render(STAR_RARITY_NAMES.get(star_rarity, "RARE"), True, star_color)
     screen.blit(rarity_text, rarity_text.get_rect(center=(WINDOW_WIDTH // 2, star_center_y + star_radius + 46)))
+
+    can_upgrade = star_rarity != STAR_RARITY_ORDER[-1] and clicks_remaining > 1
+    if can_upgrade:
+        font_hint = pygame.font.Font(None, 32)
+        pulse = 0.65 + 0.35 * (0.5 + 0.5 * math.sin(t * 5.0))
+        hint_color = (
+            int(40 + 180 * pulse),
+            int(180 + 50 * pulse),
+            int(255 * pulse),
+        )
+        hint = font_hint.render("PEUT AMÉLIORER", True, hint_color)
+        screen.blit(hint, hint.get_rect(center=(WINDOW_WIDTH // 2, star_center_y + star_radius + 78)))
 
     draw_starr_tap_pips(screen, clicks_remaining, total=5, fill=star_color)
 

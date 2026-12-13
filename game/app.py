@@ -378,7 +378,9 @@ from game.rewards_save import (
     push_starr_reward,
     reward_kind_text,
     reroll_daily_reward,
+    roll_initial_star_rarity,
     try_upgrade_star_rarity,
+    normalize_star_rarity,
     save_accounts_data,
     save_game_data_for_account,
     streak_reward_label,
@@ -648,7 +650,7 @@ async def main():
     battle_pass_claimed_rewards = []  # Liste des récompenses récupérées du passe de combat
     battle_pass_plus_claimed_rewards = []  # Liste des récompenses récupérées du passe de combat +
     pass_plus_purchased = False  # Indique si le pass + a été acheté
-    star_rarity = "rare"  # Rareté de l'étoile (rare, super_rare, epique, legendaire)
+    star_rarity = "rare"  # rare / super_rare (bleu) / mythique / legendaire / ultra_legendaire
     star_clicks_remaining = 5  # Nombre de clics restants sur l'étoile
     star_punch_timer = 0  # Frames d'animation punch après un tap
     star_return_state = None  # PASSE_MENU ou DAILY_REWARD_MENU
@@ -4213,7 +4215,7 @@ async def main():
                         elif daily_claim_button is not None and daily_claim_button.collidepoint(mouse_pos):
                             # Même amélioration d'étoile que le passe
                             rewards_star_payload = ("daily",)
-                            star_rarity = "rare"
+                            star_rarity = roll_initial_star_rarity()
                             star_clicks_remaining = 5
                             star_punch_timer = 0
                             star_return_state = DAILY_REWARD_MENU
@@ -4257,7 +4259,7 @@ async def main():
                                     ):
                                         if row_rect.collidepoint(mouse_pos):
                                             rewards_star_payload = ("streak", day_req, kind)
-                                            star_rarity = "rare"
+                                            star_rarity = roll_initial_star_rarity()
                                             star_clicks_remaining = 5
                                             star_punch_timer = 0
                                             star_return_state = DAILY_REWARD_MENU
@@ -4309,11 +4311,9 @@ async def main():
                                         if reward_level <= battle_pass_level and reward_level not in used_stars:
                                             # Ouvrir le menu d'amélioration d'étoile
                                             current_state = STAR_UPGRADE_MENU
-                                            # Initialiser l'étoile : légendaire pour le niveau 30, rare pour les autres
-                                            if reward_level == 30:
-                                                star_rarity = "legendaire"
-                                            else:
-                                                star_rarity = "rare"
+                                            # Tirage de rareté (bleu possible dès le départ) ; niv. 30 au moins légendaire
+                                            floor = "legendaire" if reward_level == 30 else "rare"
+                                            star_rarity = roll_initial_star_rarity(floor)
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = False  # Étoile du pass normal
@@ -4325,11 +4325,8 @@ async def main():
                                         # Vérifier que le niveau est atteint et que l'étoile n'a pas déjà été utilisée
                                         if reward_level <= battle_pass_level and reward_level not in used_stars:
                                             current_state = STAR_UPGRADE_MENU
-                                            # Initialiser l'étoile : légendaire pour le niveau 30, rare pour les autres
-                                            if reward_level == 30:
-                                                star_rarity = "legendaire"
-                                            else:
-                                                star_rarity = "rare"
+                                            floor = "legendaire" if reward_level == 30 else "rare"
+                                            star_rarity = roll_initial_star_rarity(floor)
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = False  # Étoile du pass normal
@@ -4465,11 +4462,8 @@ async def main():
                                         if reward_level <= battle_pass_level and reward_level not in used_stars_plus:
                                             # Ouvrir le menu d'amélioration d'étoile
                                             current_state = STAR_UPGRADE_MENU
-                                            # Initialiser l'étoile : légendaire pour le niveau 30, rare pour les autres
-                                            if reward_level == 30:
-                                                star_rarity = "legendaire"
-                                            else:
-                                                star_rarity = "rare"
+                                            floor = "legendaire" if reward_level == 30 else "rare"
+                                            star_rarity = roll_initial_star_rarity(floor)
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = True  # Marquer que c'est une étoile du pass +
@@ -4481,11 +4475,8 @@ async def main():
                                         # Vérifier que le niveau est atteint et que l'étoile n'a pas déjà été utilisée (pass +)
                                         if reward_level <= battle_pass_level and reward_level not in used_stars_plus:
                                             current_state = STAR_UPGRADE_MENU
-                                            # Initialiser l'étoile : légendaire pour le niveau 30, rare pour les autres
-                                            if reward_level == 30:
-                                                star_rarity = "legendaire"
-                                            else:
-                                                star_rarity = "rare"
+                                            floor = "legendaire" if reward_level == 30 else "rare"
+                                            star_rarity = roll_initial_star_rarity(floor)
                                             star_clicks_remaining = 5
                                             current_star_level = reward_level  # Sauvegarder le niveau de l'étoile actuelle
                                             is_plus_star = True  # Marquer que c'est une étoile du pass +
@@ -4640,7 +4631,8 @@ async def main():
                                 rand = random.random() * 100  # 0-100
                                 
                                 # Si l'étoile est épique (violette), utiliser les nouvelles probabilités
-                                if star_rarity == "epique":
+                                star_rarity = normalize_star_rarity(star_rarity)
+                                if star_rarity in ("mythique", "epique"):
                                     # 80.9% de chance d'avoir 500 pacoins
                                     if rand < 80.9:
                                         jeton_poche += 500
@@ -4687,12 +4679,12 @@ async def main():
                                             elif chosen_category == 'capacite':
                                                 capacite_items.append(chosen_item)
                                             
-                                            reward_message = f"Vous avez gagné {chosen_item} (Épique) !"
+                                            reward_message = f"Vous avez gagné {chosen_item} (Mythique) !"
                                             reward_animations.append({
-                                                'text': f"+{chosen_item} (Épique)",
+                                                'text': f"+{chosen_item} (Mythique)",
                                                 'x': WINDOW_WIDTH // 2,
                                                 'y': WINDOW_HEIGHT // 2,
-                                                'color': (148, 0, 211),  # Violet
+                                                'color': (210, 70, 255),
                                                 'timer': 0
                                             })
                                     # 0.085% de chance d'avoir un item super rare (bleu) (ajusté pour que le total fasse 100%)
@@ -4727,8 +4719,8 @@ async def main():
                                                 'color': (0, 100, 255),  # Bleu
                                                 'timer': 0
                                             })
-                                # Si l'étoile est légendaire (jaune), utiliser les nouvelles probabilités
-                                elif star_rarity == "legendaire":
+                                # Si l'étoile est légendaire / ultra légendaire
+                                elif star_rarity in ("legendaire", "ultra_legendaire"):
                                     # 40% de chance d'avoir 30 gemmes
                                     if rand < 40:
                                         gemme_poche += 30
@@ -4997,7 +4989,7 @@ async def main():
                                 print(reward_message)
                             else:
                                 # Clics 1-4 : tenter d'améliorer la rareté (passe + récompenses)
-                                prev = star_rarity
+                                prev = normalize_star_rarity(star_rarity)
                                 star_rarity = try_upgrade_star_rarity(star_rarity)
                                 if star_rarity != prev:
                                     play_game_sfx("success", min_interval_ms=60)

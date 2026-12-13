@@ -445,36 +445,99 @@ def reward_kind_text(kind):
         return f"Skin {name}", (255, 120, 210)
     return "500 pacoins", (255, 210, 50)
 
+STAR_RARITY_ORDER = (
+    "rare",
+    "super_rare",
+    "mythique",
+    "legendaire",
+    "ultra_legendaire",
+)
+
+# Probabilités d'obtenir chaque rareté (tirage à l'ouverture et à chaque tap).
+# Total 87.1 % — le reste (~12.9 %) = pas de changement / rare par défaut.
+STAR_RARITY_WEIGHTS = (
+    ("ultra_legendaire", 0.1),
+    ("legendaire", 2.0),
+    ("mythique", 10.0),
+    ("super_rare", 25.0),
+    ("rare", 50.0),
+)
+
 STAR_RARITY_MULT = {
     "rare": 1,
     "super_rare": 2,
-    "epique": 3,
+    "epique": 3,  # ancien nom → traité comme mythique
+    "mythique": 3,
     "legendaire": 5,
+    "ultra_legendaire": 8,
+}
+
+STAR_RARITY_COLORS = {
+    "rare": (40, 210, 70),
+    "super_rare": (40, 130, 255),  # bleu
+    "epique": (175, 55, 235),
+    "mythique": (210, 70, 255),
+    "legendaire": (255, 210, 45),
+    "ultra_legendaire": (255, 80, 120),
+}
+
+STAR_RARITY_NAMES = {
+    "rare": "RARE",
+    "super_rare": "SUPER RARE",
+    "epique": "MYTHIQUE",
+    "mythique": "MYTHIQUE",
+    "legendaire": "LÉGENDAIRE",
+    "ultra_legendaire": "ULTRA LÉGENDAIRE",
 }
 
 
+def normalize_star_rarity(star_rarity):
+    """Compat : épique devient mythique."""
+    if star_rarity == "epique":
+        return "mythique"
+    if star_rarity in STAR_RARITY_ORDER:
+        return star_rarity
+    return "rare"
+
+
+def _roll_star_rarity_target():
+    """Tire une rareté selon les % (ou None si hors table)."""
+    rand = random.random() * 100.0
+    cumulative = 0.0
+    for rarity, pct in STAR_RARITY_WEIGHTS:
+        cumulative += pct
+        if rand < cumulative:
+            return rarity
+    return None
+
+
+def roll_initial_star_rarity(floor_rarity="rare"):
+    """Rareté de départ d'une étoile (certaines commencent déjà bleues / +)."""
+    floor = normalize_star_rarity(floor_rarity)
+    rolled = _roll_star_rarity_target() or "rare"
+    floor_i = STAR_RARITY_ORDER.index(floor)
+    rolled_i = STAR_RARITY_ORDER.index(normalize_star_rarity(rolled))
+    return STAR_RARITY_ORDER[max(floor_i, rolled_i)]
+
+
 def try_upgrade_star_rarity(star_rarity):
-    """Tentative d'amélioration (même proba que le passe). Ne descend jamais."""
-    rand = random.random() * 100
-    if star_rarity == "rare":
-        if rand < 1:
-            return "legendaire"
-        if rand < 6:
-            return "epique"
-        if rand < 16:
-            return "super_rare"
-    elif star_rarity == "super_rare":
-        if rand < 1:
-            return "legendaire"
-        if rand < 6:
-            return "epique"
-    elif star_rarity == "epique":
-        if rand < 1:
-            return "legendaire"
-    return star_rarity
+    """Tentative d'amélioration à chaque tap. Ne descend jamais."""
+    current = normalize_star_rarity(star_rarity)
+    if current == STAR_RARITY_ORDER[-1]:
+        return current
+    rolled = _roll_star_rarity_target()
+    if rolled is None:
+        return current
+    rolled = normalize_star_rarity(rolled)
+    cur_i = STAR_RARITY_ORDER.index(current)
+    new_i = STAR_RARITY_ORDER.index(rolled)
+    if new_i > cur_i:
+        return rolled
+    return current
 
 
 def apply_rolled_reward(kind, jeton_poche, crown_poche, gemme_poche, owned_skins, accounts, account_index, rarity="rare"):
+    rarity = normalize_star_rarity(rarity)
     mult = STAR_RARITY_MULT.get(rarity, 1)
     if kind == "argent_infini":
         amt = INFINITE_MONEY_AMOUNT
