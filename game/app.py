@@ -1,5 +1,6 @@
 """Boucle principale du jeu (main)."""
 
+import asyncio
 from datetime import datetime
 import hashlib
 import json
@@ -180,6 +181,7 @@ from game.entities import (
     clear_maze_collectibles,
     count_points,
     despawn_ghost_at_death,
+    place_ghost_far_from_player,
     draw_maze,
     draw_pacman_death_animation,
     draw_puenteur_perimeter,
@@ -437,7 +439,7 @@ from game.shop_ui import (
 )
 from game.tutorial import GameplayTutorial
 
-def main():
+async def main():
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
     pygame.display.set_caption(GAME_TITLE)
     clock = pygame.time.Clock()
@@ -8397,7 +8399,7 @@ def main():
                 ghosts_to_remove = []  # Liste des fantômes à supprimer en mode aventure
                 ghost_friend_still = set()
                 for ghost in ghosts:
-                    # Disparition après mort : 5 s puis réapparition à l'endroit de la mort
+                    # Disparition après mort : 5 s puis réapparition loin du joueur
                     if getattr(ghost, "orbe_despawn_timer", 0) > 0:
                         ghost.orbe_despawn_timer -= 1
                         if ghost.orbe_despawn_timer <= 0:
@@ -8406,6 +8408,7 @@ def main():
                             ghost.eyes = False
                             ghost.vulnerable = False
                             ghost.returning = False
+                            place_ghost_far_from_player(ghost, maze, pacman, ghosts)
                             ghost.direction = random.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
                         continue
                     # Vérifier si le fantôme marche sur un piège
@@ -8595,9 +8598,7 @@ def main():
                                     play_game_sfx("trap_snap", min_interval_ms=120)
                                     # Le fantôme n'est pas encore mort, juste rendre non-vulnérable temporairement
                                     ghost.vulnerable = False
-                                    # Réinitialiser la position du fantôme à sa position de départ
-                                    ghost.x = ghost.start_x
-                                    ghost.y = ghost.start_y
+                                    place_ghost_far_from_player(ghost, maze, pacman, ghosts)
                                 continue  # Passer au fantôme suivant
                             # Pacman mange le fantôme — disparition 5 s sur place (mode normal)
                             music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
@@ -9736,6 +9737,7 @@ def main():
             clock.tick(min(current_fps, 15))  # Max 15 FPS au lieu de 20
         else:
             clock.tick(30)  # FPS constant pour le menu
+        await asyncio.sleep(0)
     
     # Sauvegarder toutes les données avant de quitter
     local_concours_searcher.stop()
@@ -9743,4 +9745,3 @@ def main():
         save_game_data_for_account(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
     
     pygame.quit()
-    sys.exit()

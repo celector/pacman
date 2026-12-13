@@ -1263,20 +1263,56 @@ def walkable_neighbor_count(maze, x, y):
             n += 1
     return n
 
-def find_ghost_respawn_cell(maze, avoid_positions=None):
-    """Case libre avec au moins 2 sorties (pas un coin isolé)."""
+def find_ghost_respawn_cell(maze, avoid_positions=None, far_from=None, min_distance=7):
+    """Case libre loin du joueur (et des autres), avec au moins 2 sorties."""
     avoid = set(avoid_positions or [])
-    good = []
+    if far_from is not None:
+        avoid.add((int(far_from[0]), int(far_from[1])))
+    scored = []
     fallback = []
     for y in range(len(maze)):
         for x in range(len(maze[0])):
             if maze[y][x] == 1 or (x, y) in avoid:
                 continue
-            fallback.append((x, y))
+            dist = 0
+            if far_from is not None:
+                dist = abs(x - int(far_from[0])) + abs(y - int(far_from[1]))
+            fallback.append((dist, x, y))
             if walkable_neighbor_count(maze, x, y) >= 2:
-                good.append((x, y))
-    pool = good or fallback
-    return random.choice(pool) if pool else None
+                scored.append((dist, x, y))
+    pool = scored or fallback
+    if not pool:
+        return None
+    if far_from is None:
+        _, x, y = random.choice(pool)
+        return (x, y)
+    max_d = max(d for d, _, _ in pool)
+    threshold = max(int(min_distance), int(max_d * 0.55))
+    far = [(x, y) for d, x, y in pool if d >= threshold]
+    if not far:
+        pool.sort(reverse=True)
+        far = [(x, y) for _, x, y in pool[: max(3, len(pool) // 5)]]
+    return random.choice(far) if far else None
+
+
+def place_ghost_far_from_player(ghost, maze, pacman, other_ghosts=None):
+    """Place un fantôme sur une case éloignée du joueur. Retourne True si OK."""
+    avoid = []
+    for g in other_ghosts or []:
+        if g is ghost:
+            continue
+        if ghost_is_out(g):
+            continue
+        avoid.append((g.x, g.y))
+    cell = find_ghost_respawn_cell(
+        maze,
+        avoid_positions=avoid,
+        far_from=(pacman.x, pacman.y) if pacman is not None else None,
+    )
+    if cell is None:
+        return False
+    ghost.x, ghost.y = cell
+    return True
 
 def ghost_is_out(ghost):
     """Fantôme mort temporairement (disparu ou yeux) — ignoré pour collisions et cibles."""
@@ -1360,7 +1396,7 @@ def best_tp_destination(maze, pacman, ghosts, fire_tiles=None):
     return best or fallback
 
 def despawn_ghost_at_death(ghost):
-    """Disparaît 5 s puis réapparaît à l'endroit de la mort."""
+    """Disparaît 5 s puis réapparaît loin du joueur."""
     ghost.orbe_despawn_timer = ORBE_DESPAWN_FRAMES
     ghost.eyes = False
     ghost.vulnerable = False
