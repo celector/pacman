@@ -36,12 +36,12 @@
       <div class="hero__copy">
         <p class="hero__brand">Eaterman</p>
         <h1 class="hero__title">Mange. Fuis. Survive.</h1>
-        <p class="hero__lead">Joue dans le navigateur, puis installe l'app sur ton téléphone ou un autre PC.</p>
+        <p class="hero__lead">Joue en ligne depuis n'importe quel appareil — pas besoin de ce PC.</p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href="play/index.html">Jouer maintenant</a>
+          <a class="btn btn--primary" href="https://cdn.jsdelivr.net/gh/celector/pacman@af178b1/web/play/index.html">Jouer maintenant</a>
           <button type="button" class="btn btn--ghost" id="btn-install" hidden>Installer l'app</button>
         </div>
-        <p class="launch-status" id="install-hint">Sur mobile : menu du navigateur → « Sur l'écran d'accueil » / « Installer l'app ».</p>
+        <p class="launch-status" id="install-hint">Lien public (autre téléphone / PC) : cdn.jsdelivr.net — pas 127.0.0.1.</p>
       </div>
       <div class="hero__chase" aria-hidden="true">
         <span class="dot"></span>
@@ -102,11 +102,12 @@
     <section class="play" id="jouer">
       <div class="play__panel">
         <h2>Sur un autre appareil</h2>
-        <p>Ouvre le lien, joue, puis installe l'application — pas besoin de ce PC.</p>
+        <p>Sur un autre appareil, ouvre le lien public ci-dessous (évite 127.0.0.1 — ça ne marche que sur ce PC).</p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href="play/index.html">Ouvrir le jeu</a>
+          <a class="btn btn--primary" href="https://cdn.jsdelivr.net/gh/celector/pacman@af178b1/web/play/index.html">Ouvrir le jeu en ligne</a>
           <button type="button" class="btn btn--ghost" id="btn-install-2" hidden>Installer l'app</button>
         </div>
+        <pre class="play__code" tabindex="0"><code>https://cdn.jsdelivr.net/gh/celector/pacman@af178b1/web/play/index.html</code></pre>
         <p class="play__note">Version complète Python (Pygame) : <a href="https://github.com/celector/pacman">celector/pacman</a>.</p>
       </div>
     </section>
