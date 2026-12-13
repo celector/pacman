@@ -3,10 +3,14 @@ import io
 import math
 import os
 import struct
+import sys
 import threading
 import time
 
 import pygame
+
+# Navigateur / wasm : pas de threads natifs
+_WEB_RUNTIME = sys.platform in ("emscripten", "wasi")
 
 try:
     import numpy as np
@@ -1323,15 +1327,22 @@ def _music_worker():
 
 def _ensure_worker():
     global _WORKER_STARTED
-    if _WORKER_STARTED:
+    if _WEB_RUNTIME or _WORKER_STARTED:
         return
     _WORKER_STARTED = True
-    threading.Thread(target=_music_worker, daemon=True).start()
+    try:
+        threading.Thread(target=_music_worker, daemon=True).start()
+    except RuntimeError:
+        # wasm / environnements sans threads
+        _WORKER_STARTED = False
 
 
 def request_track_async(track, priority=False):
     """Demande la génération / le chargement d'une piste sans bloquer."""
     if peek_track_wav(track) is not None:
+        return
+    if _WEB_RUNTIME:
+        # Sur le web : génération à la demande (pas de worker thread)
         return
     _ensure_worker()
     with _CACHE_LOCK:
