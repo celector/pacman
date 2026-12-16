@@ -1,4 +1,4 @@
-const CACHE = "eaterman-v3";
+const CACHE = "eaterman-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const ASSETS = [
   "./styles.css",
   "./script.js",
   "./install.js",
+  "./notify.js",
   "./manifest.webmanifest",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
@@ -31,6 +32,16 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  // Toujours réseau pour le fil de notifications
+  if (url.pathname.endsWith("/notifications.json")) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => response)
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const fetched = fetch(event.request)
@@ -43,6 +54,57 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => cached);
       return cached || fetched;
+    })
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type !== "SHOW_NOTIFICATION") return;
+  const title = data.title || "Eaterman";
+  const options = data.options || {};
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "./play/index.html";
+  const abs = new URL(target, self.location.href).href;
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) {
+          client.navigate(abs);
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(abs);
+      return undefined;
+    })
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = { title: "Eaterman", body: "Nouvelle annonce Eaterman.", url: "./play/index.html" };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch {
+    try {
+      payload.body = event.data ? event.data.text() : payload.body;
+    } catch {
+      /* ignore */
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || "Eaterman", {
+      body: payload.body || "",
+      icon: "./assets/icon-192.png",
+      badge: "./assets/icon-192.png",
+      tag: payload.tag || "eaterman-push",
+      data: { url: payload.url || "./play/index.html", id: payload.id || "" },
     })
   );
 });

@@ -40,8 +40,10 @@
         <div class="hero__actions">
           <a class="btn btn--primary" href="play/index.html">Jouer maintenant</a>
           <a class="btn btn--ghost" href="installer.html">Installer l'app</a>
+          <button type="button" class="btn btn--ghost" data-notify>Activer les notifs</button>
         </div>
         <p class="launch-status" data-install-hint>Sur le téléphone ou le PC où tu veux l'app : ouvre Installer, puis valide.</p>
+        <p class="launch-status" data-notify-hint hidden></p>
       </div>
       <div class="hero__chase" aria-hidden="true">
         <span class="dot"></span>
@@ -96,6 +98,10 @@
           <h3>Hors ligne</h3>
           <p>Une fois installée, l'app garde le labyrinthe même sans réseau.</p>
         </article>
+        <article>
+          <h3>Notifications</h3>
+          <p>Active les notifs pour être prévenu des nouveautés sur ton téléphone ou PC.</p>
+        </article>
       </div>
     </section>
 
@@ -119,5 +125,6 @@
 
   <script src="script.js"></script>
   <script src="install.js"></script>
+  <script src="notify.js"></script>
 </body>
 </html>
