@@ -211,10 +211,6 @@ a:hover {
   color: #ff8f8f;
 }
 
-.launch-status[data-kind="ok"] {
-  color: var(--cyan);
-}
-
 .launch-status[data-kind="running"] {
   color: #9dffb0;
 }
