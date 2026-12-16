@@ -70,9 +70,11 @@
       <p>Installe le jeu comme une application sur <strong>cet</strong> téléphone ou PC.</p>
       <div class="actions">
         <button type="button" class="btn btn--primary" data-install>Installer l'app</button>
+        <button type="button" class="btn btn--ghost" data-notify>Activer les notifs</button>
         <a class="btn btn--ghost" href="play/index.html">Jouer sans installer</a>
       </div>
       <p class="launch-status" data-install-hint></p>
+      <p class="launch-status" data-notify-hint hidden></p>
       <ol class="steps">
         <li><strong>Android</strong> : bouton ci-dessus, ou menu ⋮ → Installer / Ajouter à l'écran d'accueil.</li>
         <li><strong>iPhone</strong> : Safari → Partager → Sur l'écran d'accueil.</li>
@@ -86,5 +88,6 @@
     </div>
   </main>
   <script src="install.js"></script>
+  <script src="notify.js"></script>
 </body>
 </html>
