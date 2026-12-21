@@ -35,6 +35,7 @@ from game.assets import (
     _scan_avatar_image_files,
     blit_profile_badge,
     build_font_option_rects,
+    draw_arcade_menu_button,
     draw_retour_button,
     get_available_font_images,
     get_character_by_id,
@@ -213,15 +214,21 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
     """Dessine l'écran de démarrage. Les comptes dépassent sur les lignes suivantes."""
     if accounts is None:
         accounts = []
-    _draw_page_background(screen, "start")
-
     display = [
         (i, account) for i, account in account_display_order(accounts)
         if is_playable_account(account)
     ]
 
     limit_reached = len(display) >= MAX_ACCOUNTS_PER_PC
+    # Toujours la hauteur max (50 comptes) pour placer la piste tout en bas
+    margin_max = _start_menu_metrics(MAX_ACCOUNTS_PER_PC, include_plus=False)
     margin = _start_menu_metrics(len(display), include_plus=not limit_reached)
+    _draw_page_background(
+        screen,
+        "start",
+        scroll_offset=scroll_offset,
+        content_bottom=margin_max["total_height"],
+    )
     cols = margin["cols"]
     slot_w = margin["slot_w"]
     circle_radius = margin["circle_radius"]
@@ -326,7 +333,8 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
     )
     screen.blit(count_text, count_text.get_rect(center=pill_rect.center))
 
-    return plus_button, profile_rects, margin["total_height"]
+    # Hauteur de scroll = grille 50 comptes pour atteindre la piste tout en bas
+    return plus_button, profile_rects, max(margin["total_height"], margin_max["total_height"])
 
 def needs_first_account_guide(accounts):
     """Vrai tant qu'aucun compte n'est prêt : on ne peut créer que le premier."""
@@ -1205,12 +1213,62 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     return retour_button, font_button_rect, avatar_button_rect, nom_button_rect, creer_compte_button, avatar_circle_rect
 
 def _draw_unlock_all_button(screen):
-    """Bouton doré en haut à droite pour tout débloquer (Font / Avatar)."""
+    """Bouton doré arcade en haut à droite pour tout débloquer (Font / Avatar)."""
     rect = pygame.Rect(WINDOW_WIDTH - 205, 10, 195, 40)
-    pygame.draw.rect(screen, (215, 145, 20), rect, border_radius=8)
-    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
+    mouse_pos = pygame.mouse.get_pos()
+    hovered = rect.collidepoint(mouse_pos)
+    radius = 10
+    fill = (236, 168, 42) if hovered else (198, 132, 18)
+    border = (255, 236, 170) if hovered else (255, 210, 120)
+    pygame.draw.rect(screen, (18, 10, 4), rect.move(2, 3), border_radius=radius)
+    pygame.draw.rect(screen, fill, rect, border_radius=radius)
+    # Reflet haut
+    gloss = pygame.Surface((rect.w - 8, max(8, rect.h // 2 - 2)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 48 if hovered else 34))
+    screen.blit(gloss, (rect.x + 4, rect.y + 3))
+    pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
     label = render_fitted_label(
-        "TOUT DÉBLOQUER", WHITE, max_width=rect.w - 12, max_height=rect.h - 8, max_size=22, min_size=11
+        "TOUT DÉBLOQUER", (255, 252, 240),
+        max_width=rect.w - 14, max_height=rect.h - 8, max_size=22, min_size=11,
+    )
+    screen.blit(label, label.get_rect(center=rect.center))
+    return rect
+
+
+def _draw_perso_page_title(screen, label):
+    """Titre FONT / AVATAR avec halo et soulignement néon."""
+    font_title = get_game_font(68)
+    title_text = font_title.render(label, True, (255, 230, 110))
+    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 72))
+    glow = font_title.render(label, True, (255, 120, 200))
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+        g = glow.copy()
+        g.set_alpha(55)
+        screen.blit(g, title_rect.move(dx, dy))
+    shadow = font_title.render(label, True, (20, 6, 28))
+    screen.blit(shadow, title_rect.move(2, 3))
+    screen.blit(title_text, title_rect)
+    underline = pygame.Surface((min(220, title_rect.w + 40), 3), pygame.SRCALPHA)
+    underline.fill((255, 150, 210, 160))
+    screen.blit(underline, underline.get_rect(midtop=(title_rect.centerx, title_rect.bottom + 4)))
+
+
+def _draw_valider_button(screen, rect):
+    """Bouton VALIDER arcade vert, aligné sur le style RETOUR."""
+    mouse_pos = pygame.mouse.get_pos()
+    hovered = rect.collidepoint(mouse_pos)
+    radius = 10
+    fill = (26, 170, 78) if hovered else (12, 132, 58)
+    border = (170, 255, 190) if hovered else (90, 230, 140)
+    pygame.draw.rect(screen, (4, 16, 8), rect.move(2, 3), border_radius=radius)
+    pygame.draw.rect(screen, fill, rect, border_radius=radius)
+    gloss = pygame.Surface((rect.w - 8, max(8, rect.h // 2 - 2)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 40 if hovered else 28))
+    screen.blit(gloss, (rect.x + 4, rect.y + 3))
+    pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
+    label = render_fitted_label(
+        "VALIDER", (245, 255, 248),
+        max_width=rect.w - 10, max_height=rect.h - 8, max_size=28, min_size=12,
     )
     screen.blit(label, label.get_rect(center=rect.center))
     return rect
@@ -1218,12 +1276,7 @@ def _draw_unlock_all_button(screen):
 def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=None, account_index=None, all_unlocked=False):
     """Dessine le menu de police avec l'image de la police"""
     _draw_page_background(screen, "perso")
-    
-    # Titre
-    font_title = get_game_font(72)
-    title_text = font_title.render("FONT", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 80))
-    screen.blit(title_text, title_rect)
+    _draw_perso_page_title(screen, "FONT")
     
     font_files = get_available_font_images()
     font_option_rects = build_font_option_rects(font_files)
@@ -1272,13 +1325,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     # Bouton Valider - apparaît seulement si une sélection temporaire existe
     valider_button = None
     if normalized_pending is not None and is_font_unlocked(pending_font, owned_fonts, account_index, all_unlocked=all_unlocked):
-        valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
-        pygame.draw.rect(screen, (0, 200, 0), valider_button)  # Vert
-        pygame.draw.rect(screen, WHITE, valider_button, 2)
-        valider_text = render_fitted_label(
-            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
-        )
-        screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
+        valider_button = _draw_valider_button(screen, pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50))
 
     if hovered_locked is not None:
         tip_rect, tip_font = hovered_locked
@@ -1289,12 +1336,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
 def draw_name_menu(screen, player_name="", input_active=False):
     """Dessine le menu de nom avec un champ de texte"""
     _draw_page_background(screen, "perso")
-    
-    # Titre
-    font_title = pygame.font.Font(None, 72)
-    title_text = font_title.render("NOM", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH//2, 80))
-    screen.blit(title_text, title_rect)
+    _draw_perso_page_title(screen, "NOM")
     
     # Champ de texte
     input_width = min(560, WINDOW_WIDTH - 40)
@@ -1363,11 +1405,7 @@ def draw_name_menu(screen, player_name="", input_active=False):
 def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_avatars=None, account_index=None, all_unlocked=False):
     """Dessine le menu d'avatar : images libres puis déblocables (avec cadenas) en bas."""
     _draw_page_background(screen, "perso")
-
-    font_title = get_game_font(72)
-    title_text = font_title.render("AVATAR", True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 80))
-    screen.blit(title_text, title_rect)
+    _draw_perso_page_title(screen, "AVATAR")
 
     small_size = 80
     owned_avatars = owned_avatars or []
@@ -1410,13 +1448,7 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
 
     valider_button = None
     if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, account_index, all_unlocked=all_unlocked):
-        valider_button = pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50)
-        pygame.draw.rect(screen, (0, 200, 0), valider_button)
-        pygame.draw.rect(screen, WHITE, valider_button, 2)
-        valider_text = render_fitted_label(
-            "VALIDER", WHITE, max_width=valider_button.w - 10, max_height=valider_button.h - 8, max_size=28, min_size=12
-        )
-        screen.blit(valider_text, valider_text.get_rect(center=valider_button.center))
+        valider_button = _draw_valider_button(screen, pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50))
 
     if hovered_locked is not None:
         tip_rect, tip_avatar = hovered_locked
@@ -1481,66 +1513,122 @@ def get_avatar_menu_rects():
     _avatar_menu_rects_cache = rects
     return rects
 
-def _draw_volume_slider(screen, label, value, y, font_label, font_val):
-    """Dessine un curseur de volume. Retourne (moins_rect, plus_rect, bar_rect)."""
-    label_surf = font_label.render(label, True, WHITE)
+def _draw_volume_slider(screen, label, value, y, font_label, font_val, mouse_pos=None):
+    """Dessine un curseur de volume néon. Retourne (moins, plus, bar, knob)."""
+    if mouse_pos is None:
+        mouse_pos = pygame.mouse.get_pos()
+    label_surf = font_label.render(label, True, (220, 235, 255))
     screen.blit(label_surf, (50, y))
     pct = int(round(value * 100))
-    val_surf = font_val.render(f"{pct}%", True, YELLOW)
+    val_surf = font_val.render(f"{pct}%", True, (255, 220, 90))
     screen.blit(val_surf, (WINDOW_WIDTH - 80, y + 4))
+
     bar_x, bar_w = 50, WINDOW_WIDTH - 150
-    bar_rect = pygame.Rect(bar_x, y + 28, bar_w, 14)
-    pygame.draw.rect(screen, (50, 50, 50), bar_rect)
-    pygame.draw.rect(screen, WHITE, bar_rect, 1)
+    bar_rect = pygame.Rect(bar_x, y + 28, bar_w, 16)
+    # Rail
+    pygame.draw.rect(screen, (12, 16, 28), bar_rect.move(0, 2), border_radius=8)
+    track = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(track, (35, 48, 70, 240), track.get_rect(), border_radius=8)
+    screen.blit(track, bar_rect.topleft)
+    pygame.draw.rect(screen, (90, 160, 220), bar_rect, 2, border_radius=8)
+
     fill_w = max(0, int(bar_w * value))
     if fill_w > 0:
-        pygame.draw.rect(screen, (0, 180, 255), pygame.Rect(bar_x, y + 28, fill_w, 14))
-    minus_rect = pygame.Rect(bar_x - 38, y + 22, 32, 26)
-    plus_rect = pygame.Rect(bar_x + bar_w + 6, y + 22, 32, 26)
-    font_btn = pygame.font.Font(None, 28)
-    for rect, text, color in ((minus_rect, "-", (180, 60, 60)), (plus_rect, "+", (60, 160, 60))):
-        pygame.draw.rect(screen, color, rect)
-        pygame.draw.rect(screen, WHITE, rect, 2)
-        t = font_btn.render(text, True, WHITE)
-        screen.blit(t, t.get_rect(center=rect.center))
-    return minus_rect, plus_rect, bar_rect
+        fill_rect = pygame.Rect(bar_x, y + 28, fill_w, 16)
+        fill_s = pygame.Surface(fill_rect.size, pygame.SRCALPHA)
+        for row in range(fill_rect.h):
+            k = row / max(1, fill_rect.h - 1)
+            col = (
+                int(20 + 20 * (1 - k)),
+                int(150 + 50 * (1 - k)),
+                int(230 + 20 * (1 - k)),
+                235,
+            )
+            pygame.draw.line(fill_s, col, (0, row), (fill_rect.w, row))
+        mask = pygame.Surface(fill_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=8)
+        fill_s.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        screen.blit(fill_s, fill_rect.topleft)
+
+    # Poignée toujours visible (y compris à 0%)
+    knob_x = bar_x + max(0, min(bar_w, fill_w))
+    knob_r = 9
+    hovered_knob = abs(mouse_pos[0] - knob_x) <= knob_r + 4 and abs(mouse_pos[1] - bar_rect.centery) <= knob_r + 6
+    glow_r = knob_r + (4 if hovered_knob else 2)
+    glow = pygame.Surface((glow_r * 4, glow_r * 4), pygame.SRCALPHA)
+    pygame.draw.circle(glow, (120, 210, 255, 90 if hovered_knob else 55), (glow_r * 2, glow_r * 2), glow_r + 2)
+    screen.blit(glow, glow.get_rect(center=(knob_x, bar_rect.centery)))
+    pygame.draw.circle(screen, (180, 235, 255), (knob_x, bar_rect.centery), knob_r)
+    pygame.draw.circle(screen, (255, 255, 255), (knob_x, bar_rect.centery), knob_r, 2)
+    pygame.draw.circle(screen, (40, 90, 140), (knob_x, bar_rect.centery), 3)
+    knob_rect = pygame.Rect(knob_x - knob_r - 6, bar_rect.centery - knob_r - 6, (knob_r + 6) * 2, (knob_r + 6) * 2)
+
+    minus_rect = pygame.Rect(bar_x - 38, y + 22, 32, 28)
+    plus_rect = pygame.Rect(bar_x + bar_w + 6, y + 22, 32, 28)
+    draw_arcade_menu_button(
+        screen, minus_rect, "−",
+        fill=(150, 45, 55), accent=(255, 120, 130), font_size=26, radius=8, mouse_pos=mouse_pos,
+    )
+    draw_arcade_menu_button(
+        screen, plus_rect, "+",
+        fill=(35, 130, 70), accent=(100, 255, 160), font_size=26, radius=8, mouse_pos=mouse_pos,
+    )
+    return minus_rect, plus_rect, bar_rect, knob_rect
 
 def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=None):
     """Menu paramètres : son et contrôles (clavier ou photo mobile)."""
     from game.mobile_layout import draw_mobile_controls_photo, layout_from_settings
 
     _draw_page_background(screen, "settings")
-    font_title = pygame.font.Font(None, 56)
-    title = font_title.render("PARAMÈTRES", True, (200, 200, 255))
-    screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 55)))
+    mouse_pos = pygame.mouse.get_pos()
+    now = pygame.time.get_ticks() / 1000.0
 
-    font_section = pygame.font.Font(None, 34)
-    font_row = pygame.font.Font(None, 28)
-    font_val = pygame.font.Font(None, 26)
+    font_title = get_game_font(52)
+    title = font_title.render("PARAMÈTRES", True, (190, 220, 255))
+    title_shadow = font_title.render("PARAMÈTRES", True, (20, 40, 80))
+    tr = title.get_rect(center=(WINDOW_WIDTH // 2, 52))
+    screen.blit(title_shadow, tr.move(2, 2))
+    screen.blit(title, tr)
+    # Soulignement néon sous le titre
+    underline_w = title.get_width() + 24
+    uy = tr.bottom + 4
+    pygame.draw.line(
+        screen, (80, 190, 255),
+        (WINDOW_WIDTH // 2 - underline_w // 2, uy),
+        (WINDOW_WIDTH // 2 + underline_w // 2, uy),
+        2,
+    )
+    pulse = 0.5 + 0.5 * math.sin(now * 2.2)
+    pygame.draw.circle(screen, (120, 220, 255), (WINDOW_WIDTH // 2 - underline_w // 2, uy), int(3 + pulse))
+    pygame.draw.circle(screen, (120, 220, 255), (WINDOW_WIDTH // 2 + underline_w // 2, uy), int(3 + pulse))
 
-    sec_sound = font_section.render("— Son —", True, (0, 200, 255))
+    font_section = get_game_font(30)
+    font_row = get_game_font(26)
+    font_val = get_game_font(24)
+
+    sec_sound = font_section.render("— Son —", True, (80, 220, 255))
     screen.blit(sec_sound, sec_sound.get_rect(center=(WINDOW_WIDTH // 2, 95)))
 
-    music_minus, music_plus, music_bar = _draw_volume_slider(
-        screen, "Volume musique", settings["music_volume"], 115, font_row, font_val
+    music_minus, music_plus, music_bar, music_knob = _draw_volume_slider(
+        screen, "Volume musique", settings["music_volume"], 115, font_row, font_val, mouse_pos
     )
-    sfx_minus, sfx_plus, sfx_bar = _draw_volume_slider(
-        screen, "Volume effets", settings["sfx_volume"], 175, font_row, font_val
+    sfx_minus, sfx_plus, sfx_bar, sfx_knob = _draw_volume_slider(
+        screen, "Volume effets", settings["sfx_volume"], 175, font_row, font_val, mouse_pos
     )
 
     mobile = bool(settings.get("use_joystick"))
     sec_label = "— Contrôles mobile —" if mobile else "— Contrôles —"
-    sec_ctrl = font_section.render(sec_label, True, (255, 180, 0))
+    sec_ctrl = font_section.render(sec_label, True, (255, 200, 80))
     screen.blit(sec_ctrl, sec_ctrl.get_rect(center=(WINDOW_WIDTH // 2, 245)))
 
     control_bind_rects = {}
     preset_arrows = None
     preset_zqsd = None
     mobile_photo = None
-    reset_btn = pygame.Rect(WINDOW_WIDTH - 150, WINDOW_HEIGHT - 52, 110, 34)
+    reset_btn = pygame.Rect(WINDOW_WIDTH - 150, WINDOW_HEIGHT - 52, 110, 36)
 
     if mobile:
-        hint = pygame.font.Font(None, 22).render(
+        hint = get_game_font(20).render(
             "Glisser = déplacer · coin jaune gadget = taille",
             True,
             (200, 210, 230),
@@ -1549,43 +1637,63 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
         mobile_photo = draw_mobile_controls_photo(
             screen, layout_from_settings(settings), selected=layout_drag_kind
         )
-        font_preset = pygame.font.Font(None, 26)
-        pygame.draw.rect(screen, (120, 60, 60), reset_btn)
-        pygame.draw.rect(screen, WHITE, reset_btn, 2)
-        t = font_preset.render("Défaut", True, WHITE)
-        screen.blit(t, t.get_rect(center=reset_btn.center))
+        draw_arcade_menu_button(
+            screen, reset_btn, "Défaut",
+            fill=(140, 55, 55), accent=(255, 150, 120), font_size=24, radius=9, mouse_pos=mouse_pos,
+        )
     else:
         row_y = 280
-        row_h = 36
+        row_h = 38
         for action in CONTROL_ORDER:
             row_rect = pygame.Rect(40, row_y, WINDOW_WIDTH - 80, row_h)
             active = binding_action == action
-            bg = (80, 60, 0) if active else (35, 35, 45)
-            pygame.draw.rect(screen, bg, row_rect)
-            pygame.draw.rect(screen, YELLOW if active else WHITE, row_rect, 2 if active else 1)
+            fill = (90, 70, 20) if active else (28, 36, 55)
+            accent = (255, 220, 80) if active else (120, 190, 255)
+            # Rangée style plaque néon
+            pygame.draw.rect(screen, (0, 0, 0), row_rect.move(0, 2), border_radius=10)
+            body = pygame.Surface(row_rect.size, pygame.SRCALPHA)
+            top = tuple(min(255, c + 18) for c in fill)
+            bot = tuple(max(0, c - 16) for c in fill)
+            for yy in range(row_rect.h):
+                k = yy / max(1, row_rect.h - 1)
+                col = tuple(int(top[i] + (bot[i] - top[i]) * k) for i in range(3))
+                pygame.draw.line(body, (*col, 240), (0, yy), (row_rect.w, yy))
+            mask = pygame.Surface(row_rect.size, pygame.SRCALPHA)
+            pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=10)
+            body.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            screen.blit(body, row_rect.topleft)
+            pygame.draw.rect(screen, accent, row_rect, 2 if active else 2, border_radius=10)
+            if active:
+                glow_a = int(50 + 40 * (0.5 + 0.5 * math.sin(now * 5)))
+                glow = pygame.Surface((row_rect.w + 16, row_rect.h + 16), pygame.SRCALPHA)
+                pygame.draw.rect(glow, (*accent, glow_a), glow.get_rect().inflate(-4, -4), border_radius=12, width=3)
+                screen.blit(glow, glow.get_rect(center=row_rect.center))
+
             label = CONTROL_LABELS[action]
             key_name = "Appuyez…" if active else key_display_name(settings["controls"].get(action))
             left = font_row.render(f"{label} :", True, WHITE)
-            right = font_row.render(key_name, True, YELLOW if active else (180, 220, 255))
-            screen.blit(left, (row_rect.x + 12, row_rect.centery - left.get_height() // 2))
-            screen.blit(right, (row_rect.right - right.get_width() - 12, row_rect.centery - right.get_height() // 2))
+            right = font_row.render(key_name, True, YELLOW if active else (180, 225, 255))
+            screen.blit(left, (row_rect.x + 14, row_rect.centery - left.get_height() // 2))
+            screen.blit(right, (row_rect.right - right.get_width() - 14, row_rect.centery - right.get_height() // 2))
             control_bind_rects[action] = row_rect
-            row_y += row_h + 6
+            row_y += row_h + 8
 
-        preset_y = row_y + 8
-        preset_arrows = pygame.Rect(40, preset_y, 120, 34)
-        preset_zqsd = pygame.Rect(170, preset_y, 110, 34)
-        reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 34)
-        font_preset = pygame.font.Font(None, 26)
-        for rect, text, color in (
-            (preset_arrows, "Flèches", (60, 90, 160)),
-            (preset_zqsd, "ZQSD", (60, 90, 160)),
-            (reset_btn, "Défaut", (120, 60, 60)),
-        ):
-            pygame.draw.rect(screen, color, rect)
-            pygame.draw.rect(screen, WHITE, rect, 2)
-            t = font_preset.render(text, True, WHITE)
-            screen.blit(t, t.get_rect(center=rect.center))
+        preset_y = row_y + 10
+        preset_arrows = pygame.Rect(40, preset_y, 124, 36)
+        preset_zqsd = pygame.Rect(174, preset_y, 110, 36)
+        reset_btn = pygame.Rect(WINDOW_WIDTH - 150, preset_y, 110, 36)
+        draw_arcade_menu_button(
+            screen, preset_arrows, "Flèches",
+            fill=(45, 75, 150), accent=(120, 200, 255), font_size=24, radius=9, mouse_pos=mouse_pos,
+        )
+        draw_arcade_menu_button(
+            screen, preset_zqsd, "ZQSD",
+            fill=(45, 75, 150), accent=(120, 200, 255), font_size=24, radius=9, mouse_pos=mouse_pos,
+        )
+        draw_arcade_menu_button(
+            screen, reset_btn, "Défaut",
+            fill=(140, 55, 55), accent=(255, 150, 120), font_size=24, radius=9, mouse_pos=mouse_pos,
+        )
 
     retour_button = draw_retour_button(screen)
 
@@ -1594,9 +1702,11 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
         "music_minus": music_minus,
         "music_plus": music_plus,
         "music_bar": music_bar,
+        "music_knob": music_knob,
         "sfx_minus": sfx_minus,
         "sfx_plus": sfx_plus,
         "sfx_bar": sfx_bar,
+        "sfx_knob": sfx_knob,
         "control_bind_rects": control_bind_rects,
         "preset_arrows": preset_arrows,
         "preset_zqsd": preset_zqsd,
