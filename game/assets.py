@@ -497,8 +497,18 @@ def _load_image_cached(path):
             _image_cache[path] = None
     return _image_cache[path]
 
+def _is_achromatic_black(c, threshold=40):
+    """Noir / gris très sombre (disque de fond), pas un violet/bleu foncé saturé."""
+    r, g, b, a = c[0], c[1], c[2], c[3]
+    if a == 0:
+        return False
+    mx = max(r, g, b)
+    mn = min(r, g, b)
+    return mx <= threshold and (mx - mn) <= 18
+
+
 def _make_edge_black_transparent(surface, threshold=28):
-    """Supprime le fond noir des bords sans creuser le centre sombre de l'avatar."""
+    """Supprime fond noir + disque noir au centre, en gardant les teintes sombres colorées."""
     if surface is None:
         return None
     w, h = surface.get_size()
@@ -510,33 +520,32 @@ def _make_edge_black_transparent(surface, threshold=28):
         (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2),
     )
     if all(surface.get_at(pt)[3] == 0 for pt in border_pts):
-        return surface
+        # Même avec bords OK : enlever un éventuel disque noir opaque au centre
+        surf = surface.copy()
+        changed = False
+        for y in range(h):
+            for x in range(w):
+                c = surf.get_at((x, y))
+                if _is_achromatic_black(c, threshold=48):
+                    surf.set_at((x, y), (0, 0, 0, 0))
+                    changed = True
+        return surf if changed else surface
     surf = surface.copy()
 
-    # Protège le cœur de l'icône (orbes / hex sombres ne doivent pas devenir un trou noir)
-    cx = (w - 1) * 0.5
-    cy = (h - 1) * 0.5
-    protect_r2 = (min(w, h) * 0.42) ** 2
-
-    def in_core(x, y):
-        dx = x - cx
-        dy = y - cy
-        return dx * dx + dy * dy <= protect_r2
-
-    # Halo / disque sombre semi-transparent : uniquement hors du centre
+    # Disque / fond noir (opaque ou semi-transparent), y compris au centre
     for y in range(h):
         for x in range(w):
-            if in_core(x, y):
-                continue
             c = surf.get_at((x, y))
-            if 1 <= c[3] < 250 and max(c[0], c[1], c[2]) <= 70:
+            if _is_achromatic_black(c, threshold=48):
+                surf.set_at((x, y), (0, 0, 0, 0))
+            elif 1 <= c[3] < 250 and max(c[0], c[1], c[2]) <= 70 and (max(c[0], c[1], c[2]) - min(c[0], c[1], c[2])) <= 22:
                 surf.set_at((x, y), (0, 0, 0, 0))
 
     def is_bg(x, y):
-        if in_core(x, y):
-            return False
         c = surf.get_at((x, y))
-        return c[3] > 0 and c[0] <= threshold and c[1] <= threshold and c[2] <= threshold
+        return c[3] > 0 and c[0] <= threshold and c[1] <= threshold and c[2] <= threshold and (
+            max(c[0], c[1], c[2]) - min(c[0], c[1], c[2])
+        ) <= 18
 
     stack = []
     for x in range(w):
