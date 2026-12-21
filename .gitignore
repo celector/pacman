@@ -64,6 +64,7 @@ pacman_marketplace.json
 pacman_market_payments.json
 pacman_live_catalog.json
 pacman_accounts.json
+pacman_settings.json
 
 # Logs
 *.log
