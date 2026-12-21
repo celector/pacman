@@ -162,8 +162,13 @@ def draw_arcade_menu_button(
     mouse_pos=None,
     pulse=False,
     icon=None,
+    accent_bar=None,
 ):
-    """Bouton arcade néon : ombre, halo, dégradé, bordure, reflet, label."""
+    """Bouton arcade néon : ombre, halo, dégradé, bordure, reflet, label.
+
+    accent_bar : barre verticale gauche. Par défaut uniquement s'il y a un label
+    (évite le trait fantôme sur les cartes/panneaux sans texte).
+    """
     if mouse_pos is None:
         mouse_pos = pygame.mouse.get_pos()
     hovered = bool(mouse_pos and rect.collidepoint(mouse_pos))
@@ -171,6 +176,8 @@ def draw_arcade_menu_button(
     breath = 0.55 + 0.45 * math.sin(now * (4.2 if pulse else 1.6) + rect.y * 0.01)
     if hovered:
         breath = 0.85 + 0.15 * math.sin(now * 6.0)
+    if accent_bar is None:
+        accent_bar = bool(label) and icon != "burger"
 
     shadow = rect.move(0, 4)
     pygame.draw.rect(screen, (0, 0, 0), shadow, border_radius=radius)
@@ -235,7 +242,7 @@ def draw_arcade_menu_button(
         )
 
     text_col = (255, 255, 255) if not hovered else (255, 252, 230)
-    if icon != "burger":
+    if accent_bar:
         pad = max(4, rect.h // 10)
         pygame.draw.rect(
             screen,
@@ -396,10 +403,8 @@ def _draw_profile_badge_ring(screen, cx, cy, circle_radius, border_color=WHITE, 
     # Anneau extérieur épais
     outer_w = 4 if selected else 3
     pygame.draw.circle(ring, (*accent, 220), (ox, oy), r + 1, outer_w)
-    # Anneau intérieur clair
+    # Anneau intérieur clair (pas de filet noir qui assombrit le centre)
     pygame.draw.circle(ring, (*rim, 200), (ox, oy), max(4, r - 3), 2 if selected else 1)
-    # Filet intérieur sombre pour détacher l'avatar
-    pygame.draw.circle(ring, (8, 14, 28, 160), (ox, oy), max(3, r - 5), 1)
 
     # Perles lumineuses qui tournent (sélection = plus marquées)
     bead_n = 6 if selected else 4
@@ -493,7 +498,7 @@ def _load_image_cached(path):
     return _image_cache[path]
 
 def _make_edge_black_transparent(surface, threshold=28):
-    """Supprime fond noir (bords) + disque sombre semi-transparent des avatars."""
+    """Supprime le fond noir des bords sans creuser le centre sombre de l'avatar."""
     if surface is None:
         return None
     w, h = surface.get_size()
@@ -508,14 +513,28 @@ def _make_edge_black_transparent(surface, threshold=28):
         return surface
     surf = surface.copy()
 
-    # Cercle noir / brun semi-transparent derrière l'icône (tous les avatars)
+    # Protège le cœur de l'icône (orbes / hex sombres ne doivent pas devenir un trou noir)
+    cx = (w - 1) * 0.5
+    cy = (h - 1) * 0.5
+    protect_r2 = (min(w, h) * 0.42) ** 2
+
+    def in_core(x, y):
+        dx = x - cx
+        dy = y - cy
+        return dx * dx + dy * dy <= protect_r2
+
+    # Halo / disque sombre semi-transparent : uniquement hors du centre
     for y in range(h):
         for x in range(w):
+            if in_core(x, y):
+                continue
             c = surf.get_at((x, y))
             if 1 <= c[3] < 250 and max(c[0], c[1], c[2]) <= 70:
                 surf.set_at((x, y), (0, 0, 0, 0))
 
     def is_bg(x, y):
+        if in_core(x, y):
+            return False
         c = surf.get_at((x, y))
         return c[3] > 0 and c[0] <= threshold and c[1] <= threshold and c[2] <= threshold
 
