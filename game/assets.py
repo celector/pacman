@@ -827,32 +827,36 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
     if mouse_pos is None:
         mouse_pos = pygame.mouse.get_pos()
     hovered = bool(mouse_pos and rect.collidepoint(mouse_pos))
-    fill = (48, 62, 84) if hovered else (16, 22, 34)
-    border = (255, 220, 90) if hovered else (70, 220, 240)
-    text_col = (255, 252, 235) if hovered else (236, 246, 255)
-    radius = 8 if rect.h < 32 else 10
+    fill = (55, 78, 110) if hovered else (12, 20, 34)
+    border = (255, 230, 90) if hovered else (60, 235, 255)
+    text_col = (255, 255, 240) if hovered else (235, 250, 255)
+    radius = 8 if rect.h < 32 else 11
 
-    pygame.draw.rect(screen, (4, 6, 10), rect.move(2, 3), border_radius=radius)
+    # Halo néon derrière le bouton
+    glow = pygame.Surface((rect.w + 10, rect.h + 10), pygame.SRCALPHA)
+    pygame.draw.rect(glow, (*border[:3], 55 if hovered else 35), glow.get_rect(), border_radius=radius + 2)
+    screen.blit(glow, (rect.x - 5, rect.y - 5))
+    pygame.draw.rect(screen, (0, 4, 10), rect.move(3, 4), border_radius=radius)
     pygame.draw.rect(screen, fill, rect, border_radius=radius)
-    gloss = pygame.Surface((max(4, rect.w - 8), max(6, rect.h // 2 - 2)), pygame.SRCALPHA)
-    gloss.fill((255, 255, 255, 36 if hovered else 22))
+    gloss = pygame.Surface((max(4, rect.w - 8), max(7, rect.h // 2 - 1)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 50 if hovered else 32))
     screen.blit(gloss, (rect.x + 4, rect.y + 3))
-    pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
+    pygame.draw.rect(screen, border, rect, 3, border_radius=radius)
 
-    # Accent + chevron (réduits si bouton compact)
+    # Accent + chevron
     pad = max(3, rect.h // 8)
     pygame.draw.rect(
         screen, border,
-        (rect.x + pad, rect.y + pad + 1, max(2, rect.h // 12), rect.h - 2 * pad - 2),
+        (rect.x + pad, rect.y + pad + 1, max(3, rect.h // 10), rect.h - 2 * pad - 2),
         border_radius=2,
     )
     cx = rect.x + (14 if rect.w < 90 else 24)
     cy = rect.centery
-    arm = max(4, rect.h // 5)
+    arm = max(5, rect.h // 5)
     pygame.draw.lines(
         screen, border, False,
         [(cx + arm // 2 + 1, cy - arm), (cx - arm // 2, cy), (cx + arm // 2 + 1, cy + arm)],
-        2,
+        3,
     )
     font_size = 22 if rect.h < 32 else 28
     text_x = rect.x + (28 if rect.w < 90 else 38)
