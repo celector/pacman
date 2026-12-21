@@ -192,19 +192,24 @@ class Pacman:
         self.start_y = y
         self.direction = (0, 0)
         self.next_direction = (0, 0)
+        self.prev_x = x
+        self.prev_y = y
         self.mouth_open = True
         self.mouth_angle = 0
 
+    def _animate_mouth(self):
+        self.mouth_angle += 5
+        if self.mouth_angle >= 360:
+            self.mouth_angle = 0
+        self.mouth_open = (self.mouth_angle // 30) % 2 == 0
+
     def update(self, maze):
-        # Essayer de changer de direction
-        if self.can_move(self.next_direction, maze):
+        if self.next_direction != (0, 0) and self.can_move(self.next_direction, maze):
             self.direction = self.next_direction
-        
-        # Se déplacer dans la direction actuelle
-        if self.can_move(self.direction, maze):
+        if self.direction != (0, 0) and self.can_move(self.direction, maze):
+            old_x, old_y = self.x, self.y
             self.x += self.direction[0]
             self.y += self.direction[1]
-            # Téléportation aux bords (côtés et haut/bas)
             if self.x < 0:
                 self.x = GRID_WIDTH - 1
             elif self.x >= GRID_WIDTH:
@@ -213,29 +218,30 @@ class Pacman:
                 self.y = GRID_HEIGHT - 1
             elif self.y >= GRID_HEIGHT:
                 self.y = 0
-        
-        # Animation de la bouche
-        self.mouth_angle += 5
-        if self.mouth_angle >= 360:
-            self.mouth_angle = 0
-        self.mouth_open = (self.mouth_angle // 30) % 2 == 0
+            # Le bord ouvre un passage seulement si la case d'arrivée n'est pas un mur.
+            row = maze[self.y] if 0 <= self.y < len(maze) else None
+            if row is None or not (0 <= self.x < len(row)) or row[self.x] == 1:
+                self.x, self.y = old_x, old_y
+        self._animate_mouth()
     
     def can_move(self, direction, maze):
+        if direction == (0, 0):
+            return False
         new_x = self.x + direction[0]
         new_y = self.y + direction[1]
-        
-        # Téléportation aux bords (côtés et haut/bas)
+        # Hors de la grille : le mode normal décide après coup, le multi-map change de salle.
         if new_x < 0 or new_x >= GRID_WIDTH or new_y < 0 or new_y >= GRID_HEIGHT:
             return True
-        
+        if not (0 <= new_y < len(maze) and 0 <= new_x < len(maze[new_y])):
+            return False
         return maze[new_y][new_x] != 1
     
     def set_direction(self, direction):
         self.next_direction = direction
     
     def draw(self, screen, invincible=False, has_crown=False, has_longue_vue=False, has_indigestion=False, is_double_longue_vue=False, is_rainbow_critique=False, has_skin_bleu=False, has_skin_orange=False, has_skin_rose=False, has_skin_rouge=False, super_vie_active=False, game_character_id=None, accessories=None, character_theme=None):
-        center_x = self.x * CELL_SIZE + CELL_SIZE // 2
-        center_y = self.y * CELL_SIZE + CELL_SIZE // 2
+        from game.motion import render_center
+        center_x, center_y = render_center(self)
         radius = CELL_SIZE // 2 - 2
         
         # Si invincible (mais pas super vie), faire clignoter (afficher seulement 50% du temps)
@@ -418,7 +424,7 @@ class Pacman:
                     pygame.draw.rect(screen, block_color, block_rect)
                     pygame.draw.rect(screen, BLACK, block_rect, 2)
 
-DEATH_ANIM_DURATION = 28
+DEATH_ANIM_DURATION = 16
 
 def start_death_animation(pacman, *, game_over_after=False):
     """Démarre l'animation de mort à la position actuelle de Pacman."""
@@ -907,6 +913,8 @@ class Ghost:
         self._wrap_cooldown = 0  # après un TP : pas le reprendre / quitter le couloir
         self._recent_cells = []  # mémoire courte anti-boucle
         self._step_acc = 0
+        self.prev_x = x
+        self.prev_y = y
 
     def _take_step(self):
         """Cadence des fantômes par rapport à Pacman (1 case/frame) :
@@ -1128,8 +1136,8 @@ class Ghost:
     def draw(self, screen):
         if getattr(self, "orbe_despawn_timer", 0) > 0:
             return  # invisible pendant la disparition (5 s)
-        center_x = self.x * CELL_SIZE + CELL_SIZE // 2
-        center_y = self.y * CELL_SIZE + CELL_SIZE // 2
+        from game.motion import render_center
+        center_x, center_y = render_center(self)
         radius = CELL_SIZE // 2 - 2
         
         if self.eyes:
