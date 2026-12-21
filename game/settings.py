@@ -1,10 +1,21 @@
-"""Paramètres globaux : volume et touches de jeu."""
+"""Paramètres globaux : volume et touches de jeu.
+
+Le volume (musique et effets) est le même pour tous les comptes de cet
+ordinateur, et il est enregistré à part pour survivre à un redémarrage.
+"""
 import json
 import os
+import platform
+import sys
+import uuid
 
 import pygame
 
-SETTINGS_FILE = "pacman_settings.json"
+from game.paths import user_data_dir
+
+LEGACY_SETTINGS_FILE = "pacman_settings.json"
+SOUND_FILE_NAME = "pacman_sound.json"
+_BROWSER_SOUND_KEY = "eaterman.sound"
 
 # Codes SDL2 (valides desktop + web ; pygame.K_* peut manquer au chargement wasm)
 _KEY_UP = int(getattr(pygame, "K_UP", 1073741906))
@@ -26,6 +37,7 @@ DEFAULT_SETTINGS = {
     "controls": DEFAULT_CONTROLS.copy(),
     "use_joystick": False,
     "mobile_layout": None,
+    "device_id": "",
 }
 
 CONTROL_LABELS = {
@@ -62,49 +74,223 @@ def _normalize_settings(data):
             key = raw_controls.get(name)
             if isinstance(key, int) and key > 0:
                 controls[name] = key
-    # Valeur lue du fichier (peut être écrasée au lancement par detect_mobile)
     use_joystick = bool(data.get("use_joystick", DEFAULT_SETTINGS["use_joystick"]))
     from game.mobile_layout import normalize_mobile_layout
     mobile_layout = normalize_mobile_layout(data.get("mobile_layout"))
+    device_id = data.get("device_id", "")
+    if not isinstance(device_id, str):
+        device_id = ""
+    device_id = device_id.strip()
     return {
         "music_volume": music_volume,
         "sfx_volume": sfx_volume,
         "controls": controls,
         "use_joystick": use_joystick,
         "mobile_layout": mobile_layout,
+        "device_id": device_id,
     }
 
 
-def apply_launch_device_mode(settings):
-    """Au lancement : Mobile sur téléphone/tactile, PC sinon."""
-    from game.joystick_ui import detect_mobile
+def current_device_id():
+    """Identifiant stable de cette machine, pour ne pas réutiliser les réglages d'un autre PC."""
+    system = platform.system() or sys.platform or ""
+    host = platform.node() or ""
+    guid = ""
+    if system == "Windows":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography"
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "MachineGuid")
+            if isinstance(value, str):
+                guid = value.strip()
+        except OSError:
+            guid = ""
+    if not guid:
+        node = uuid.getnode()
+        # Bit multicast : identifiant tiré au hasard, inutile d'une session à l'autre.
+        if not (node & (1 << 40)):
+            guid = f"{node:012x}"
+    return f"{system}|{host}|{guid}"
+
+
+def resolve_settings_for_device(settings, device_id=None):
+    """Garde les touches et le mode sur le même PC. Repart de zéro sur un autre.
+
+    Le volume n'est pas décidé ici : il vient du fichier son de cet ordinateur.
+    """
     if not isinstance(settings, dict):
         settings = _normalize_settings({})
-    settings["use_joystick"] = detect_mobile()
+    current = device_id or current_device_id()
+    saved = settings.get("device_id") or ""
+    if saved and saved != current:
+        from game.joystick_ui import detect_mobile
+        settings = _normalize_settings({})
+        settings["use_joystick"] = detect_mobile()
+    settings["device_id"] = current
+    return settings
+
+
+def settings_path():
+    """Réglages de cet ordinateur, à côté des comptes."""
+    return os.path.join(user_data_dir(), "pacman_settings.json")
+
+
+def sound_path():
+    """Volume de cet ordinateur, commun à tous les comptes."""
+    return os.path.join(user_data_dir(), SOUND_FILE_NAME)
+
+
+def _clamp_volume(value, default):
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _volumes_from(data):
+    if not isinstance(data, dict):
+        return None
+    if "music_volume" not in data and "sfx_volume" not in data:
+        return None
+    return (
+        _clamp_volume(data.get("music_volume"), DEFAULT_SETTINGS["music_volume"]),
+        _clamp_volume(data.get("sfx_volume"), DEFAULT_SETTINGS["sfx_volume"]),
+    )
+
+
+def _browser_storage():
+    if sys.platform not in ("emscripten", "wasi"):
+        return None
+    window = getattr(platform, "window", None)
+    if window is None:
+        return None
+    try:
+        return window.localStorage
+    except Exception:
+        return None
+
+
+def _read_browser_sound():
+    storage = _browser_storage()
+    if storage is None:
+        return None
+    try:
+        raw = storage.getItem(_BROWSER_SOUND_KEY)
+    except Exception:
+        return None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_browser_sound(payload):
+    storage = _browser_storage()
+    if storage is None:
+        return
+    try:
+        storage.setItem(_BROWSER_SOUND_KEY, json.dumps(payload))
+    except Exception:
+        pass
+
+
+def read_saved_sound():
+    """Volume déjà enregistré sur cet ordinateur, ou None."""
+    path = sound_path()
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                found = _volumes_from(json.load(f))
+            if found is not None:
+                return found
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+    return _volumes_from(_read_browser_sound())
+
+
+def write_saved_sound(music_volume, sfx_volume):
+    """Enregistre le volume pour tout le jeu sur cet ordinateur."""
+    payload = {
+        "music_volume": _clamp_volume(music_volume, DEFAULT_SETTINGS["music_volume"]),
+        "sfx_volume": _clamp_volume(sfx_volume, DEFAULT_SETTINGS["sfx_volume"]),
+    }
+    try:
+        _write_json_atomic(sound_path(), payload)
+    except OSError:
+        pass
+    _write_browser_sound(payload)
+    return payload
+
+
+def _write_json_atomic(path, data):
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
+def _read_settings_file(path):
+    with open(path, encoding="utf-8") as f:
+        return _normalize_settings(json.load(f))
+
+
+def _apply_saved_sound(settings, kept_from_this_pc=None):
+    """Pose le volume global de cet ordinateur sur les réglages."""
+    saved = read_saved_sound()
+    if saved is not None:
+        settings["music_volume"], settings["sfx_volume"] = saved
+    elif kept_from_this_pc is not None:
+        settings["music_volume"], settings["sfx_volume"] = kept_from_this_pc
+    write_saved_sound(settings["music_volume"], settings["sfx_volume"])
     return settings
 
 
 def load_settings():
-    if os.path.isfile(SETTINGS_FILE):
+    primary = settings_path()
+    path = primary if os.path.isfile(primary) else LEGACY_SETTINGS_FILE
+    from_this_pc = path == primary and os.path.isfile(path)
+    if os.path.isfile(path):
         try:
-            with open(SETTINGS_FILE, encoding="utf-8") as f:
-                settings = _normalize_settings(json.load(f))
+            settings = _read_settings_file(path)
         except (OSError, json.JSONDecodeError, TypeError):
             settings = _normalize_settings({})
     else:
         settings = _normalize_settings({})
-    # Toujours le bon mode pour l'appareil dès le démarrage
-    apply_launch_device_mode(settings)
+    kept_sound = (settings["music_volume"], settings["sfx_volume"]) if from_this_pc else None
+    settings = resolve_settings_for_device(settings)
+    settings = _apply_saved_sound(settings, kept_sound)
+    if path != primary or read_saved_sound() is None:
+        save_settings(settings)
     return settings
 
 
 def save_settings(settings):
     normalized = _normalize_settings(settings)
+    if not normalized.get("device_id"):
+        normalized["device_id"] = current_device_id()
+        if isinstance(settings, dict):
+            settings["device_id"] = normalized["device_id"]
     try:
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(normalized, f, ensure_ascii=False, indent=2)
+        _write_json_atomic(settings_path(), normalized)
     except OSError:
         pass
+    write_saved_sound(normalized["music_volume"], normalized["sfx_volume"])
+    if isinstance(settings, dict):
+        settings["music_volume"] = normalized["music_volume"]
+        settings["sfx_volume"] = normalized["sfx_volume"]
     return normalized
 
 
