@@ -1052,55 +1052,119 @@ def draw_secret_skill_tree_menu(screen, unlocked_trophies=None, account=None, lo
     return draw_trophy_tree_menu(screen, "TROPHÉES SECRETS", hidden_tree, unlocked)
 
 def draw_reward_animation(screen, reward_animations):
-    """Dessine les animations de récompenses"""
+    """Dessine les animations de récompenses (claim Brawl Stars ou toast texte)."""
     while len(reward_animations) > 12:
         reward_animations.pop(0)
-    for anim in reward_animations[:]:  # Copie de la liste pour éviter les problèmes de modification
-        # Calculer la position (animation vers le haut)
-        y_offset = anim['timer'] * 2  # Se déplace vers le haut
-        x = anim['x']
-        y = anim['y'] - y_offset
-        
-        # Calculer l'opacité (disparaît progressivement)
-        max_timer = 180  # 3 secondes à 60 FPS
-        alpha = max(0, 255 - (anim['timer'] * 255 // max_timer))
-        
-        # Couleur avec alpha
-        color = anim['color']
+    for anim in reward_animations[:]:
+        anim["timer"] += 1
+        style = anim.get("style")
+        color = tuple(anim["color"][:3])
+        x = anim["x"]
+        y = anim["y"]
+
+        # ——— Révélation ressources style Brawl Stars (fixe, pas de vol) ———
+        if style == "claim":
+            max_timer = 110
+            t = anim["timer"]
+            # Apparition / maintien / fondu
+            if t < 12:
+                fade = t / 12.0
+            elif t > max_timer - 22:
+                fade = max(0.0, (max_timer - t) / 22.0)
+            else:
+                fade = 1.0
+            pop = min(1.0, t / 14.0)
+            # Overshoot type Brawl
+            if t < 18:
+                scale = 0.25 + 1.05 * pop
+            else:
+                scale = 1.0 + 0.04 * math.sin(t * 0.35)
+
+            dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, int(150 * fade)))
+            screen.blit(dim, (0, 0))
+
+            cx, cy = WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 28
+            star_r = int(72 * scale)
+            # Halo
+            glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+            pygame.draw.circle(glow, (*color, int(70 * fade)), (cx, cy), star_r + 48)
+            pygame.draw.circle(glow, (255, 255, 220, int(35 * fade)), (cx, cy), max(20, star_r // 2))
+            screen.blit(glow, (0, 0))
+
+            draw_prize_star(
+                screen, cx, cy, star_r, color,
+                spin=t * 0.08,
+            )
+
+            # Particules qui explosent (sans emporter le texte)
+            for i in range(16):
+                ang = t * 0.12 + i * (math.pi * 2 / 16)
+                dist = 40 + min(120, t * 3.2) + (i % 3) * 10
+                px = int(cx + math.cos(ang) * dist)
+                py = int(cy + math.sin(ang) * dist * 0.9)
+                if fade > 0.15 and dist < 180:
+                    pygame.draw.circle(screen, color, (px, py), 2 + (i % 2))
+
+            # Texte sous l'étoile (fixe)
+            label = str(anim.get("text") or "")
+            base_size = int(anim.get("font_size", 42))
+            font_size = max(18, int(base_size * (0.85 + 0.15 * pop)))
+            font = get_game_font(font_size)
+            text_col = color if fade > 0.2 else (200, 200, 200)
+            surf = font.render(label, True, text_col)
+            if fade < 1.0:
+                surf = surf.copy()
+                surf.set_alpha(int(255 * fade))
+            ty = cy + star_r + 36
+            shadow = font.render(label, True, (0, 0, 0))
+            if fade < 1.0:
+                shadow = shadow.copy()
+                shadow.set_alpha(int(160 * fade))
+            screen.blit(shadow, shadow.get_rect(center=(cx + 2, ty + 2)))
+            screen.blit(surf, surf.get_rect(center=(cx, ty)))
+
+            if anim["timer"] >= max_timer:
+                reward_animations.remove(anim)
+            continue
+
+        # ——— Toast texte classique (messages UI) ———
+        y_offset = anim["timer"] * 2
+        draw_y = y - y_offset
+        max_timer = 180
+        alpha = max(0, 255 - (anim["timer"] * 255 // max_timer))
         if alpha < 255:
-            color = tuple(int(c * alpha / 255) for c in color[:3])
-        
-        # Taille du texte (légèrement agrandie, limitée pour tenir à l'écran)
-        base_size = int(anim.get('font_size', 36))
-        font_size = base_size if anim.get('no_grow') else base_size + (anim['timer'] // 10)
-        max_w = int(anim.get('max_width', WINDOW_WIDTH - 24))
+            color = tuple(int(c * alpha / 255) for c in color)
+
+        base_size = int(anim.get("font_size", 36))
+        font_size = base_size if anim.get("no_grow") else base_size + (anim["timer"] // 10)
+        max_w = int(anim.get("max_width", WINDOW_WIDTH - 24))
         reward_text = None
         while font_size >= 12:
             font = pygame.font.Font(None, font_size)
-            reward_text = font.render(anim['text'], True, color)
+            reward_text = font.render(anim["text"], True, color)
             if reward_text.get_width() <= max_w:
                 break
             font_size -= 1
-        text_rect = reward_text.get_rect(center=(x, y))
+        text_rect = reward_text.get_rect(center=(x, draw_y))
         if text_rect.left < 4:
             text_rect.left = 4
         if text_rect.right > WINDOW_WIDTH - 4:
             text_rect.right = WINDOW_WIDTH - 4
 
-        if anim.get("style") == "starr":
-            t = anim["timer"] / 28.0
-            pop = min(1.0, t)
+        if style == "starr":
+            tt = anim["timer"] / 28.0
+            pop = min(1.0, tt)
             size = 28 + int(54 * pop)
-            spin = t * 0.6
-            draw_prize_star(screen, x, y - 36, size, anim["color"], spin=spin)
+            spin = tt * 0.6
+            draw_prize_star(screen, x, draw_y - 36, size, anim["color"], spin=spin)
             for i in range(8):
                 ang = spin + i * math.pi / 4
                 dist = 18 + anim["timer"] * 1.4
                 px = int(x + math.cos(ang) * dist)
-                py = int(y - 36 + math.sin(ang) * dist)
+                py = int(draw_y - 36 + math.sin(ang) * dist)
                 pygame.draw.circle(screen, anim["color"], (px, py), max(1, 4 - anim["timer"] // 25))
 
-        # Dessiner un fond semi-transparent pour la lisibilité
         bg_rect = text_rect.inflate(16, 8)
         bg_rect.left = max(0, bg_rect.left)
         bg_rect.right = min(WINDOW_WIDTH, bg_rect.right)
@@ -1108,15 +1172,9 @@ def draw_reward_animation(screen, reward_animations):
         bg_surface.set_alpha(alpha // 2)
         bg_surface.fill((0, 0, 0))
         screen.blit(bg_surface, bg_rect)
-
-        # Dessiner le texte
         screen.blit(reward_text, text_rect)
-        
-        # Incrémenter le timer
-        anim['timer'] += 1
-        
-        # Supprimer l'animation si elle est terminée
-        if anim['timer'] >= max_timer:
+
+        if anim["timer"] >= max_timer:
             reward_animations.remove(anim)
 
 def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch_timer=0):
@@ -1385,28 +1443,6 @@ def draw_name_menu(screen, player_name="", input_active=False):
 
     input_rect = get_name_input_rect()
     _draw_name_input_field(screen, input_rect, player_name=player_name, input_active=input_active)
-
-    # Carte d'aide sous le champ
-    tip_w = min(500, WINDOW_WIDTH - 80)
-    tip_rect = pygame.Rect((WINDOW_WIDTH - tip_w) // 2, input_rect.bottom + 28, tip_w, 70)
-    tip = pygame.Surface((tip_rect.w, tip_rect.h), pygame.SRCALPHA)
-    pygame.draw.rect(tip, (18, 8, 28, 170), tip.get_rect(), border_radius=12)
-    pygame.draw.rect(tip, (180, 70, 200, 90), tip.get_rect(), 2, border_radius=12)
-    screen.blit(tip, tip_rect.topleft)
-
-    instruction = render_fitted_label(
-        f"Tape ton nom (max {PLAYER_NAME_MAX}) puis Entrée",
-        (255, 210, 230),
-        max_width=tip_rect.w - 24,
-        max_height=28,
-        max_size=24,
-        min_size=14,
-    )
-    screen.blit(instruction, instruction.get_rect(center=(tip_rect.centerx, tip_rect.y + 24)))
-
-    remaining = PLAYER_NAME_MAX - len(player_name or "")
-    counter = get_game_font(20).render(f"Caractères restants : {remaining}", True, (190, 140, 210))
-    screen.blit(counter, counter.get_rect(center=(tip_rect.centerx, tip_rect.y + 48)))
 
     retour_button = draw_retour_button(screen)
     return retour_button, input_rect
@@ -1757,27 +1793,27 @@ def draw_music_listener_menu(screen, current_track=None):
         track_buttons[track] = rect
     return {"retour": retour_button, "tracks": track_buttons}
 
-def _draw_theme_card(screen, rect, theme_id, label, color, unlocked, selected):
-    """Carte de thème : fond teinté, gemme, nom."""
-    t = pygame.time.get_ticks() / 1000.0
-    bg = (24, 16, 36) if unlocked else (16, 16, 20)
-    if selected:
-        pulse = 0.5 + 0.5 * math.sin(t * 4)
-        bg = tuple(min(255, int(color[i] * (0.28 + 0.12 * pulse) + 18)) for i in range(3))
-    pygame.draw.rect(screen, bg, rect, border_radius=14)
-    wash = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-    tint = (*color, 90 if unlocked else 24)
-    pygame.draw.rect(wash, tint, (0, 0, 16, rect.height), border_radius=8)
-    if unlocked:
-        pygame.draw.line(wash, (*_theme_lighten(color, 60), 50), (18, 6), (rect.width - 18, 6), 2)
-    screen.blit(wash, rect.topleft)
-    border = (255, 236, 170) if selected else (color if unlocked else (58, 58, 66))
-    pygame.draw.rect(screen, border, rect, 3 if selected else 1, border_radius=14)
-
+def _draw_theme_card(screen, rect, theme_id, label, color, unlocked, selected, mouse_pos=None):
+    """Carte de thème arcade néon : dégradé, halo, gemme."""
+    if mouse_pos is None:
+        mouse_pos = pygame.mouse.get_pos()
+    if not unlocked:
+        fill, accent = (28, 28, 36), (70, 70, 80)
+    elif selected:
+        fill = tuple(max(20, min(180, int(c * 0.45))) for c in color)
+        accent = (255, 230, 120)
+    else:
+        fill = tuple(max(18, min(140, int(c * 0.35))) for c in color)
+        accent = color
+    draw_arcade_menu_button(
+        screen, rect, "",
+        fill=fill, accent=accent, radius=12,
+        mouse_pos=mouse_pos, pulse=selected and unlocked,
+    )
     text_col = WHITE if unlocked else (115, 115, 124)
     surf = None
-    for size in (30, 26, 22):
-        surf = pygame.font.Font(None, size).render(label, True, text_col)
+    for size in (28, 24, 20):
+        surf = get_game_font(size).render(label, True, text_col)
         if surf.get_width() <= rect.width - 86:
             break
     screen.blit(surf, (rect.x + 22, rect.centery - surf.get_height() // 2))
@@ -1798,6 +1834,7 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
                     character_theme=None, show_themes=False):
     """Page Perso. show_themes : photo en haut, cartes de thèmes, sans les stats."""
     _draw_page_background(screen, "perso")
+    mouse_pos = pygame.mouse.get_pos()
     retour_button = draw_retour_button(screen)
     ranked_stats = ranked_stats or {}
     shown_theme = resolve_character_theme(character_theme, ranked_stats, trophy_count)
@@ -1806,7 +1843,7 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
     theme_hits = []
 
     if show_themes:
-        title = pygame.font.Font(None, 48).render("THÈME", True, YELLOW)
+        title = get_game_font(48).render("THÈME", True, YELLOW)
         circle_radius = 46
         circle_y = 102
         blit_profile_badge(
@@ -1831,12 +1868,12 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
             rect = pygame.Rect(margin + col * (card_w + gap), top + row * (card_h + 8), card_w, card_h)
             unlocked = theme_is_unlocked(tid, ranked_stats, trophy_count)
             selected = shown_theme == tid
-            _draw_theme_card(screen, rect, tid, label, color, unlocked, selected)
+            _draw_theme_card(screen, rect, tid, label, color, unlocked, selected, mouse_pos)
             theme_hits.append((tid, rect))
         btn_label = "INFOS"
-        btn_fill = (70, 50, 110)
+        btn_fill, btn_accent = (80, 50, 130), (200, 140, 255)
     else:
-        title = pygame.font.Font(None, 56).render("PERSO", True, YELLOW)
+        title = get_game_font(56).render("PERSO", True, YELLOW)
         screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 42)))
         circle_radius = 58
         circle_y = 128
@@ -1849,10 +1886,11 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
         screen.blit(name_surf, name_surf.get_rect(center=(circle_x, circle_y + circle_radius + 16)))
 
         panel = pygame.Rect(40, 248, WINDOW_WIDTH - 80, 292)
-        panel_surf = pygame.Surface(panel.size, pygame.SRCALPHA)
-        panel_surf.fill((12, 8, 18, 160))
-        screen.blit(panel_surf, panel.topleft)
-        pygame.draw.rect(screen, (255, 140, 180), panel, 2, border_radius=14)
+        draw_arcade_menu_button(
+            screen, panel, "",
+            fill=(40, 20, 60), accent=(255, 120, 180), radius=16,
+            mouse_pos=(-1, -1),
+        )
 
         tier = get_tier_info(ranked_stats.get("lp", 0))
         rows = (
@@ -1864,20 +1902,21 @@ def draw_perso_menu(screen, player_name="", selected_avatar=None, selected_font=
             ("Couronnes", str(crown_poche), (255, 215, 0)),
             ("Gemmes", str(gemme_poche), (0, 255, 255)),
         )
-        font_label = pygame.font.Font(None, 30)
-        font_value = pygame.font.Font(None, 30)
+        font_label = get_game_font(30)
+        font_value = get_game_font(30)
         for i, (label, value, color) in enumerate(rows):
             y = panel.y + 14 + i * 38
-            screen.blit(font_label.render(label, True, (210, 200, 220)), (panel.x + 18, y))
+            screen.blit(font_label.render(label, True, (210, 200, 220)), (panel.x + 22, y))
             val = font_value.render(value, True, color)
-            screen.blit(val, (panel.right - 18 - val.get_width(), y))
+            screen.blit(val, (panel.right - 22 - val.get_width(), y))
         btn_label = "THÈME"
-        btn_fill = (120, 60, 190)
+        btn_fill, btn_accent = (120, 40, 160), (255, 140, 220)
 
-    theme_button = pygame.Rect(WINDOW_WIDTH // 2 - 110, WINDOW_HEIGHT - 58, 220, 44)
-    pygame.draw.rect(screen, btn_fill, theme_button, border_radius=12)
-    pygame.draw.rect(screen, (255, 220, 120), theme_button, 2, border_radius=12)
-    btn_surf = pygame.font.Font(None, 32).render(btn_label, True, WHITE)
-    screen.blit(btn_surf, btn_surf.get_rect(center=theme_button.center))
+    theme_button = pygame.Rect(WINDOW_WIDTH // 2 - 120, WINDOW_HEIGHT - 62, 240, 50)
+    draw_arcade_menu_button(
+        screen, theme_button, btn_label,
+        fill=btn_fill, accent=btn_accent, font_size=32, radius=14,
+        mouse_pos=mouse_pos,
+    )
 
     return {"retour": retour_button, "themes": theme_hits, "theme_button": theme_button}
