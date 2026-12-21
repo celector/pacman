@@ -191,8 +191,6 @@ def avatar_unlock_requirement_met(avatar_path, account_index=None):
         return max_likes >= 80
     if base == "avatar_58_eclat_jaune.png":
         return subs >= 50 and total_likes >= 100
-    if base == "avatar_59_cristal_rouge.png":
-        return total_likes >= 300
     if base == "avatar_60_spirale_turbo.png":
         return subs >= 100 and total_likes >= 500
     return False
@@ -283,10 +281,13 @@ def reconcile_locked_equipped_cosmetics(accounts):
 
 def _shift_account_ref(value, deleted_index):
     """Recale une clé de compte numérique après suppression d'un index."""
+    if value is None or value == "":
+        return None
     try:
         idx = int(value)
     except (TypeError, ValueError):
-        return str(value) if value is not None else ""
+        text = str(value).strip()
+        return text or None
     if idx == deleted_index:
         return None
     if idx > deleted_index:
@@ -368,7 +369,11 @@ def cleanup_account_social_data_after_delete(deleted_index):
             continue
         if seller != str(listing.get("seller_index")):
             listing = dict(listing)
-            listing["seller_index"] = int(seller)
+            try:
+                listing["seller_index"] = int(seller)
+            except ValueError:
+                listings_changed = True
+                continue
             listings_changed = True
         kept_listings.append(listing)
     if listings_changed:
@@ -385,7 +390,11 @@ def cleanup_account_social_data_after_delete(deleted_index):
             continue
         if seller != str(pay.get("seller_index")):
             pay = dict(pay)
-            pay["seller_index"] = int(seller)
+            try:
+                pay["seller_index"] = int(seller)
+            except ValueError:
+                payments_changed = True
+                continue
             payments_changed = True
         kept_payments.append(pay)
     if payments_changed:
