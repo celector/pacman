@@ -19,6 +19,10 @@ from game.daily_quests import (
     record_daily_quest_event,
 )
 from game.music import JINGLE_TRACKS, MusicManager, preload_tracks_async, sync_music
+from game.motion import logic_step_ms, remember_motion, set_frame_alpha
+from game.screens import draw_frame, step_maze
+from game.screens.bag import ScreenFrame
+from game.session_save import flush_on_quit
 from game.settings import (
     apply_control_preset,
     bind_control,
@@ -508,7 +512,7 @@ async def main():
     
     current_state = START_MENU  # Commencer par le menu de démarrage
     game_settings = load_settings()
-    # Persiste le mode détecté (Mobile/PC) pour que le bouton comptes soit cohérent
+    # Les réglages restent sur ce PC. Un autre ordinateur repart des valeurs par défaut.
     save_settings(game_settings)
     virtual_joystick = VirtualJoystick()
     virtual_joystick.apply_layout(game_settings)
@@ -609,6 +613,7 @@ async def main():
     tir_fx = []  # projectiles du gadget Tir [{"sx","sy","ex","ey","timer","duration"}]
     level_transition = False
     level_transition_timer = 0
+    game_logic_accum = 0
     respawn_timer = 0  # Timer pour la réapparition après perte de vie
     death_anim = None  # Animation de mort en cours {"x","y","dir","timer","duration","game_over_after"}
     crown_timer = 0  # Timer pour la couronne après avoir mangé un fantôme (3 secondes)
@@ -1114,7 +1119,7 @@ async def main():
             if load_creative_play_floor_into_game(next_floor):
                 play_game_sfx("level_up")
                 level_transition = True
-                level_transition_timer = 60
+                level_transition_timer = 20
                 return True
             leave_creative_gameplay(show_win_message=True)
             return True
@@ -1128,7 +1133,7 @@ async def main():
                     note_creative_test(next_name)
                     play_game_sfx("level_up")
                     level_transition = True
-                    level_transition_timer = 60
+                    level_transition_timer = 20
                     return True
             leave_creative_gameplay(show_win_message=True)
             return True
@@ -2077,12 +2082,43 @@ async def main():
             step = 1 if wheel_delta > 0 else -1
             rewards_streak_page = max(0, cur_page + step)
 
+    def flush_progress():
+        flush_on_quit(
+            game_settings,
+            current_account_index,
+            accounts,
+            pouvoir_items,
+            gadget_items,
+            objet_items,
+            capacite_items,
+            inventaire_items,
+            jeton_poche,
+            crown_poche,
+            bon_marche_ameliore,
+            battle_pass_xp,
+            battle_pass_claimed_rewards,
+            gemme_poche,
+            used_stars,
+            battle_pass_plus_claimed_rewards,
+            used_stars_plus,
+            pass_plus_purchased,
+            last_daily_reward_date,
+            login_streak,
+            last_login_date,
+            streak_claimed_milestones,
+            game_character,
+            owned_skins,
+            owned_accessories,
+            equipped_accessories,
+        )
+
     running = True
     while running:
         _frame_prev_state = current_state
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 local_concours_searcher.stop()
+                flush_progress()
                 running = False
                 break
             elif event.type == pygame.MOUSEWHEEL:
@@ -6981,1667 +7017,227 @@ async def main():
         # Gérer la logique du jeu seulement si on est dans l'état GAME (et hors guide tuto)
         if current_state == GAME and not gameplay_tuto.is_game_paused():
             # Vérifier si on est en mode multi-map (niveau multiple de 10 en mode aventure)
-            is_multi_map_mode = is_adventure_mode and level % 10 == 0 and level > 0
-
-            # Gérer la transition entre niveaux
-            if level_transition:
-                level_transition_timer -= 1
-                if level_transition_timer <= 0:
-                    level_transition = False
-                    # Déclencher l'invincibilité quand la transition se termine
-                    # Calculer le bonus d'invincibilité selon le niveau de la capacité équipée
-                    invincibilite_bonus = calculate_invincibilite_bonus(capacite_items, inventaire_items)
-                    invincibility_timer = 30 + invincibilite_bonus  # 3 secondes d'invincibilité + bonus
-                    # S'assurer que la glace est bien réinitialisée (au cas où)
-                    ice_tiles = {}
-                    pacman_last_pos = (pacman.x, pacman.y)
-            
-            # Animation de mort (avant réapparition / game over)
-            if death_anim is not None:
-                death_anim["timer"] = int(death_anim.get("timer") or 0) + 1
-                if death_anim["timer"] >= int(death_anim.get("duration") or DEATH_ANIM_DURATION):
-                    go_after = bool(death_anim.get("game_over_after"))
-                    death_anim = None
-                    if go_after:
-                        if is_ranked_mode:
-                            finish_ranked_match(False)
-                        else:
-                            game_over = True
-                            gameplay_tuto.on_player_died(0, is_game_over=True)
-                            if (
-                                not is_creative_mode
-                                and not is_adventure_mode
-                                and current_account_index is not None
-                                and 0 <= current_account_index < len(accounts)
-                            ):
-                                update_hard_win_streak(
-                                    accounts[current_account_index], won=False, difficulty=difficulty
-                                )
-                                save_accounts_data(accounts)
-                    else:
-                        respawn_timer = 40  # Pause après l'animation avant de rejouer
-                        if is_creative_mode:
-                            sx, sy = find_creative_spawn(maze, creative_ghosts, creative_spawn)
-                        else:
-                            sx = getattr(pacman, "start_x", 10)
-                            sy = getattr(pacman, "start_y", 15)
-                        pacman.x = sx
-                        pacman.y = sy
-                        pacman.start_x = sx
-                        pacman.start_y = sy
-                        pacman.direction = (0, 0)
-                        pacman.next_direction = (0, 0)
-                        gameplay_tuto.on_player_died(lives, is_game_over=False)
-
-            # Gérer la réapparition après perte de vie
-            if respawn_timer > 0 and death_anim is None:
-                respawn_timer -= 1
-                if respawn_timer == 0:
-                    # Réinitialiser les positions (même code que quand on appuie sur R)
-                    # Calculer le bonus d'invincibilité selon le niveau de la capacité équipée
-                    invincibilite_bonus = calculate_invincibilite_bonus(capacite_items, inventaire_items)
-                    _spawn = find_creative_spawn(maze, creative_ghosts, creative_spawn) if is_creative_mode else None
-                    pacman, invincibility_timer = respawn_player_and_ghosts(pacman, ghosts, invincibilite_bonus, spawn=_spawn)
-                    vulnerable_timer = 0
-                    ice_tiles = {}  # Réinitialiser les cases de glace
-                    fire_tiles = {}  # Réinitialiser les cases de feu
-                    fire_active = False  # Réinitialiser l'activation du feu
-                    fire_timer = 0  # Réinitialiser le timer du feu
-                    gadget_cooldown = 0  # Réinitialiser le temps de recharge du gadget
-                    mort_cooldown = 0  # Réinitialiser le temps de recharge de "mort"
-                    bombe_cooldown = 0  # Réinitialiser le temps de recharge de "bombe téléguidée"
-                    bombe_active = False  # Réinitialiser l'état de la bombe
-                    pacman_frozen = False  # Réinitialiser l'état de gel de Pacman
-                    bombe_timer = 0  # Réinitialiser le timer de la bombe
-                    # Les pièges persistent entre les niveaux et les retours
-                    portal1_pos = None  # Réinitialiser les portails
-                    portal2_pos = None
-                    portal_use_count = 0
-                    # Enlever le mur créé du maze si nécessaire
-                    if mur_pos is not None:
-                        if isinstance(mur_pos, list):
-                            # Si c'est une liste (cas avec bric), enlever tous les murs
-                            for mur_x, mur_y in mur_pos:
-                                if 0 <= mur_y < GRID_HEIGHT and 0 <= mur_x < GRID_WIDTH:
-                                    maze[mur_y][mur_x] = 0  # Remettre en chemin
-                        else:
-                            # Si c'est un tuple (comportement normal)
-                            mur_x, mur_y = mur_pos
-                            if 0 <= mur_y < GRID_HEIGHT and 0 <= mur_x < GRID_WIDTH:
-                                maze[mur_y][mur_x] = 0  # Remettre en chemin
-                    mur_pos = None  # Réinitialiser le mur
-                    mur_use_count = 0
-                    pacman_last_pos = (pacman.x, pacman.y)  # Réinitialiser la position précédente
-                    # Réinitialiser les flee_timer et immobilized_timer des fantômes
-                    for ghost in ghosts:
-                        ghost.flee_timer = 0
-                        ghost.immobilized_timer = 0
-            
-            # Gérer l'invincibilité après spawn
-            # Immortalité créative (-1) ne doit jamais fuiter en classique / classé
-            if not is_creative_mode and invincibility_timer < 0:
-                invincibility_timer = 0
-            if invincibility_timer > 0:
-                invincibility_timer -= 1
-            
-            # Gérer la couronne après avoir mangé un fantôme
-            if crown_timer > 0:
-                crown_timer -= 1
-            
-            # Gérer l'indigestion
-            if indigestion_timer > 0:
-                indigestion_timer -= 1
-                if indigestion_timer == 0:
-                    has_indigestion = False
-                    # Supprimer le fantôme d'indigestion s'il existe
-                    ghosts[:] = [ghost for ghost in ghosts if not ghost.harmless]
-            
-            # Gérer l'effet arc-en-ciel du coup critique
-            if rainbow_timer > 0:
-                rainbow_timer -= 1
-                if rainbow_timer == 0:
-                    is_rainbow_critique = False
-            
-            # Décrémenter le timer depuis le dernier fantôme mangé
-            if last_ghost_time > 0:
-                last_ghost_time -= 1
-            
-            # Mettre à jour le jeu seulement si on est dans l'état GAME
-            if not game_over and not won and not level_transition and respawn_timer == 0 and death_anim is None:
-                # Vérifier si "glace" est équipé avant de mettre à jour Pacman
-                has_glace = ('pouvoir' in inventaire_items and 
-                            inventaire_items['pouvoir'].get('type') == 'glace')
-                
-                # Sauvegarder la position précédente de Pacman avant de le mettre à jour
-                old_pacman_pos = (pacman.x, pacman.y)
-                
-                # Gérer la bombe téléguidée
-                if bombe_active:
-                    # Décrémenter le timer de la bombe
-                    bombe_timer -= 1
-                    
-                    # Si le timer arrive à 0, faire exploser la bombe
-                    if bombe_timer <= 0:
-                        play_game_sfx("explosion")
-                        # Bonus "bonbe" (toujours actif si acheté)
-                        bonbe_level = capacite_items.count("bonbe") if capacite_items else 0
-                        explosion_radius_bonus = bonbe_level  # +1 case de rayon par niveau
-                        # Zone d'explosion : 3x3 cases autour de la bombe (base) + bonus de "bonbe"
-                        explosion_radius = 1 + explosion_radius_bonus  # 1 case de base + bonus
-                        
-                        # Tuer les fantômes dans la zone d'explosion
-                        for ghost in ghosts[:]:  # Utiliser une copie de la liste pour éviter les problèmes lors de la modification
-                            # Vérifier si le fantôme est dans la zone d'explosion
-                            dx = abs(ghost.x - bombe_x)
-                            dy = abs(ghost.y - bombe_y)
-                            
-                            # Gérer la téléportation aux bords pour la distance
-                            if dx > GRID_WIDTH // 2:
-                                dx = GRID_WIDTH - dx
-                            if dy > GRID_HEIGHT // 2:
-                                dy = GRID_HEIGHT - dy
-                            
-                            if dx <= explosion_radius and dy <= explosion_radius:
-                                # Le fantôme est dans la zone d'explosion
-                                if not ghost.harmless and not ghost_is_out(ghost):
-                                    despawn_ghost_at_death(ghost)
-                                    score += 300
-                        
-                        # Casser les murs dans la zone d'explosion
-                        for dy in range(-explosion_radius, explosion_radius + 1):
-                            for dx in range(-explosion_radius, explosion_radius + 1):
-                                check_x = bombe_x + dx
-                                check_y = bombe_y + dy
-                                
-                                # Gérer la téléportation aux bords
-                                if check_x < 0:
-                                    check_x = GRID_WIDTH - 1
-                                elif check_x >= GRID_WIDTH:
-                                    check_x = 0
-                                if check_y < 0:
-                                    check_y = GRID_HEIGHT - 1
-                                elif check_y >= GRID_HEIGHT:
-                                    check_y = 0
-                                
-                                # Vérifier si c'est un mur et le casser
-                                if 0 <= check_y < GRID_HEIGHT and 0 <= check_x < GRID_WIDTH:
-                                    if maze[check_y][check_x] == 1:  # C'est un mur
-                                        maze[check_y][check_x] = 0  # Casser le mur
-                                        update_maze_cell_display(maze, check_x, check_y, is_adventure_mode)
-                        
-                        # Réinitialiser l'état de la bombe
-                        bombe_active = False
-                        pacman_frozen = False
-                        bombe_timer = 0
-                else:
-                    # Mettre à jour Pacman normalement seulement si la bombe n'est pas active
-                    # En mode multi-map, gérer le changement de map au lieu de la téléportation
-                    if is_multi_map_mode:
-                        # Sauvegarder la position avant le déplacement
-                        old_x, old_y = pacman.x, pacman.y
-                        # Essayer de changer de direction
-                        if pacman.can_move(pacman.next_direction, maze):
-                            pacman.direction = pacman.next_direction
-                        
-                        # Se déplacer dans la direction actuelle
-                        if pacman.can_move(pacman.direction, maze):
-                            pacman.x += pacman.direction[0]
-                            pacman.y += pacman.direction[1]
-                            
-                            # Gérer le changement de map aux bords
-                            map_changed = False
-                            if pacman.x < 0:
-                                # Sortir par la gauche, aller à la map de gauche
-                                if map_x > 0:
-                                    map_x -= 1
-                                    pacman.x = GRID_WIDTH - 1
-                                    map_changed = True
-                                else:
-                                    pacman.x = 0  # Bloquer au bord si on est déjà à gauche
-                            elif pacman.x >= GRID_WIDTH:
-                                # Sortir par la droite, aller à la map de droite
-                                if map_x < 3:
-                                    map_x += 1
-                                    pacman.x = 0
-                                    map_changed = True
-                                else:
-                                    pacman.x = GRID_WIDTH - 1  # Bloquer au bord si on est déjà à droite
-                            
-                            if pacman.y < 0:
-                                # Sortir par le haut, aller à la map du haut
-                                if map_y > 0:
-                                    map_y -= 1
-                                    pacman.y = GRID_HEIGHT - 1
-                                    map_changed = True
-                                else:
-                                    pacman.y = 0  # Bloquer au bord si on est déjà en haut
-                            elif pacman.y >= GRID_HEIGHT:
-                                # Sortir par le bas, aller à la map du bas
-                                if map_y < 3:
-                                    map_y += 1
-                                    pacman.y = 0
-                                    map_changed = True
-                                else:
-                                    pacman.y = GRID_HEIGHT - 1  # Bloquer au bord si on est déjà en bas
-                            
-                            # Si on a changé de map, charger la nouvelle map
-                            if map_changed:
-                                # Calculer l'index de la map dans la grille 4x4 (0-15)
-                                map_index = map_y * 4 + map_x
-                                # Utiliser cet index pour choisir une map parmi les MAZES disponibles
-                                maze_index = map_index % len(MAZES)
-                                maze = [row[:] for row in MAZES[maze_index]]
-                                # Réinitialiser les points et pacgommes sur la nouvelle map
-                                for y in range(GRID_HEIGHT):
-                                    for x in range(GRID_WIDTH):
-                                        if maze[y][x] == 0:
-                                            maze[y][x] = 2  # Remettre les points
-                            
-                            # Animation de la bouche
-                            pacman.mouth_angle += 5
-                            if pacman.mouth_angle >= 360:
-                                pacman.mouth_angle = 0
-                            pacman.mouth_open = (pacman.mouth_angle // 30) % 2 == 0
-                        else:
-                            # Animation de la bouche même si on ne peut pas bouger
-                            pacman.mouth_angle += 5
-                            if pacman.mouth_angle >= 360:
-                                pacman.mouth_angle = 0
-                            pacman.mouth_open = (pacman.mouth_angle // 30) % 2 == 0
-                    else:
-                        pacman.update(maze)
-                    
-                    # Vérifier si Pacman entre dans un portail et le téléporter
-                    if portal1_pos is not None and portal2_pos is not None:
-                        if (pacman.x, pacman.y) == portal1_pos:
-                            # Téléporter vers le portail 2
-                            pacman.x, pacman.y = portal2_pos
-                            play_game_sfx("portal_enter", min_interval_ms=180)
-                        elif (pacman.x, pacman.y) == portal2_pos:
-                            # Téléporter vers le portail 1
-                            pacman.x, pacman.y = portal1_pos
-                            play_game_sfx("portal_enter", min_interval_ms=180)
-
-                    # Portail de sortie (objectif de niveau)
-                    portal_level_clear = False
-                    if (
-                        0 <= pacman.y < GRID_HEIGHT
-                        and 0 <= pacman.x < GRID_WIDTH
-                        and maze[pacman.y][pacman.x] == EXIT_PORTAL_CELL
-                    ):
-                        maze[pacman.y][pacman.x] = 0
-                        update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
-                        clear_maze_collectibles(maze, is_adventure_mode)
-                        portal_level_clear = True
-                        score += 100
-
-                    # Téléporteurs / gravité créatifs
-                    # Monde = Pac-Man + fantômes ; Joueur = Pac-Man seulement
-                    if is_creative_mode:
-                        if creative_teleport_cooldown > 0:
-                            creative_teleport_cooldown -= 1
-                        else:
-                            dest = find_creative_teleport_destination(creative_teleports, pacman.x, pacman.y)
-                            if dest is not None:
-                                pacman.x, pacman.y = dest
-                                creative_teleport_cooldown = 8
-
-                        for ghost in ghosts:
-                            cd = getattr(ghost, 'creative_world_tp_cd', 0)
-                            if cd > 0:
-                                ghost.creative_world_tp_cd = cd - 1
-                            else:
-                                dest = find_creative_teleport_destination(creative_teleports, ghost.x, ghost.y)
-                                if dest is not None:
-                                    ghost.x, ghost.y = dest
-                                    ghost.creative_world_tp_cd = 8
-
-                        if creative_player_teleport_cooldown > 0:
-                            creative_player_teleport_cooldown -= 1
-                        else:
-                            dest = find_creative_teleport_destination(creative_player_teleports, pacman.x, pacman.y)
-                            if dest is not None:
-                                pacman.x, pacman.y = dest
-                                creative_player_teleport_cooldown = 8
-
-                        if creative_gravity.get('force', 0) != 0:
-                            creative_gravity_timer += 1
-                            if creative_gravity_timer >= creative_gravity_interval_frames(creative_gravity):
-                                creative_gravity_timer = 0
-                                apply_creative_gravity_step(pacman, maze, creative_gravity)
-                                for ghost in ghosts:
-                                    apply_creative_gravity_step(ghost, maze, creative_gravity)
-
-                        if creative_player_gravity.get('force', 0) != 0:
-                            creative_player_gravity_timer += 1
-                            if creative_player_gravity_timer >= creative_gravity_interval_frames(creative_player_gravity):
-                                creative_player_gravity_timer = 0
-                                apply_creative_gravity_step(pacman, maze, creative_player_gravity)
-                
-                # La longue vue ou double longue vue est équipée seulement si elle est dans le slot "pouvoir"
-                has_longue_vue = ('pouvoir' in inventaire_items and 
-                                 (inventaire_items['pouvoir'].get('type') == 'longue vue' or 
-                                  inventaire_items['pouvoir'].get('type') == 'double longue vue'))
-                is_double_longue_vue = ('pouvoir' in inventaire_items and 
-                                       inventaire_items['pouvoir'].get('type') == 'double longue vue')
-                # Type de pouvoir équipé (crits: bon goût ; puenteur = répulsion fantômes)
-                pouvoir_equipe_type = get_equipped_pouvoir_type(inventaire_items)
-                has_puenteur = pouvoir_equipe_type == 'puenteur'
-                has_bon_gout = pouvoir_equipe_type == 'bon goût'
-                # Vérifier si "pièce mythique" est équipée dans un slot objet
-                has_piece_mythique = (('objet0' in inventaire_items and inventaire_items['objet0'].get('type') == 'pièce mythique') or
-                                     ('objet1' in inventaire_items and inventaire_items['objet1'].get('type') == 'pièce mythique') or
-                                     ('objet2' in inventaire_items and inventaire_items['objet2'].get('type') == 'pièce mythique'))
-                # Vérifier les armures équipées et le bonus de vie correspondant
-                armor_lives_bonus = calculate_armor_lives_bonus(inventaire_items)
-                # Valeur théorique des vies max en tenant compte des armures
-                current_max_lives = MAX_LIVES + armor_lives_bonus
-                # Le bonus de vie ne s'applique qu'une seule fois au début du jeu, pas à chaque retour dans le jeu
-                # On ne fait rien ici, le bonus est appliqué lors de l'initialisation des vies
-                # Vérifier si "skin bleu" est équipé dans le slot "pouvoir"
-                has_skin_bleu = ('pouvoir' in inventaire_items and 
-                                 inventaire_items['pouvoir'].get('type') == 'skin bleu')
-                
-                # Vérifier si "skin orange" est équipé dans le slot "pouvoir"
-                has_skin_orange = ('pouvoir' in inventaire_items and 
-                                   inventaire_items['pouvoir'].get('type') == 'skin orange')
-                
-                # Vérifier si "skin rose" est équipé dans le slot "pouvoir"
-                has_skin_rose = ('pouvoir' in inventaire_items and 
-                                 inventaire_items['pouvoir'].get('type') == 'skin rose')
-                
-                # Vérifier si "skin rouge" est équipé dans le slot "pouvoir"
-                has_skin_rouge = ('pouvoir' in inventaire_items and 
-                                  inventaire_items['pouvoir'].get('type') == 'skin rouge')
-                
-                # Créer une case de glace derrière Pacman si "glace" est équipé et que Pacman s'est déplacé
-                if has_glace:
-                    new_pacman_pos = (pacman.x, pacman.y)
-                    # Si Pacman s'est déplacé, créer une case de glace à sa position précédente
-                    if old_pacman_pos != new_pacman_pos:
-                        # Vérifier que la position précédente n'est pas un mur
-                        last_x, last_y = old_pacman_pos
-                        if 0 <= last_y < GRID_HEIGHT and 0 <= last_x < GRID_WIDTH:
-                            if maze[last_y][last_x] != 1:  # Pas un mur
-                                # Durée glace : ICE_DURATION + bonus "gel" si acheté
-                                gel_level = capacite_items.count("gel") if capacite_items else 0
-                                ice_duration = ICE_DURATION
-                                if has_glace and gel_level > 0:
-                                    ice_duration += gel_level * 10  # 1 seconde = 10 frames à 10 FPS
-                                ice_tiles[old_pacman_pos] = ice_duration
-                
-                # Mettre à jour la position précédente de Pacman
-                pacman_last_pos = (pacman.x, pacman.y)
-                
-                # Mettre à jour les cases de glace (décrémenter le timer et supprimer celles expirées)
-                expired_tiles = []
-                for tile_pos, timer in ice_tiles.items():
-                    ice_tiles[tile_pos] = timer - 1
-                    if ice_tiles[tile_pos] <= 0:
-                        expired_tiles.append(tile_pos)
-                for tile_pos in expired_tiles:
-                    del ice_tiles[tile_pos]
-                
-                # Gérer la réapparition des pacgommes (seulement en mode aventure)
-                if is_adventure_mode:
-                    pacgomme_positions_to_remove = []
-                    for pos, timer in pacgomme_timers.items():
-                        pacgomme_timers[pos] = timer - 1
-                        if pacgomme_timers[pos] <= 0:
-                            x, y = pos
-                            # Vérifier que la case est toujours valide (pas un mur) et qu'elle n'est pas occupée
-                            if 0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT:
-                                if maze[y][x] != 1:  # Pas un mur
-                                    maze[y][x] = 3  # Faire réapparaître la pacgomme
-                                    update_maze_cell_display(maze, x, y, is_adventure_mode)
-                            pacgomme_positions_to_remove.append(pos)
-                    # Supprimer les timers terminés
-                    for pos in pacgomme_positions_to_remove:
-                        del pacgomme_timers[pos]
-                    
-                    # En mode aventure, les fantômes ne réapparaissent pas après avoir été mangés
-                    # (La logique de réapparition a été supprimée)
-                
-                # Gérer le système de feu
-                # Vérifier si le gadget lave ou feu est équipé dans le slot gadget
-                equipped_gadget_feu = get_equipped_gadget(inventaire_items)
-                has_feu_gadget = (equipped_gadget_feu is not None and 
-                                 (equipped_gadget_feu.get('type') == 'lave' or 
-                                  equipped_gadget_feu.get('type') == 'feu'))
-                gadget_feu_type = None
-                if equipped_gadget_feu:
-                    gadget_type_feu = equipped_gadget_feu.get('type')
-                    if gadget_type_feu == 'lave' or gadget_type_feu == 'feu':
-                        gadget_feu_type = gadget_type_feu
-                
-                # Décrémenter les cooldowns (1 frame / tick). La capacité Gadget
-                # réduit la durée initiale (-1 s/niveau), pas la vitesse de drain.
-                if gadget_cooldown > 0:
-                    gadget_cooldown = max(0, gadget_cooldown - 1)
-                if mort_cooldown > 0:
-                    mort_cooldown = max(0, mort_cooldown - 1)
-                if bombe_cooldown > 0:
-                    bombe_cooldown = max(0, bombe_cooldown - 1)
-                
-                # Décrémenter le timer d'activation du feu
-                if fire_timer > 0:
-                    fire_timer -= 1
-                    if fire_timer <= 0:
-                        fire_active = False
-                
-                
-                # Si le feu est actif, créer des cases de feu sur le chemin de Pacman
-                if fire_active and has_feu_gadget:
-                    if gadget_feu_type == 'lave':
-                        # Créer du feu à la position actuelle de Pacman si ce n'est pas un mur
-                        if 0 <= pacman.y < GRID_HEIGHT and 0 <= pacman.x < GRID_WIDTH:
-                            if maze[pacman.y][pacman.x] != 1:  # Pas un mur
-                                fire_tiles[(pacman.x, pacman.y)] = calculate_fire_duration(inventaire_items, FIRE_DURATION)
-                    elif gadget_feu_type == 'feu':
-                        # Créer du feu DERRIÈRE Pacman (à sa position précédente) si Pacman s'est déplacé
-                        if old_pacman_pos != (pacman.x, pacman.y):
-                            last_x, last_y = old_pacman_pos
-                            if 0 <= last_y < GRID_HEIGHT and 0 <= last_x < GRID_WIDTH:
-                                if maze[last_y][last_x] != 1:  # Pas un mur
-                                    fire_tiles[(last_x, last_y)] = calculate_fire_duration(inventaire_items, FIRE_DURATION)
-                
-                # Mettre à jour les cases de feu (décrémenter le timer et supprimer celles expirées)
-                expired_fire_tiles = []
-                for tile_pos, timer in fire_tiles.items():
-                    fire_tiles[tile_pos] = timer - 1
-                    if fire_tiles[tile_pos] <= 0:
-                        expired_fire_tiles.append(tile_pos)
-                for tile_pos in expired_fire_tiles:
-                    del fire_tiles[tile_pos]
-                
-                # Calculer la position devant Pacman selon sa direction
-                front_x = pacman.x
-                front_y = pacman.y
-                if pacman.direction != (0, 0):
-                    front_x = pacman.x + pacman.direction[0]
-                    front_y = pacman.y + pacman.direction[1]
-                    # Gérer la téléportation aux bords
-                    if front_x < 0:
-                        front_x = GRID_WIDTH - 1
-                    elif front_x >= GRID_WIDTH:
-                        front_x = 0
-                    if front_y < 0:
-                        front_y = GRID_HEIGHT - 1
-                    elif front_y >= GRID_HEIGHT:
-                        front_y = 0
-                
-                # Bonus "lunette" (toujours actif si acheté) avec longue vue
-                lunette_level = capacite_items.count("lunette") if capacite_items else 0
-                distance = 1
-                if has_longue_vue and lunette_level > 0:
-                    distance = 1 + lunette_level  # Distance = 1 + niveau de lunette
-                
-                # Pour la double longue vue, calculer les positions dans les 4 directions
-                directions = []
-                if is_double_longue_vue:
-                    # Toutes les directions avec la distance augmentée par lunette
-                    directions = []
-                    for d in range(1, distance + 1):
-                        directions.append((pacman.x + d, pacman.y))  # Droite
-                        directions.append((pacman.x - d, pacman.y))  # Gauche
-                        directions.append((pacman.x, pacman.y + d))  # Bas
-                        directions.append((pacman.x, pacman.y - d))  # Haut
-                    # Gérer la téléportation aux bords pour chaque direction
-                    for i, (dx, dy) in enumerate(directions):
-                        directions[i] = (dx % GRID_WIDTH, dy % GRID_HEIGHT)
-                elif has_longue_vue and pacman.direction != (0, 0):
-                    # Devant pour la longue vue simple avec distance augmentée par lunette
-                    directions = []
-                    for d in range(1, distance + 1):
-                        dir_x = (pacman.x + pacman.direction[0] * d) % GRID_WIDTH
-                        dir_y = (pacman.y + pacman.direction[1] * d) % GRID_HEIGHT
-                        directions.append((dir_x, dir_y))
-                
-                # Vérifier si Pacman mange un point (à sa position ou devant si longue vue)
-                if maze[pacman.y][pacman.x] == 2:
-                    maze[pacman.y][pacman.x] = 0
-                    update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
-                    score += 10
-                    music.play_pellet(game_settings.get("sfx_volume", 0.6))
-                    progress_daily_quest("eat_dots", 1, save_now=False)
-                    gameplay_tuto.on_dot_eaten()
-                    # Gagner un jeton pour chaque point mangé (2 si pièce mythique équipée) - sauf en mode aventure
-                    if not is_adventure_mode:
-                        if has_piece_mythique:
-                            add_run_pacoins(2)
-                        else:
-                            add_run_pacoins(1)
-                    
-                    # Coup critique (bon goût équipé ; 1% si possédé)
-                    crit_ok, crit_pacoins = roll_coup_critique(
-                        pouvoir_equipe_type, pouvoir_items, has_piece_mythique
-                    )
-                    if crit_ok:
-                        is_rainbow_critique = True
-                        rainbow_timer = RAINBOW_CRIT_DURATION
-                        play_game_sfx("critique", min_interval_ms=140)
-                        if not is_adventure_mode and crit_pacoins:
-                            add_run_pacoins(crit_pacoins)
-                        reward_animations.append({
-                            'text': f"CRITIQUE! +{crit_pacoins}",
-                            'x': WINDOW_WIDTH // 2,
-                            'y': WINDOW_HEIGHT // 2 - 40,
-                            'color': (255, 80, 200),
-                            'timer': 0,
-                        })
-                    
-                    indigestion_chance = calculate_indigestion_chance(
-                        capacite_items, inventaire_items
-                    )
-                    if random.random() < indigestion_chance and not has_indigestion:
-                        # Indigestion : perdre 10 jetons et devenir vert pendant 1 minute
-                        play_game_sfx("indigestion", min_interval_ms=300)
-                        jeton_count = max(0, jeton_count - 10)
-                        has_indigestion = True
-                        indigestion_timer = 600  # 1 minute (60 secondes = 600 frames à 10 FPS)
-                        # Vérifier qu'il n'y a pas déjà un fantôme d'indigestion
-                        if not any(ghost.harmless for ghost in ghosts):
-                            # Créer un fantôme d'indigestion inoffensif près de Pacman
-                            # Chercher une position valide (pas un mur) près de Pacman
-                            indigestion_ghost_x = None
-                            indigestion_ghost_y = None
-                            attempts = 0
-                            max_attempts = 50
-                            while indigestion_ghost_x is None and attempts < max_attempts:
-                                attempts += 1
-                                # Position aléatoire près de Pacman (à une distance de 2-5 cases)
-                                angle = random.random() * 2 * math.pi
-                                distance = random.randint(2, 5)
-                                test_x = int(pacman.x + distance * math.cos(angle))
-                                test_y = int(pacman.y + distance * math.sin(angle))
-                                # S'assurer que la position est dans les limites
-                                test_x = max(0, min(GRID_WIDTH - 1, test_x))
-                                test_y = max(0, min(GRID_HEIGHT - 1, test_y))
-                                # Vérifier que la position n'est pas un mur
-                                if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                    if maze[test_y][test_x] != 1:  # Pas un mur
-                                        indigestion_ghost_x = test_x
-                                        indigestion_ghost_y = test_y
-                            # Si on n'a pas trouvé de position valide après plusieurs tentatives, utiliser une position proche de Pacman
-                            if indigestion_ghost_x is None:
-                                # Essayer les positions autour de Pacman
-                                for dx in range(-3, 4):
-                                    for dy in range(-3, 4):
-                                        test_x = pacman.x + dx
-                                        test_y = pacman.y + dy
-                                        if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                            if maze[test_y][test_x] != 1:  # Pas un mur
-                                                indigestion_ghost_x = test_x
-                                                indigestion_ghost_y = test_y
-                                                break
-                                    if indigestion_ghost_x is not None:
-                                        break
-                            # Si on a trouvé une position valide, créer le fantôme
-                            if indigestion_ghost_x is not None:
-                                # Utiliser la couleur la plus courante dans le niveau
-                                indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
-                                indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
-                                ghosts.append(indigestion_ghost)
-                    # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
-                    jeton_threshold = jeton_bank_threshold(difficulty)
-                    life_threshold = extra_life_jeton_threshold(difficulty)
-                    if jeton_count >= jeton_threshold:
-                        if life_threshold is not None and lives < current_max_lives:
-                            lives += 1
-                            play_game_sfx("extra_life", min_interval_ms=250)
-                        # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
-                        if not is_adventure_mode:
-                            jeton_poche += jeton_count
-                        crown_poche += crown_count
-                        jeton_count = 0  # Réinitialiser le compteur de jetons
-                        crown_count = 0  # Réinitialiser le compteur de couronnes
-                    if count_points(maze) == 0 and portal_level_clear:
-                        if is_ranked_mode:
-                            finish_ranked_match(True)
-                    if count_points(maze) == 0 and portal_level_clear and current_state == GAME and not is_creative_mode:
-                        # Portail atteint : passer au niveau suivant (ou victoire)
-                        completed_level = level
-                        level += 1
-                        grant_level_clear_trophies(completed_level)
-                        if completed_level == 1 and not first_level_success_unlocked:
-                            first_level_success_unlocked = True
-                        if completed_level == 1:
-                            gameplay_tuto.on_level1_completed()
-                        jeton_poche, crown_poche = apply_coffre_level_rewards(
-                            inventaire_items, jeton_poche, crown_poche
-                        )
-                        # Récompense au niveau 17 en mode facile
-                        if difficulty == "facile" and level == 17:
-                            crown_poche += 1  # Gagner 1 couronne
-                            jeton_poche += 50  # Gagner 50 pacoins
-                        # Récompense au niveau 25 en mode moyen
-                        if difficulty == "moyen" and level == 25:
-                            crown_poche += 55  # Gagner 55 couronnes
-                            jeton_poche += 1000  # Gagner 1000 pacoins
-                        # Récompense au niveau 30 en mode difficile
-                        if difficulty == "difficile" and level == 30:
-                            crown_poche += 60  # Gagner 60 couronnes
-                            jeton_poche += 1500  # Gagner 1500 pacoins
-                        # Récompense au niveau 50 en mode hardcore
-                        if difficulty == "hardcore" and level == 50:
-                            crown_poche += 1000  # Gagner 1000 couronnes
-                            jeton_poche += 200000  # Gagner 200000 pacoins
-                        # Vérifier si on a gagné au niveau 24 (en moyenne)
-                        if difficulty == "moyen" and level == 24:
-                            won = True
-                            crown_poche += 10  # Gagner 10 couronnes
-                            jeton_poche += 500  # Gagner 500 pacoins
-                        # Vérifier si on a gagné (niveau 20 en mode facile)
-                        if difficulty == "facile" and level >= 20:
-                            won = True
-                        if difficulty == "difficile" and level >= 31:
-                            won = True
-                        if difficulty == "hardcore" and level >= 51:
-                            won = True
-                        # Vérifier si on a gagné au niveau 20 sans difficulté choisie
-                        if difficulty is None and level >= 20:
-                            won = True
-                            crown_poche += 10  # Gagner 10 couronnes
-                            jeton_poche += 500  # Gagner 500 pacoins
-                        if won:
-                            # Dernier niveau : pas de transition / pas de niveau suivant
-                            level = completed_level
-                            level_transition = False
-                            level_transition_timer = 0
-                        else:
-                            level_transition = True
-                            level_transition_timer = 60  # 2 secondes de transition
-                            play_game_sfx("level_up")
-                            # Sauvegarder l'état de l'indigestion avant de passer au niveau suivant
-                            indigestion_active = has_indigestion and indigestion_timer > 0
-                            saved_indigestion_timer = indigestion_timer
-                            # Supprimer le fantôme d'indigestion s'il existe avant de passer au niveau suivant
-                            ghosts[:] = [ghost for ghost in ghosts if not ghost.harmless]
-                            maze, pacman, ghosts = start_next_level(level)
-                            # Initialiser les coordonnées de la map pour le système 4x4 aux niveaux multiples de 10 en mode aventure
-                            if is_adventure_mode and level % 10 == 0 and level > 0:
-                                map_x = 0
-                                map_y = 0
-                                # Charger la première map de la grille 4x4
-                                map_index = map_y * 4 + map_x
-                                maze_index = map_index % len(MAZES)
-                                maze = [row[:] for row in MAZES[maze_index]]
-                            # Ajouter un fantôme bleu supplémentaire pour le mode moyen (niveau 3+)
-                            if difficulty == "moyen" and level >= 3:
-                                new_ghost = Ghost(12, 9, BLUE)
-                                ghosts.append(new_ghost)
-                                new_ghost.set_path(maze)
-                            # Ajouter 2 fantômes orange supplémentaires pour le mode difficile (niveau 3+)
-                            if difficulty == "difficile" and level >= 3:
-                                ORANGE = (255, 165, 0)
-                                # Trouver une position libre pour les nouveaux fantômes
-                                existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                                new_x = 12
-                                new_y = 9
-                                # Chercher une position libre
-                                while (new_x, new_y) in existing_positions:
-                                    new_x += 1
-                                    if new_x >= GRID_WIDTH:
-                                        new_x = 0
-                                        new_y += 1
-                                new_ghost1 = Ghost(new_x, new_y, GHOST_ORANGE)
-                                ghosts.append(new_ghost1)
-                                # Chercher une autre position libre pour le deuxième fantôme
-                                existing_positions.append((new_x, new_y))
-                                new_x2 = new_x + 1
-                                new_y2 = new_y
-                                while (new_x2, new_y2) in existing_positions:
-                                    new_x2 += 1
-                                    if new_x2 >= GRID_WIDTH:
-                                        new_x2 = 0
-                                        new_y2 += 1
-                                new_ghost2 = Ghost(new_x2, new_y2, GHOST_ORANGE)
-                                ghosts.append(new_ghost2)
-                                new_ghost2.set_path(maze)
-                            # Ajouter 3 fantômes orange supplémentaires pour le mode hardcore (niveau 3+)
-                            if difficulty == "hardcore" and level >= 3:
-                                ORANGE = (255, 165, 0)
-                                # Trouver une position libre pour les nouveaux fantômes
-                                existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                                # Ajouter 3 fantômes orange
-                                for i in range(3):
-                                    new_x = 12 + i
-                                    new_y = 9
-                                    # Chercher une position libre
-                                    while (new_x, new_y) in existing_positions:
-                                        new_x += 1
-                                        if new_x >= GRID_WIDTH:
-                                            new_x = 0
-                                            new_y += 1
-                                            if new_y >= GRID_HEIGHT:
-                                                new_y = 0
-                                    # Ajouter le fantôme orange
-                                    new_ghost = Ghost(new_x, new_y, GHOST_ORANGE)
-                                    ghosts.append(new_ghost)
-                                    new_ghost.set_path(maze)
-                                    existing_positions.append((new_x, new_y))
-                            # Si l'indigestion était active, la recréer dans le nouveau niveau (après l'ajout des fantômes supplémentaires)
-                            if indigestion_active:
-                                has_indigestion = True
-                                indigestion_timer = saved_indigestion_timer
-                                # Créer un fantôme d'indigestion inoffensif près de Pacman dans le nouveau niveau
-                                # Chercher une position valide (pas un mur) près de Pacman
-                                indigestion_ghost_x = None
-                                indigestion_ghost_y = None
-                                attempts = 0
-                                max_attempts = 50
-                                while indigestion_ghost_x is None and attempts < max_attempts:
-                                    attempts += 1
-                                    # Position aléatoire près de Pacman (à une distance de 2-5 cases)
-                                    angle = random.random() * 2 * math.pi
-                                    distance = random.randint(2, 5)
-                                    test_x = int(pacman.x + distance * math.cos(angle))
-                                    test_y = int(pacman.y + distance * math.sin(angle))
-                                    # S'assurer que la position est dans les limites
-                                    test_x = max(0, min(GRID_WIDTH - 1, test_x))
-                                    test_y = max(0, min(GRID_HEIGHT - 1, test_y))
-                                    # Vérifier que la position n'est pas un mur
-                                    if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                        if maze[test_y][test_x] != 1:  # Pas un mur
-                                            indigestion_ghost_x = test_x
-                                            indigestion_ghost_y = test_y
-                                # Si on n'a pas trouvé de position valide après plusieurs tentatives, utiliser une position proche de Pacman
-                                if indigestion_ghost_x is None:
-                                    # Essayer les positions autour de Pacman
-                                    for dx in range(-3, 4):
-                                        for dy in range(-3, 4):
-                                            test_x = pacman.x + dx
-                                            test_y = pacman.y + dy
-                                            if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                                if maze[test_y][test_x] != 1:  # Pas un mur
-                                                    indigestion_ghost_x = test_x
-                                                    indigestion_ghost_y = test_y
-                                                    break
-                                        if indigestion_ghost_x is not None:
-                                            break
-                                # Si on a trouvé une position valide, créer le fantôme
-                                if indigestion_ghost_x is not None:
-                                    # Utiliser la couleur la plus courante dans le niveau (après l'ajout des fantômes supplémentaires)
-                                    indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
-                                    indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
-                                    ghosts.append(indigestion_ghost)
-                            else:
-                                has_indigestion = False
-                                indigestion_timer = 0
-                            vulnerable_timer = 0
-                            ice_tiles = {}  # Réinitialiser les cases de glace au nouveau niveau
-                            pacman_last_pos = (pacman.x, pacman.y)  # Réinitialiser la position précédente
-                # Vérifier si Pacman mange une pacgomme (à sa position ou devant si longue vue)
-                elif maze[pacman.y][pacman.x] == 3:
-                    # Enregistrer la position de la pacgomme mangée pour la faire réapparaître (seulement en mode aventure)
-                    if is_adventure_mode:
-                        pacgomme_timers[(pacman.x, pacman.y)] = PACGOMME_RESPAWN_TIME
-                    maze[pacman.y][pacman.x] = 0
-                    update_maze_cell_display(maze, pacman.x, pacman.y, is_adventure_mode)
-                    score += 50
-                    progress_daily_quest("eat_orbs", 1, save_now=True)
-                    # Gagner 5 jetons pour chaque pacgomme mangée (10 si pièce mythique équipée) - sauf en mode aventure
-                    if not is_adventure_mode:
-                        if has_piece_mythique:
-                            add_run_pacoins(10)
-                        else:
-                            add_run_pacoins(5)
-                    
-                    # Coup critique (bon goût équipé ; 1% si possédé)
-                    crit_ok, crit_pacoins = roll_coup_critique(
-                        pouvoir_equipe_type, pouvoir_items, has_piece_mythique
-                    )
-                    if crit_ok:
-                        is_rainbow_critique = True
-                        rainbow_timer = RAINBOW_CRIT_DURATION
-                        play_game_sfx("critique", min_interval_ms=140)
-                        if not is_adventure_mode and crit_pacoins:
-                            add_run_pacoins(crit_pacoins)
-                        reward_animations.append({
-                            'text': f"CRITIQUE! +{crit_pacoins}",
-                            'x': WINDOW_WIDTH // 2,
-                            'y': WINDOW_HEIGHT // 2 - 40,
-                            'color': (255, 80, 200),
-                            'timer': 0,
-                        })
-                    # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
-                    jeton_threshold = jeton_bank_threshold(difficulty)
-                    life_threshold = extra_life_jeton_threshold(difficulty)
-                    if jeton_count >= jeton_threshold:
-                        if life_threshold is not None and lives < current_max_lives:
-                            lives += 1
-                            play_game_sfx("extra_life", min_interval_ms=250)
-                        # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
-                        if not is_adventure_mode:
-                            jeton_poche += jeton_count
-                        crown_poche += crown_count
-                        jeton_count = 0  # Réinitialiser le compteur de jetons
-                        crown_count = 0  # Réinitialiser le compteur de couronnes
-                    
-                    # Orbe = onde de 10 cases en 1,5 s (Orbe+ agrandit la zone, ne casse pas les murs)
-                    play_game_sfx("orbe_blast", min_interval_ms=80)
-                    blast_r = calculate_orbe_blast_radius(capacite_items)
-                    push_orbe_fx(orbe_fx, pacman.x, pacman.y, blast_r)
-                    vulnerable_timer = 0
-                    gameplay_tuto.on_pacgomme_eaten(kills=0)
-                
-                # Si longue vue est équipée, récupérer les objets dans les directions appropriées
-                if has_longue_vue and len(directions) > 0:
-                    for check_x, check_y in directions:
-                        if 0 <= check_y < GRID_HEIGHT and 0 <= check_x < GRID_WIDTH:
-                            if maze[check_y][check_x] == 2:  # Point
-                                maze[check_y][check_x] = 0
-                                update_maze_cell_display(maze, check_x, check_y, is_adventure_mode)
-                                score += 10
-                                music.play_pellet(game_settings.get("sfx_volume", 0.6))
-                                progress_daily_quest("eat_dots", 1, save_now=False)
-                                # Gagner un jeton pour chaque point mangé (2 si pièce mythique équipée) - sauf en mode aventure
-                                if not is_adventure_mode:
-                                    if has_piece_mythique:
-                                        add_run_pacoins(2)
-                                    else:
-                                        add_run_pacoins(1)
-                                
-                                # Coup critique (bon goût équipé ; 1% si possédé)
-                                crit_ok, crit_pacoins = roll_coup_critique(
-                                    pouvoir_equipe_type, pouvoir_items, has_piece_mythique
-                                )
-                                if crit_ok:
-                                    is_rainbow_critique = True
-                                    rainbow_timer = RAINBOW_CRIT_DURATION
-                                    if not is_adventure_mode and crit_pacoins:
-                                        add_run_pacoins(crit_pacoins)
-                                    reward_animations.append({
-                                        'text': f"CRITIQUE! +{crit_pacoins}",
-                                        'x': WINDOW_WIDTH // 2,
-                                        'y': WINDOW_HEIGHT // 2 - 40,
-                                        'color': (255, 80, 200),
-                                        'timer': 0,
-                                    })
-                                
-                                indigestion_chance = calculate_indigestion_chance(
-                                    capacite_items, inventaire_items
-                                )
-                                if random.random() < indigestion_chance and not has_indigestion:
-                                    # Indigestion : perdre 10 jetons et devenir vert pendant 1 minute
-                                    play_game_sfx("indigestion", min_interval_ms=300)
-                                    jeton_count = max(0, jeton_count - 10)
-                                    has_indigestion = True
-                                    indigestion_timer = 600  # 1 minute (60 secondes = 600 frames à 10 FPS)
-                                    # Vérifier qu'il n'y a pas déjà un fantôme d'indigestion
-                                    if not any(ghost.harmless for ghost in ghosts):
-                                        # Créer un fantôme d'indigestion inoffensif près de Pacman
-                                        # Chercher une position valide (pas un mur) près de Pacman
-                                        indigestion_ghost_x = None
-                                        indigestion_ghost_y = None
-                                        attempts = 0
-                                        max_attempts = 50
-                                        while indigestion_ghost_x is None and attempts < max_attempts:
-                                            attempts += 1
-                                            # Position aléatoire près de Pacman (à une distance de 2-5 cases)
-                                            angle = random.random() * 2 * math.pi
-                                            distance = random.randint(2, 5)
-                                            test_x = int(pacman.x + distance * math.cos(angle))
-                                            test_y = int(pacman.y + distance * math.sin(angle))
-                                            # S'assurer que la position est dans les limites
-                                            test_x = max(0, min(GRID_WIDTH - 1, test_x))
-                                            test_y = max(0, min(GRID_HEIGHT - 1, test_y))
-                                            # Vérifier que la position n'est pas un mur
-                                            if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                                if maze[test_y][test_x] != 1:  # Pas un mur
-                                                    indigestion_ghost_x = test_x
-                                                    indigestion_ghost_y = test_y
-                                        # Si on n'a pas trouvé de position valide après plusieurs tentatives, utiliser une position proche de Pacman
-                                        if indigestion_ghost_x is None:
-                                            # Essayer les positions autour de Pacman
-                                            for dx in range(-3, 4):
-                                                for dy in range(-3, 4):
-                                                    test_x = pacman.x + dx
-                                                    test_y = pacman.y + dy
-                                                    if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                                        if maze[test_y][test_x] != 1:  # Pas un mur
-                                                            indigestion_ghost_x = test_x
-                                                            indigestion_ghost_y = test_y
-                                                            break
-                                                if indigestion_ghost_x is not None:
-                                                    break
-                                        # Si on a trouvé une position valide, créer le fantôme
-                                        if indigestion_ghost_x is not None:
-                                            # Utiliser la couleur la plus courante dans le niveau
-                                            indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
-                                            indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
-                                            ghosts.append(indigestion_ghost)
-                                # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
-                                jeton_threshold = jeton_bank_threshold(difficulty)
-                                life_threshold = extra_life_jeton_threshold(difficulty)
-                                if jeton_count >= jeton_threshold:
-                                    if life_threshold is not None and lives < MAX_LIVES:
-                                        lives += 1
-                                        play_game_sfx("extra_life", min_interval_ms=250)
-                                    if not is_adventure_mode:
-                                        jeton_poche += jeton_count
-                                    crown_poche += crown_count
-                                    jeton_count = 0
-                                    crown_count = 0
-                                
-                                if count_points(maze) == 0 and portal_level_clear:
-                                    completed_level = level
-                                    level += 1
-                                    grant_level_clear_trophies(completed_level)
-                                    jeton_poche, crown_poche = apply_coffre_level_rewards(
-                                        inventaire_items, jeton_poche, crown_poche
-                                    )
-                                    # Récompense au niveau 17 en mode facile
-                                    if difficulty == "facile" and level == 17:
-                                        crown_poche += 1  # Gagner 1 couronne
-                                        jeton_poche += 50  # Gagner 50 pacoins
-                                    # Récompense au niveau 25 en mode moyen
-                                    if difficulty == "moyen" and level == 25:
-                                        crown_poche += 55  # Gagner 55 couronnes
-                                        jeton_poche += 1000  # Gagner 1000 pacoins
-                                    # Récompense au niveau 30 en mode difficile
-                                    if difficulty == "difficile" and level == 30:
-                                        crown_poche += 60  # Gagner 60 couronnes
-                                        jeton_poche += 1500  # Gagner 1500 pacoins
-                                    # Récompense au niveau 50 en mode hardcore
-                                    if difficulty == "hardcore" and level == 50:
-                                        crown_poche += 1000  # Gagner 1000 couronnes
-                                        jeton_poche += 200000  # Gagner 200000 pacoins
-                                    # Vérifier si on a gagné au niveau 24 (en moyenne)
-                                    if difficulty == "moyen" and level == 24:
-                                        won = True
-                                        crown_poche += 10  # Gagner 10 couronnes
-                                        jeton_poche += 500  # Gagner 500 pacoins
-                                    # Vérifier si on a gagné (niveau 20 en mode facile)
-                                    if difficulty == "facile" and level >= 20:
-                                        won = True
-                                    if difficulty == "difficile" and level >= 31:
-                                        won = True
-                                    if difficulty == "hardcore" and level >= 51:
-                                        won = True
-                                    # Vérifier si on a gagné au niveau 20 sans difficulté choisie
-                                    if difficulty is None and level >= 20:
-                                        won = True
-                                        crown_poche += 10  # Gagner 10 couronnes
-                                        jeton_poche += 500  # Gagner 500 pacoins
-                                    level_transition = True
-                                    level_transition_timer = 60
-                                    # Sauvegarder l'état de l'indigestion avant de passer au niveau suivant
-                                    indigestion_active = has_indigestion and indigestion_timer > 0
-                                    saved_indigestion_timer = indigestion_timer
-                                    # Supprimer le fantôme d'indigestion s'il existe avant de passer au niveau suivant
-                                    ghosts[:] = [ghost for ghost in ghosts if not ghost.harmless]
-                                    maze, pacman, ghosts = start_next_level(level)
-                                    # Ajouter un fantôme bleu supplémentaire pour le mode moyen (niveau 3+)
-                                    if difficulty == "moyen" and level >= 3:
-                                        new_ghost = Ghost(12, 9, BLUE)
-                                        ghosts.append(new_ghost)
-                                        new_ghost.set_path(maze)
-                                    # Ajouter 2 fantômes orange supplémentaires pour le mode difficile (niveau 3+)
-                                    if difficulty == "difficile" and level >= 3:
-                                        ORANGE = (255, 165, 0)
-                                        # Trouver une position libre pour les nouveaux fantômes
-                                        existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                                        new_x = 12
-                                        new_y = 9
-                                        # Chercher une position libre
-                                        while (new_x, new_y) in existing_positions:
-                                            new_x += 1
-                                            if new_x >= GRID_WIDTH:
-                                                new_x = 0
-                                                new_y += 1
-                                        new_ghost1 = Ghost(new_x, new_y, GHOST_ORANGE)
-                                        ghosts.append(new_ghost1)
-                                        # Chercher une autre position libre pour le deuxième fantôme
-                                        existing_positions.append((new_x, new_y))
-                                        new_x2 = new_x + 1
-                                        new_y2 = new_y
-                                        while (new_x2, new_y2) in existing_positions:
-                                            new_x2 += 1
-                                            if new_x2 >= GRID_WIDTH:
-                                                new_x2 = 0
-                                                new_y2 += 1
-                                        new_ghost2 = Ghost(new_x2, new_y2, GHOST_ORANGE)
-                                        ghosts.append(new_ghost2)
-                                        new_ghost2.set_path(maze)
-                                    # Ajouter 3 fantômes orange supplémentaires pour le mode hardcore (niveau 3+)
-                                    if difficulty == "hardcore" and level >= 3:
-                                        ORANGE = (255, 165, 0)
-                                        # Trouver une position libre pour les nouveaux fantômes
-                                        existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                                        # Ajouter 3 fantômes orange
-                                        for i in range(3):
-                                            new_x = 12 + i
-                                            new_y = 9
-                                            # Chercher une position libre
-                                            while (new_x, new_y) in existing_positions:
-                                                new_x += 1
-                                                if new_x >= GRID_WIDTH:
-                                                    new_x = 0
-                                                    new_y += 1
-                                                    if new_y >= GRID_HEIGHT:
-                                                        new_y = 0
-                                            # Ajouter le fantôme orange
-                                            new_ghost = Ghost(new_x, new_y, GHOST_ORANGE)
-                                            ghosts.append(new_ghost)
-                                            new_ghost.set_path(maze)
-                                            existing_positions.append((new_x, new_y))
-                                    # Si l'indigestion était active, la recréer dans le nouveau niveau (après l'ajout des fantômes supplémentaires)
-                                    if indigestion_active:
-                                        has_indigestion = True
-                                        indigestion_timer = saved_indigestion_timer
-                                        # Créer un fantôme d'indigestion inoffensif près de Pacman dans le nouveau niveau
-                                        # Chercher une position valide (pas un mur) près de Pacman
-                                        indigestion_ghost_x = None
-                                        indigestion_ghost_y = None
-                                        attempts = 0
-                                        max_attempts = 50
-                                        while indigestion_ghost_x is None and attempts < max_attempts:
-                                            attempts += 1
-                                            # Position aléatoire près de Pacman (à une distance de 2-5 cases)
-                                            angle = random.random() * 2 * math.pi
-                                            distance = random.randint(2, 5)
-                                            test_x = int(pacman.x + distance * math.cos(angle))
-                                            test_y = int(pacman.y + distance * math.sin(angle))
-                                            # S'assurer que la position est dans les limites
-                                            test_x = max(0, min(GRID_WIDTH - 1, test_x))
-                                            test_y = max(0, min(GRID_HEIGHT - 1, test_y))
-                                            # Vérifier que la position n'est pas un mur
-                                            if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                                if maze[test_y][test_x] != 1:  # Pas un mur
-                                                    indigestion_ghost_x = test_x
-                                                    indigestion_ghost_y = test_y
-                                        # Si on n'a pas trouvé de position valide après plusieurs tentatives, utiliser une position proche de Pacman
-                                        if indigestion_ghost_x is None:
-                                            # Essayer les positions autour de Pacman
-                                            for dx in range(-3, 4):
-                                                for dy in range(-3, 4):
-                                                    test_x = pacman.x + dx
-                                                    test_y = pacman.y + dy
-                                                    if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                                        if maze[test_y][test_x] != 1:  # Pas un mur
-                                                            indigestion_ghost_x = test_x
-                                                            indigestion_ghost_y = test_y
-                                                            break
-                                                if indigestion_ghost_x is not None:
-                                                    break
-                                        # Si on a trouvé une position valide, créer le fantôme
-                                        if indigestion_ghost_x is not None:
-                                            # Utiliser la couleur la plus courante dans le niveau (après l'ajout des fantômes supplémentaires)
-                                            indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
-                                            indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
-                                            ghosts.append(indigestion_ghost)
-                                    else:
-                                        has_indigestion = False
-                                        indigestion_timer = 0
-                                    vulnerable_timer = 0
-                                    ice_tiles = {}  # Réinitialiser les cases de glace au nouveau niveau
-                                    pacman_last_pos = (pacman.x, pacman.y)  # Réinitialiser la position précédente
-                            elif maze[check_y][check_x] == 3:  # Pacgomme
-                                # Enregistrer la position de la pacgomme mangée pour la faire réapparaître (seulement en mode aventure)
-                                if is_adventure_mode:
-                                    pacgomme_timers[(check_x, check_y)] = PACGOMME_RESPAWN_TIME
-                                maze[check_y][check_x] = 0
-                                update_maze_cell_display(maze, check_x, check_y, is_adventure_mode)
-                                score += 50
-                                progress_daily_quest("eat_orbs", 1, save_now=True)
-                                # Gagner 5 jetons pour chaque pacgomme mangée (10 si pièce mythique équipée) - sauf en mode aventure
-                                if not is_adventure_mode:
-                                    if has_piece_mythique:
-                                        add_run_pacoins(10)
-                                    else:
-                                        add_run_pacoins(5)
-                                
-                                # Coup critique (bon goût équipé ; 1% si possédé)
-                                crit_ok, crit_pacoins = roll_coup_critique(
-                                    pouvoir_equipe_type, pouvoir_items, has_piece_mythique
-                                )
-                                if crit_ok:
-                                    is_rainbow_critique = True
-                                    rainbow_timer = RAINBOW_CRIT_DURATION
-                                    if not is_adventure_mode and crit_pacoins:
-                                        add_run_pacoins(crit_pacoins)
-                                    reward_animations.append({
-                                        'text': f"CRITIQUE! +{crit_pacoins}",
-                                        'x': WINDOW_WIDTH // 2,
-                                        'y': WINDOW_HEIGHT // 2 - 40,
-                                        'color': (255, 80, 200),
-                                        'timer': 0,
-                                    })
-                                # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
-                                jeton_threshold = jeton_bank_threshold(difficulty)
-                                life_threshold = extra_life_jeton_threshold(difficulty)
-                                if jeton_count >= jeton_threshold:
-                                    if life_threshold is not None and lives < MAX_LIVES:
-                                        lives += 1
-                                        play_game_sfx("extra_life", min_interval_ms=250)
-                                    if not is_adventure_mode:
-                                        jeton_poche += jeton_count
-                                    crown_poche += crown_count
-                                    jeton_count = 0
-                                    crown_count = 0
-                                # Orbe (longue vue) = onde de 10 cases en 1,5 s
-                                play_game_sfx("orbe_blast", min_interval_ms=80)
-                                blast_r = calculate_orbe_blast_radius(capacite_items)
-                                push_orbe_fx(orbe_fx, check_x, check_y, blast_r)
-                                vulnerable_timer = 0
-
-                # Pastilles et pacgommes toutes mangées → le portail apparaît
-                if count_points(maze) == 0 and not maze_has_exit_portal(maze) and not portal_level_clear:
-                    preferred_exit = creative_planned_exit if is_creative_mode else None
-                    place_exit_portal(
-                        maze,
-                        avoid_positions=[(pacman.x, pacman.y)],
-                        preferred=preferred_exit,
-                    )
-                    play_game_sfx("portal_appear")
-                    gameplay_tuto.on_portal_appeared()
-                
-                # Niveau suivant seulement via le portail
-                if count_points(maze) == 0 and portal_level_clear and current_state == GAME:
-                    # Test / map créative : étage suivant, sinon retour craft ou maps commu
-                    if is_creative_mode:
-                        advance_creative_after_portal()
-                        continue
-                    # Passer au niveau suivant (mode classique)
-                    completed_level = level
-                    level += 1
-                    grant_level_clear_trophies(completed_level)
-                    if completed_level == 1:
-                        gameplay_tuto.on_level1_completed()
-                    jeton_poche, crown_poche = apply_coffre_level_rewards(
-                        inventaire_items, jeton_poche, crown_poche
-                    )
-                    # Récompense au niveau 17 en mode facile
-                    if difficulty == "facile" and level == 17:
-                        crown_poche += 1  # Gagner 1 couronne
-                        jeton_poche += 50  # Gagner 50 pacoins
-                    # Récompense au niveau 25 en mode moyen
-                    if difficulty == "moyen" and level == 25:
-                        crown_poche += 55  # Gagner 55 couronnes
-                        jeton_poche += 1000  # Gagner 1000 pacoins
-                    # Récompense au niveau 30 en mode difficile
-                    if difficulty == "difficile" and level == 30:
-                        crown_poche += 60  # Gagner 60 couronnes
-                        jeton_poche += 1500  # Gagner 1500 pacoins
-                    # Récompense au niveau 50 en mode hardcore
-                    if difficulty == "hardcore" and level == 50:
-                        crown_poche += 1000  # Gagner 1000 couronnes
-                        jeton_poche += 200000  # Gagner 200000 pacoins
-                    # Vérifier si on a gagné au niveau 24 (en moyenne)
-                    if difficulty == "moyen" and level == 24:
-                        won = True
-                        crown_poche += 10  # Gagner 10 couronnes
-                        jeton_poche += 500  # Gagner 500 pacoins
-                    # Vérifier si on a gagné (niveau 20 en mode facile)
-                    if difficulty == "facile" and level >= 20:
-                        won = True
-                    if difficulty == "difficile" and level >= 31:
-                        won = True
-                    if difficulty == "hardcore" and level >= 51:
-                        won = True
-                    # Vérifier si on a gagné au niveau 20 sans difficulté choisie
-                    if difficulty is None and level >= 20:
-                        won = True
-                        crown_poche += 10  # Gagner 10 couronnes
-                        jeton_poche += 500  # Gagner 500 pacoins
-                    level_transition = True
-                    level_transition_timer = 60  # 2 secondes de transition
-                    if not won:
-                        play_game_sfx("level_up")
-                    # Sauvegarder l'état de l'indigestion avant de passer au niveau suivant
-                    indigestion_active = has_indigestion and indigestion_timer > 0
-                    saved_indigestion_timer = indigestion_timer
-                    # Supprimer le fantôme d'indigestion s'il existe avant de passer au niveau suivant
-                    ghosts[:] = [ghost for ghost in ghosts if not ghost.harmless]
-                    maze, pacman, ghosts = start_next_level(level)
-                    # Ajouter un fantôme bleu supplémentaire pour le mode moyen (niveau 3+)
-                    if difficulty == "moyen" and level >= 3:
-                        new_ghost = Ghost(12, 9, BLUE)
-                        ghosts.append(new_ghost)
-                        new_ghost.set_path(maze)
-                    # Ajouter 2 fantômes orange supplémentaires pour le mode difficile (niveau 3+)
-                    if difficulty == "difficile" and level >= 3:
-                        ORANGE = (255, 165, 0)
-                        # Trouver une position libre pour les nouveaux fantômes
-                        existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                        new_x = 12
-                        new_y = 9
-                        # Chercher une position libre
-                        while (new_x, new_y) in existing_positions:
-                            new_x += 1
-                            if new_x >= GRID_WIDTH:
-                                new_x = 0
-                                new_y += 1
-                        new_ghost1 = Ghost(new_x, new_y, GHOST_ORANGE)
-                        ghosts.append(new_ghost1)
-                        new_ghost1.set_path(maze)
-                        # Chercher une autre position libre pour le deuxième fantôme
-                        existing_positions.append((new_x, new_y))
-                        new_x2 = new_x + 1
-                        new_y2 = new_y
-                        while (new_x2, new_y2) in existing_positions:
-                            new_x2 += 1
-                            if new_x2 >= GRID_WIDTH:
-                                new_x2 = 0
-                                new_y2 += 1
-                        new_ghost2 = Ghost(new_x2, new_y2, GHOST_ORANGE)
-                        ghosts.append(new_ghost2)
-                        new_ghost2.set_path(maze)
-                    # Ajouter 3 fantômes orange supplémentaires pour le mode hardcore (niveau 3+)
-                    if difficulty == "hardcore" and level >= 3:
-                        ORANGE = (255, 165, 0)
-                        # Trouver une position libre pour les nouveaux fantômes
-                        existing_positions = [(ghost.x, ghost.y) for ghost in ghosts]
-                        # Ajouter 3 fantômes orange
-                        for i in range(3):
-                            new_x = 12 + i
-                            new_y = 9
-                            # Chercher une position libre
-                            while (new_x, new_y) in existing_positions:
-                                new_x += 1
-                                if new_x >= GRID_WIDTH:
-                                    new_x = 0
-                                    new_y += 1
-                                    if new_y >= GRID_HEIGHT:
-                                        new_y = 0
-                            # Ajouter le fantôme orange
-                            new_ghost = Ghost(new_x, new_y, GHOST_ORANGE)
-                            ghosts.append(new_ghost)
-                            new_ghost.set_path(maze)
-                            existing_positions.append((new_x, new_y))
-                    # Si l'indigestion était active, la recréer dans le nouveau niveau (après l'ajout des fantômes supplémentaires)
-                    if indigestion_active:
-                        has_indigestion = True
-                        indigestion_timer = saved_indigestion_timer
-                        # Créer un fantôme d'indigestion inoffensif près de Pacman dans le nouveau niveau
-                        # Chercher une position valide (pas un mur) près de Pacman
-                        indigestion_ghost_x = None
-                        indigestion_ghost_y = None
-                        attempts = 0
-                        max_attempts = 50
-                        while indigestion_ghost_x is None and attempts < max_attempts:
-                            attempts += 1
-                            # Position aléatoire près de Pacman (à une distance de 2-5 cases)
-                            angle = random.random() * 2 * math.pi
-                            distance = random.randint(2, 5)
-                            test_x = int(pacman.x + distance * math.cos(angle))
-                            test_y = int(pacman.y + distance * math.sin(angle))
-                            # S'assurer que la position est dans les limites
-                            test_x = max(0, min(GRID_WIDTH - 1, test_x))
-                            test_y = max(0, min(GRID_HEIGHT - 1, test_y))
-                            # Vérifier que la position n'est pas un mur
-                            if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                if maze[test_y][test_x] != 1:  # Pas un mur
-                                    indigestion_ghost_x = test_x
-                                    indigestion_ghost_y = test_y
-                        # Si on n'a pas trouvé de position valide après plusieurs tentatives, utiliser une position proche de Pacman
-                        if indigestion_ghost_x is None:
-                            # Essayer les positions autour de Pacman
-                            for dx in range(-3, 4):
-                                for dy in range(-3, 4):
-                                    test_x = pacman.x + dx
-                                    test_y = pacman.y + dy
-                                    if 0 <= test_y < GRID_HEIGHT and 0 <= test_x < GRID_WIDTH:
-                                        if maze[test_y][test_x] != 1:  # Pas un mur
-                                            indigestion_ghost_x = test_x
-                                            indigestion_ghost_y = test_y
-                                            break
-                                if indigestion_ghost_x is not None:
-                                    break
-                        # Si on a trouvé une position valide, créer le fantôme
-                        if indigestion_ghost_x is not None:
-                            # Utiliser la couleur la plus courante dans le niveau (après l'ajout des fantômes supplémentaires)
-                            indigestion_ghost_color = get_most_common_ghost_color(ghosts, level)
-                            indigestion_ghost = Ghost(indigestion_ghost_x, indigestion_ghost_y, indigestion_ghost_color, harmless=True)
-                            ghosts.append(indigestion_ghost)
-                    else:
-                        has_indigestion = False
-                        indigestion_timer = 0
-                    vulnerable_timer = 0
-                    ice_tiles = {}  # Réinitialiser les cases de glace au nouveau niveau
-                    fire_tiles = {}  # Réinitialiser les cases de feu au nouveau niveau
-                    fire_active = False  # Réinitialiser l'activation du feu
-                    fire_timer = 0  # Réinitialiser le timer du feu
-                    gadget_cooldown = 0  # Réinitialiser le temps de recharge du gadget
-                    mort_cooldown = 0  # Réinitialiser le temps de recharge de "mort"
-                    bombe_cooldown = 0  # Réinitialiser le temps de recharge de "bombe téléguidée"
-                    bombe_active = False  # Réinitialiser l'état de la bombe
-                    pacman_frozen = False  # Réinitialiser l'état de gel de Pacman
-                    bombe_timer = 0  # Réinitialiser le timer de la bombe
-                    # Les pièges persistent entre les niveaux et les retours
-                    portal1_pos = None  # Réinitialiser les portails
-                    portal2_pos = None
-                    portal_use_count = 0
-                    # Enlever le mur créé du maze si nécessaire
-                    if mur_pos is not None:
-                        if isinstance(mur_pos, list):
-                            # Si c'est une liste (cas avec bric), enlever tous les murs
-                            for mur_x, mur_y in mur_pos:
-                                if 0 <= mur_y < GRID_HEIGHT and 0 <= mur_x < GRID_WIDTH:
-                                    maze[mur_y][mur_x] = 0  # Remettre en chemin
-                        else:
-                            # Si c'est un tuple (comportement normal)
-                            mur_x, mur_y = mur_pos
-                            if 0 <= mur_y < GRID_HEIGHT and 0 <= mur_x < GRID_WIDTH:
-                                maze[mur_y][mur_x] = 0  # Remettre en chemin
-                    mur_pos = None  # Réinitialiser le mur
-                    mur_use_count = 0
-                    pacman_last_pos = (pacman.x, pacman.y)  # Réinitialiser la position précédente
-                    # Réinitialiser les flee_timer et immobilized_timer des fantômes
-                    for ghost in ghosts:
-                        ghost.flee_timer = 0
-                        ghost.immobilized_timer = 0
-                
-                # Mettre à jour le timer de vulnérabilité
-                if vulnerable_timer > 0:
-                    vulnerable_timer -= 1
-                    if vulnerable_timer == 0:
-                        # Les fantômes redeviennent normaux
-                        for ghost in ghosts:
-                            if not ghost.returning:
-                                ghost.vulnerable = False
-                
-                # Décrémenter le flee_timer de tous les fantômes
-                for ghost in ghosts:
-                    if ghost.flee_timer > 0:
-                        ghost.flee_timer -= 1
-                
-                # Mettre à jour les fantômes
-                ghosts_to_remove = []  # Liste des fantômes à supprimer en mode aventure
-                ghost_friend_still = set()
-                for ghost in ghosts:
-                    # Disparition après mort : 5 s puis réapparition loin du joueur
-                    if getattr(ghost, "orbe_despawn_timer", 0) > 0:
-                        ghost.orbe_despawn_timer -= 1
-                        if ghost.orbe_despawn_timer <= 0:
-                            ghost.orbe_despawn_timer = 0
-                            ghost.hits_taken = 0
-                            ghost.eyes = False
-                            ghost.vulnerable = False
-                            ghost.returning = False
-                            place_ghost_far_from_player(ghost, maze, pacman, ghosts)
-                            ghost.direction = random.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
-                        continue
-                    # Vérifier si le fantôme marche sur un piège
-                    ghost_pos = (ghost.x, ghost.y)
-                    ORANGE = (255, 165, 0)
-                    ROSE = (255, 192, 203)
-                    if ghost_pos in pieges and not ghost_is_out(ghost) and not ghost.harmless and ghost.color != GHOST_ORANGE and ghost.color != GHOST_PINK:
-                        # Le fantôme marche sur un piège, l'immobiliser
-                        if ghost.immobilized_timer == 0:  # Ne pas réinitialiser si déjà immobilisé
-                            # Bonus "piquant" (toujours actif si acheté)
-                            piquant_level = capacite_items.count("piquant") if capacite_items else 0
-                            piquant_bonus = piquant_level * 10  # 1 seconde = 10 frames par niveau
-                            ghost.immobilized_timer = PIEGE_IMMOBILISATION_DURATION + piquant_bonus  # 10 secondes + bonus
-                            # Retirer le piège après activation (un piège ne peut être utilisé qu'une fois)
-                            del pieges[ghost_pos]
-                            play_game_sfx("trap_snap", min_interval_ms=150)
-                    
-                    # Décrémenter le timer d'immobilisation
-                    if ghost.immobilized_timer > 0:
-                        ghost.immobilized_timer -= 1
-                    
-                    # Vérifier si le fantôme est sur une case de feu
-                    is_on_fire = ghost_pos in fire_tiles
-                    
-                    if is_on_fire and not ghost_is_out(ghost) and not ghost.harmless:
-                        # Le fantôme touche le feu, le faire fuir (durée calculée selon si "flamme" est équipé)
-                        ghost.flee_timer = calculate_fire_duration(inventaire_items, FIRE_DURATION)
-                    
-                    # Si le fantôme est immobilisé, ne pas le mettre à jour
-                    if ghost.immobilized_timer > 0:
-                        # Le fantôme est immobilisé, ne pas le déplacer
-                        continue
-                    
-                    # Vérifier si le fantôme est sur une case de glace
-                    is_on_ice = ghost_pos in ice_tiles
-                    
-                    # Vérifier si "givre" est équipé avec "glace"
-                    has_glace = ('pouvoir' in inventaire_items and 
-                                inventaire_items['pouvoir'].get('type') == 'glace')
-                    has_givre = (('objet0' in inventaire_items and inventaire_items['objet0'].get('type') == 'givre') or
-                                ('objet1' in inventaire_items and inventaire_items['objet1'].get('type') == 'givre') or
-                                ('objet2' in inventaire_items and inventaire_items['objet2'].get('type') == 'givre'))
-                    # Si "givre" est équipé avec "glace", ralentissement plus fort (5 frames au lieu de 3)
-                    ice_slowdown_threshold = 5 if (has_glace and has_givre) else 3
-                    
-                    old_ghost_pos = (ghost.x, ghost.y)
-                    ghost_crossed_pacman = False
-                    if is_on_ice:
-                        # Ralentissement selon si "givre" est équipé avec "glace"
-                        ghost.ice_slowdown += 1
-                        if ghost.ice_slowdown >= ice_slowdown_threshold:
-                            ghost.update(maze, (pacman.x, pacman.y), pacman.direction, has_puenteur)
-                            ghost.ice_slowdown = 0
-                    else:
-                        # Déplacement normal
-                        ghost.ice_slowdown = 0
-                        ghost.update(maze, (pacman.x, pacman.y), pacman.direction, has_puenteur)
-                    if (
-                        old_ghost_pos == (pacman.x, pacman.y)
-                        and (ghost.x, ghost.y) == old_pacman_pos
-                        and old_pacman_pos != (pacman.x, pacman.y)
-                    ):
-                        dx_p = abs(old_pacman_pos[0] - pacman.x)
-                        dy_p = abs(old_pacman_pos[1] - pacman.y)
-                        if min(dx_p, GRID_WIDTH - dx_p) + min(dy_p, GRID_HEIGHT - dy_p) == 1:
-                            ghost_crossed_pacman = True
-                    if is_ranked_mode and ranked_extra_ghost_updates > 0:
-                        for _ in range(ranked_extra_ghost_updates):
-                            if ghost.immobilized_timer <= 0:
-                                step_prev = (ghost.x, ghost.y)
-                                ghost.update(maze, (pacman.x, pacman.y), pacman.direction, has_puenteur)
-                                if (ghost.x, ghost.y) == (pacman.x, pacman.y) or (
-                                    step_prev == (pacman.x, pacman.y) and (ghost.x, ghost.y) == old_pacman_pos
-                                ):
-                                    ghost_crossed_pacman = True
-                    
-                    # Bonus "lunette" (toujours actif si acheté) avec longue vue
-                    lunette_level = capacite_items.count("lunette") if capacite_items else 0
-                    distance = 1
-                    if has_longue_vue and lunette_level > 0:
-                        distance = 1 + lunette_level  # Distance = 1 + niveau de lunette
-                    
-                    # Calculer les directions pour manger les fantômes
-                    directions = []
-                    if is_double_longue_vue:
-                        # Toutes les directions avec la distance augmentée par lunette
-                        for d in range(1, distance + 1):
-                            directions.append((pacman.x + d, pacman.y))  # Droite
-                            directions.append((pacman.x - d, pacman.y))  # Gauche
-                            directions.append((pacman.x, pacman.y + d))  # Bas
-                            directions.append((pacman.x, pacman.y - d))  # Haut
-                        # Gérer la téléportation aux bords pour chaque direction
-                        for i, (dx, dy) in enumerate(directions):
-                            directions[i] = (dx % GRID_WIDTH, dy % GRID_HEIGHT)
-                    elif has_longue_vue and pacman.direction != (0, 0):
-                        # Devant pour la longue vue simple avec distance augmentée par lunette
-                        for d in range(1, distance + 1):
-                            dir_x = (pacman.x + pacman.direction[0] * d) % GRID_WIDTH
-                            dir_y = (pacman.y + pacman.direction[1] * d) % GRID_HEIGHT
-                            directions.append((dir_x, dir_y))
-                    
-                    # Si longue vue est équipée et le fantôme est dans une direction valide ET vulnérable, on peut le manger
-                    # Pour manger un fantôme, il faut toujours qu'il soit vulnérable (après avoir mangé une pacgomme)
-                    # Les fantômes roses ne peuvent pas être mangés par la longue vue
-                    ROSE = (255, 192, 203)
-                    if has_longue_vue and len(directions) > 0:
-                        ghost_in_range = (ghost.x, ghost.y) in directions
-                        if ghost_in_range and not ghost_is_out(ghost) and ghost.vulnerable and ghost.color != GHOST_PINK:
-                            # En mode aventure, supprimer le fantôme définitivement (pas de réapparition)
-                            if is_adventure_mode:
-                                # Supprimer le fantôme immédiatement en mode aventure
-                                ghosts.remove(ghost)
-                                continue  # Passer au fantôme suivant
-                            # Manger le fantôme vulnérable avec longue vue (mode normal)
-                            music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
-                            score += 300
-                            jeton_threshold = jeton_bank_threshold(difficulty)
-                            life_threshold = extra_life_jeton_threshold(difficulty)
-                            if jeton_count >= jeton_threshold:
-                                if life_threshold is not None and lives < MAX_LIVES:
-                                    lives += 1
-                                    play_game_sfx("extra_life", min_interval_ms=250)
-                                if not is_adventure_mode:
-                                    jeton_poche += jeton_count
-                                crown_poche += crown_count
-                                jeton_count = 0
-                                crown_count = 0
-                            # En mode aventure, marquer le fantôme pour suppression définitive (pas de réapparition)
-                            if is_adventure_mode:
-                                # Marquer le fantôme pour suppression (on le supprimera après la boucle)
-                                ghosts_to_remove.append(ghost)
-                                continue  # Passer au fantôme suivant
-                            crown_timer = 30
-                            crown_count += 1
-                            if last_ghost_time > 0:
-                                grande_couronne_count += 1
-                            last_ghost_time = 100
-                            despawn_ghost_at_death(ghost)
-                            continue  # Passer au fantôme suivant
-                    
-                    # Vérifier collision avec Pacman (ignorer si invincible)
-                    # Si longue vue est équipée et le fantôme est dans une direction adjacente (pas sur la même case), on est protégé
-                    # Pour la double longue vue, protection dans les 4 directions adjacentes même sans pacgomme
-                    # Mais si le fantôme arrive directement sur la case de Pacman, on perd une vie
-                    if has_longue_vue and len(directions) > 0 and not ghost_crossed_pacman:
-                        ghost_in_range = (ghost.x, ghost.y) in directions
-                        if ghost_in_range:
-                            # Le fantôme est dans une direction adjacente couverte, on est protégé, pas de collision
-                            continue
-                    
-                    # Collision si le fantôme est sur la même case ou s'ils se croisent face à face
-                    collision = (ghost.x == pacman.x and ghost.y == pacman.y) or ghost_crossed_pacman
-                    
-                    player_invulnerable = (
-                        super_vie_active
-                        or invincibility_timer > 0
-                        or (is_creative_mode and invincibility_timer < 0)
-                    )
-                    if collision and not ghost_is_out(ghost) and not ghost.harmless:
-                        if player_invulnerable and not ghost.vulnerable:
-                            ghost_friend_still.add(id(ghost))
-                            note_ghost_friend_touch(id(ghost))
-                    if collision and not player_invulnerable:
-                        # Si le fantôme est disparu / yeux, pas de collision
-                        if ghost_is_out(ghost):
-                            continue
-                        # Si le fantôme est vulnérable, Pacman le mange
-                        if ghost.vulnerable:
-                            # En mode aventure, gérer les fantômes spéciaux qui nécessitent plusieurs coups
-                            if is_adventure_mode:
-                                # Incrémenter le compteur de coups reçus
-                                ghost.hits_taken += 1
-                                # Si le fantôme a reçu assez de coups, le tuer définitivement (pas de réapparition)
-                                if ghost.hits_taken >= ghost.hits_required:
-                                    # Marquer le fantôme pour suppression (on le supprimera après la boucle)
-                                    # Ne pas enregistrer dans ghost_timers pour qu'il ne réapparaisse pas
-                                    music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
-                                    ghosts_to_remove.append(ghost)
-                                    register_ghost_kill()
-                                else:
-                                    play_game_sfx("trap_snap", min_interval_ms=120)
-                                    # Le fantôme n'est pas encore mort, juste rendre non-vulnérable temporairement
-                                    ghost.vulnerable = False
-                                    place_ghost_far_from_player(ghost, maze, pacman, ghosts)
-                                continue  # Passer au fantôme suivant
-                            # Pacman mange le fantôme — disparition 5 s sur place (mode normal)
-                            music.play_ghost_eat(game_settings.get("sfx_volume", 0.6))
-                            score += 300  # 200 points de base + 100 points bonus
-                            vulnerable_ghosts_eaten_this_game += 1  # Compter le fantôme mangé
-                            register_ghost_kill()
-                            # Sauvegarder l'XP gagné
-                            if current_account_index is not None:
-                                auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus)
-                            # Seuil pacoins → +1 vie (facile 100, normal 200, difficile 500, hardcore jamais)
-                            jeton_threshold = jeton_bank_threshold(difficulty)
-                            life_threshold = extra_life_jeton_threshold(difficulty)
-                            if jeton_count >= jeton_threshold:
-                                if life_threshold is not None and lives < MAX_LIVES:
-                                    lives += 1
-                                    play_game_sfx("extra_life", min_interval_ms=250)
-                                # Mettre les jetons et couronnes dans la poche (sauf en mode aventure)
-                                if not is_adventure_mode:
-                                    jeton_poche += jeton_count
-                                crown_poche += crown_count
-                                jeton_count = 0  # Réinitialiser le compteur de jetons
-                                crown_count = 0  # Réinitialiser le compteur de couronnes
-                            # Activer la couronne pendant 3 secondes
-                            crown_timer = 30  # 3 secondes (30 frames à 10 FPS)
-                            crown_count += 1  # Incrémenter le compteur de couronnes
-                            # Gagner une grande couronne si on mange deux fantômes avec moins de 10 secondes d'écart
-                            if last_ghost_time > 0:  # Si on a mangé un fantôme récemment
-                                grande_couronne_count += 1  # Gagner une grande couronne
-                            last_ghost_time = 100  # Réinitialiser le timer à 10 secondes (100 frames à 10 FPS)
-                            despawn_ghost_at_death(ghost)
-                        # Sinon, Pacman est touché par un fantôme normal
-                        else:
-                            # Si le fantôme est inoffensif (fantôme d'indigestion), ne pas tuer Pacman
-                            if ghost.harmless:
-                                continue  # Passer au fantôme suivant sans perdre de vie
-                            # Vérifier si "skin bleu" est équipé et si le fantôme est bleu
-                            if has_skin_bleu and ghost.color == BLUE:
-                                ghost_friend_still.add(id(ghost))
-                                note_ghost_friend_touch(id(ghost))
-                                play_game_sfx("skin_dodge", min_interval_ms=350)
-                                continue  # Passer au fantôme suivant sans perdre de vie
-                            # Vérifier si "skin orange" est équipé et si le fantôme est orange
-                            if has_skin_orange and ghost.color == (255, 165, 0):  # ORANGE
-                                # Avec "skin orange" équipé, Pacman a 85% de chance de ne pas mourir
-                                if random.random() < 0.85:
-                                    ghost_friend_still.add(id(ghost))
-                                    note_ghost_friend_touch(id(ghost))
-                                    play_game_sfx("skin_dodge", min_interval_ms=350)
-                                    continue  # Passer au fantôme suivant sans perdre de vie
-                                # Sinon, Pacman meurt (15% de chance)
-                            # Vérifier si "skin rose" est équipé et si le fantôme est rose
-                            if has_skin_rose and ghost.color == (255, 192, 203):  # ROSE
-                                # Avec "skin rose" équipé, Pacman a 75% de chance de ne pas mourir
-                                if random.random() < 0.75:
-                                    ghost_friend_still.add(id(ghost))
-                                    note_ghost_friend_touch(id(ghost))
-                                    play_game_sfx("skin_dodge", min_interval_ms=350)
-                                    continue  # Passer au fantôme suivant sans perdre de vie
-                                # Sinon, Pacman meurt (25% de chance)
-                            # Vérifier si "skin rouge" est équipé et si le fantôme est rouge
-                            if has_skin_rouge and ghost.color == RED:  # ROUGE
-                                # Avec "skin rouge" équipé, Pacman a 50% de chance de ne pas mourir
-                                if random.random() < 0.50:
-                                    ghost_friend_still.add(id(ghost))
-                                    note_ghost_friend_touch(id(ghost))
-                                    play_game_sfx("skin_dodge", min_interval_ms=350)
-                                    continue  # Passer au fantôme suivant sans perdre de vie
-                                # Sinon, Pacman meurt (50% de chance)
-                            # Pacman est touché par un fantôme normal
-                            lives -= 1
-                            last_ghost_time = 0  # Réinitialiser le timer depuis le dernier fantôme mangé
-                            music.play_sfx("death", game_settings.get("sfx_volume", 0.6))
-                            note_player_death()
-                            death_anim = start_death_animation(pacman, game_over_after=(lives <= 0))
-                            pacman.direction = (0, 0)
-                            pacman.next_direction = (0, 0)
-                            # Sortir de la boucle pour éviter plusieurs collisions dans la même frame
-                            break
-                
-                # Supprimer les fantômes marqués pour suppression en mode aventure
-                ghost_friend_touching = ghost_friend_still
-                for ghost_to_remove in ghosts_to_remove:
-                    if ghost_to_remove in ghosts:
-                        ghosts.remove(ghost_to_remove)
-                
-                # En mode aventure, vérifier si tous les fantômes vrais (non-harmless) ont été éliminés
-                if is_adventure_mode and not game_over and not won and not level_transition:
-                    # Compter uniquement les fantômes vrais (non-harmless, pas en mode yeux)
-                    real_ghosts_count = sum(1 for ghost in ghosts if not ghost.harmless and not ghost_is_out(ghost))
-                    # Si plus de fantômes vrais, passer au niveau suivant immédiatement
-                    if real_ghosts_count == 0:
-                        level += 1
-                        maze, pacman, ghosts = start_next_level(level, is_adventure_mode=True)
-                        ghost_timers = {}  # Réinitialiser les timers de réapparition
-                        level_transition = True
-                        level_transition_timer = 60  # 2 secondes de transition
-                        play_game_sfx("level_up")
+            _logic_ms = logic_step_ms(level)
+            if game_logic_accum > _logic_ms * 2:
+                game_logic_accum = _logic_ms * 2
+            _burst = 0
+            while game_logic_accum >= _logic_ms and _burst < 2:
+                if pacman is not None:
+                    remember_motion(pacman)
+                for _mot_ghost in list(ghosts):
+                    remember_motion(_mot_ghost)
+                _play = ScreenFrame()
+                _play.is_adventure_mode = is_adventure_mode
+                _play.calculate_invincibilite_bonus = calculate_invincibilite_bonus
+                _play.capacite_items = capacite_items
+                _play.inventaire_items = inventaire_items
+                _play.DEATH_ANIM_DURATION = DEATH_ANIM_DURATION
+                _play.is_ranked_mode = is_ranked_mode
+                _play.finish_ranked_match = finish_ranked_match
+                _play.gameplay_tuto = gameplay_tuto
+                _play.is_creative_mode = is_creative_mode
+                _play.current_account_index = current_account_index
+                _play.accounts = accounts
+                _play.update_hard_win_streak = update_hard_win_streak
+                _play.difficulty = difficulty
+                _play.save_accounts_data = save_accounts_data
+                _play.find_creative_spawn = find_creative_spawn
+                _play.creative_ghosts = creative_ghosts
+                _play.creative_spawn = creative_spawn
+                _play.respawn_player_and_ghosts = respawn_player_and_ghosts
+                _play.GRID_HEIGHT = GRID_HEIGHT
+                _play.GRID_WIDTH = GRID_WIDTH
+                _play.play_game_sfx = play_game_sfx
+                _play.bombe_x = bombe_x
+                _play.bombe_y = bombe_y
+                _play.ghost_is_out = ghost_is_out
+                _play.despawn_ghost_at_death = despawn_ghost_at_death
+                _play.update_maze_cell_display = update_maze_cell_display
+                _play.MAZES = MAZES
+                _play.EXIT_PORTAL_CELL = EXIT_PORTAL_CELL
+                _play.clear_maze_collectibles = clear_maze_collectibles
+                _play.find_creative_teleport_destination = find_creative_teleport_destination
+                _play.creative_teleports = creative_teleports
+                _play.creative_player_teleports = creative_player_teleports
+                _play.creative_gravity = creative_gravity
+                _play.creative_gravity_interval_frames = creative_gravity_interval_frames
+                _play.apply_creative_gravity_step = apply_creative_gravity_step
+                _play.creative_player_gravity = creative_player_gravity
+                _play.get_equipped_pouvoir_type = get_equipped_pouvoir_type
+                _play.calculate_armor_lives_bonus = calculate_armor_lives_bonus
+                _play.MAX_LIVES = MAX_LIVES
+                _play.ICE_DURATION = ICE_DURATION
+                _play.pacgomme_timers = pacgomme_timers
+                _play.get_equipped_gadget = get_equipped_gadget
+                _play.calculate_fire_duration = calculate_fire_duration
+                _play.FIRE_DURATION = FIRE_DURATION
+                _play.music = music
+                _play.game_settings = game_settings
+                _play.progress_daily_quest = progress_daily_quest
+                _play.add_run_pacoins = add_run_pacoins
+                _play.roll_coup_critique = roll_coup_critique
+                _play.pouvoir_items = pouvoir_items
+                _play.RAINBOW_CRIT_DURATION = RAINBOW_CRIT_DURATION
+                _play.reward_animations = reward_animations
+                _play.WINDOW_WIDTH = WINDOW_WIDTH
+                _play.WINDOW_HEIGHT = WINDOW_HEIGHT
+                _play.calculate_indigestion_chance = calculate_indigestion_chance
+                _play.random = random
+                _play.math = math
+                _play.get_most_common_ghost_color = get_most_common_ghost_color
+                _play.Ghost = Ghost
+                _play.jeton_bank_threshold = jeton_bank_threshold
+                _play.extra_life_jeton_threshold = extra_life_jeton_threshold
+                _play.count_points = count_points
+                _play.current_state = current_state
+                _play.GAME = GAME
+                _play.grant_level_clear_trophies = grant_level_clear_trophies
+                _play.apply_coffre_level_rewards = apply_coffre_level_rewards
+                _play.start_next_level = start_next_level
+                _play.BLUE = BLUE
+                _play.GHOST_ORANGE = GHOST_ORANGE
+                _play.PACGOMME_RESPAWN_TIME = PACGOMME_RESPAWN_TIME
+                _play.calculate_orbe_blast_radius = calculate_orbe_blast_radius
+                _play.push_orbe_fx = push_orbe_fx
+                _play.orbe_fx = orbe_fx
+                _play.maze_has_exit_portal = maze_has_exit_portal
+                _play.creative_planned_exit = creative_planned_exit
+                _play.place_exit_portal = place_exit_portal
+                _play.advance_creative_after_portal = advance_creative_after_portal
+                _play.place_ghost_far_from_player = place_ghost_far_from_player
+                _play.pieges = pieges
+                _play.GHOST_PINK = GHOST_PINK
+                _play.PIEGE_IMMOBILISATION_DURATION = PIEGE_IMMOBILISATION_DURATION
+                _play.ranked_extra_ghost_updates = ranked_extra_ghost_updates
+                _play.super_vie_active = super_vie_active
+                _play.note_ghost_friend_touch = note_ghost_friend_touch
+                _play.register_ghost_kill = register_ghost_kill
+                _play.auto_save_account_data = auto_save_account_data
+                _play.gadget_items = gadget_items
+                _play.objet_items = objet_items
+                _play.bon_marche_ameliore = bon_marche_ameliore
+                _play.battle_pass_xp = battle_pass_xp
+                _play.battle_pass_claimed_rewards = battle_pass_claimed_rewards
+                _play.gemme_poche = gemme_poche
+                _play.used_stars = used_stars
+                _play.battle_pass_plus_claimed_rewards = battle_pass_plus_claimed_rewards
+                _play.used_stars_plus = used_stars_plus
+                _play.RED = RED
+                _play.note_player_death = note_player_death
+                _play.start_death_animation = start_death_animation
+                _play.is_multi_map_mode = is_multi_map_mode
+                _play.level = level
+                _play.level_transition = level_transition
+                _play.level_transition_timer = level_transition_timer
+                _play.invincibilite_bonus = invincibilite_bonus
+                _play.invincibility_timer = invincibility_timer
+                _play.ice_tiles = ice_tiles
+                _play.pacman_last_pos = pacman_last_pos
+                _play.pacman = pacman
+                _play.death_anim = death_anim
+                _play.game_over = game_over
+                _play.respawn_timer = respawn_timer
+                _play.maze = maze
+                _play.lives = lives
+                _play.ghosts = ghosts
+                _play.vulnerable_timer = vulnerable_timer
+                _play.fire_tiles = fire_tiles
+                _play.fire_active = fire_active
+                _play.fire_timer = fire_timer
+                _play.gadget_cooldown = gadget_cooldown
+                _play.mort_cooldown = mort_cooldown
+                _play.bombe_cooldown = bombe_cooldown
+                _play.bombe_active = bombe_active
+                _play.pacman_frozen = pacman_frozen
+                _play.bombe_timer = bombe_timer
+                _play.portal1_pos = portal1_pos
+                _play.portal2_pos = portal2_pos
+                _play.portal_use_count = portal_use_count
+                _play.mur_pos = mur_pos
+                _play.mur_use_count = mur_use_count
+                _play.crown_timer = crown_timer
+                _play.indigestion_timer = indigestion_timer
+                _play.has_indigestion = has_indigestion
+                _play.rainbow_timer = rainbow_timer
+                _play.is_rainbow_critique = is_rainbow_critique
+                _play.last_ghost_time = last_ghost_time
+                _play.won = won
+                _play.score = score
+                _play.map_x = map_x
+                _play.map_y = map_y
+                _play.portal_level_clear = portal_level_clear
+                _play.creative_teleport_cooldown = creative_teleport_cooldown
+                _play.creative_player_teleport_cooldown = creative_player_teleport_cooldown
+                _play.creative_gravity_timer = creative_gravity_timer
+                _play.creative_player_gravity_timer = creative_player_gravity_timer
+                _play.jeton_count = jeton_count
+                _play.jeton_poche = jeton_poche
+                _play.crown_poche = crown_poche
+                _play.crown_count = crown_count
+                _play.first_level_success_unlocked = first_level_success_unlocked
+                _play.grande_couronne_count = grande_couronne_count
+                _play.vulnerable_ghosts_eaten_this_game = vulnerable_ghosts_eaten_this_game
+                _play.ghost_friend_touching = ghost_friend_touching
+                _play.ghost_timers = ghost_timers
+                _play.row = row
+                step_maze(_play)
+                is_multi_map_mode = _play.is_multi_map_mode
+                level = _play.level
+                level_transition = _play.level_transition
+                level_transition_timer = _play.level_transition_timer
+                invincibilite_bonus = _play.invincibilite_bonus
+                invincibility_timer = _play.invincibility_timer
+                ice_tiles = _play.ice_tiles
+                pacman_last_pos = _play.pacman_last_pos
+                pacman = _play.pacman
+                death_anim = _play.death_anim
+                game_over = _play.game_over
+                respawn_timer = _play.respawn_timer
+                maze = _play.maze
+                lives = _play.lives
+                ghosts = _play.ghosts
+                vulnerable_timer = _play.vulnerable_timer
+                fire_tiles = _play.fire_tiles
+                fire_active = _play.fire_active
+                fire_timer = _play.fire_timer
+                gadget_cooldown = _play.gadget_cooldown
+                mort_cooldown = _play.mort_cooldown
+                bombe_cooldown = _play.bombe_cooldown
+                bombe_active = _play.bombe_active
+                pacman_frozen = _play.pacman_frozen
+                bombe_timer = _play.bombe_timer
+                portal1_pos = _play.portal1_pos
+                portal2_pos = _play.portal2_pos
+                portal_use_count = _play.portal_use_count
+                mur_pos = _play.mur_pos
+                mur_use_count = _play.mur_use_count
+                crown_timer = _play.crown_timer
+                indigestion_timer = _play.indigestion_timer
+                has_indigestion = _play.has_indigestion
+                rainbow_timer = _play.rainbow_timer
+                is_rainbow_critique = _play.is_rainbow_critique
+                last_ghost_time = _play.last_ghost_time
+                won = _play.won
+                score = _play.score
+                map_x = _play.map_x
+                map_y = _play.map_y
+                portal_level_clear = _play.portal_level_clear
+                creative_teleport_cooldown = _play.creative_teleport_cooldown
+                creative_player_teleport_cooldown = _play.creative_player_teleport_cooldown
+                creative_gravity_timer = _play.creative_gravity_timer
+                creative_player_gravity_timer = _play.creative_player_gravity_timer
+                jeton_count = _play.jeton_count
+                jeton_poche = _play.jeton_poche
+                crown_poche = _play.crown_poche
+                crown_count = _play.crown_count
+                first_level_success_unlocked = _play.first_level_success_unlocked
+                grande_couronne_count = _play.grande_couronne_count
+                vulnerable_ghosts_eaten_this_game = _play.vulnerable_ghosts_eaten_this_game
+                ghost_friend_touching = _play.ghost_friend_touching
+                ghost_timers = _play.ghost_timers
+                row = _play.row
+                game_logic_accum -= _logic_ms
+                _burst += 1
         
         # Récupérer les paiements du marché joueur (ventes réalisées par d'autres instances)
         if current_account_index is not None and current_state in (MENU, SKIN_MENU, POCHE, SHOP):
@@ -8698,971 +7294,626 @@ async def main():
                 music.play(music_listener_selected)
 
         # Dessiner selon l'état actuel
-        if current_state == START_MENU:
-            clear_reward_animations(reward_animations, achievement_toasts)
-            ready_accounts = sum(
-                1 for account in accounts
-                if is_playable_account(account)
-            )
-            can_add_account = can_create_account(accounts)
-            if account_tuto_on and account_tuto_focus is None and not can_add_account:
-                account_tuto_on = False
-            menu_metrics = _start_menu_metrics(ready_accounts, include_plus=can_add_account)
-            if account_tuto_on and account_tuto_focus is not None:
-                start_menu_scroll_offset = 0
-            elif account_tuto_on:
-                plus_top = menu_metrics["plus_top"]
-                row_h = menu_metrics["row_h"]
-                max_scroll = max(0, menu_metrics["total_height"] - WINDOW_HEIGHT + 50)
-                if plus_top < start_menu_scroll_offset or plus_top + row_h > start_menu_scroll_offset + WINDOW_HEIGHT - 40:
-                    start_menu_scroll_offset = max(0, min(max(0, plus_top - 40), max_scroll))
-            start_plus_button, start_profile_rects, start_menu_total_height = draw_start_menu(screen, accounts, current_account_index, start_menu_scroll_offset)
-            start_tuto_button = draw_account_tuto_button(screen) if can_add_account else None
-            start_mobile_button = draw_mobile_mode_button(
-                screen,
-                game_settings.get("use_joystick"),
-                below_rect=start_tuto_button,
-            )
-            if account_tuto_on and account_tuto_focus is not None:
-                draw_enter_account_guide(screen, accounts, account_tuto_focus, start_profile_rects)
-            elif account_tuto_on and start_plus_button is not None:
-                draw_first_account_guide(screen, start_plus_button)
-                draw_tutorial_finger(screen, start_plus_button)
-                draw_start_account_hint(screen)
-
-            # Gérer l'appui long pour la suppression
-            if account_tuto_on:
-                account_long_press_timer = 0
-            elif mouse_button_down and account_long_press_index is not None and delete_confirmation_step == 0:
-                account_long_press_timer += 1
-                # Si on maintient le clic pendant 60 frames (1 seconde à 60 FPS)
-                if account_long_press_timer >= 60:
-                    delete_confirmation_step = 1
-                    account_to_delete = account_long_press_index
-                    mouse_button_down = False  # Réinitialiser pour éviter les problèmes
-            
-            # Afficher la boîte de dialogue de confirmation si nécessaire
-            if delete_confirmation_step > 0 and account_to_delete is not None and account_to_delete < len(accounts) and (current_state == START_MENU or current_state == MENU):
-                draw_delete_confirmation(screen, delete_confirmation_step, accounts[account_to_delete].get('player_name', ''))
-        elif current_state == SKILL_TREE_MENU:
-            skill_tree_retour_button, skill_tree_survie_button, skill_tree_equipement_button, skill_tree_secrets_button = draw_skill_tree_menu(screen)
-        elif current_state == SURVIE_SKILL_TREE_MENU:
-            # Récupérer les trophées du compte actuel
-            unlocked_trophies = []
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                unlocked_trophies = accounts[current_account_index].get('trophies', [])
-            survie_skill_tree_retour_button, survie_trophy_rects = draw_survie_skill_tree_menu(screen, unlocked_trophies)
-        elif current_state == EQUIPEMENT_SKILL_TREE_MENU:
-            unlocked_trophies = []
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                unlocked_trophies = accounts[current_account_index].get('trophies', [])
-            equipement_skill_tree_retour_button, equipement_trophy_rects = draw_equipement_skill_tree_menu(screen, unlocked_trophies)
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == SECRET_SKILL_TREE_MENU:
-            unlocked_trophies = []
-            secret_account = None
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                unlocked_trophies = accounts[current_account_index].get('trophies', [])
-                secret_account = accounts[current_account_index]
-            secret_skill_tree_retour_button, _ = draw_secret_skill_tree_menu(
-                screen, unlocked_trophies, secret_account, login_streak
-            )
-        elif current_state == CREATIVE_MENU:
-            creative_menu_ui_cache = draw_creative_menu(screen)
-        elif current_state == CREATIVE_EDIT_SELECT_PAGE:
-            creative_edit_select_ui_cache = draw_creative_edit_select_page(
-                screen,
-                creative_edit_map_names,
-                creative_edit_map_scroll,
-                account_index=current_account_index,
-            )
-            if creative_map_manage_mode and creative_map_manage_name:
-                _pub_stats = get_published_map_stats(
-                    creative_map_manage_name, current_account_index
-                )
-                creative_map_manage_ui_cache = draw_creative_map_manage_dialog(
-                    screen,
-                    creative_map_manage_name,
-                    creative_map_manage_mode,
-                    creative_map_rename_text,
-                    is_published=bool(_pub_stats),
-                    like_count=(_pub_stats or {}).get("like_count", 0),
-                )
-            else:
-                creative_map_manage_ui_cache = None
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == CREATIVE_DOWNLOAD_PAGE:
-            creative_published_maps = list_published_creative_maps()
-            creative_download_ui_cache = draw_creative_download_page(
-                screen,
-                creative_download_status,
-                creative_published_maps,
-                creative_download_scroll,
-                account_index=current_account_index,
-                filter_author=creative_download_filter_author,
-                search_text=creative_download_search,
-                search_focus=creative_download_search_focus,
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == CREATIVE_PLAY_MAP_PAGE:
-            creative_play_map_entries = list_community_creative_level_entries(current_account_index)
-            creative_play_map_ui_cache = draw_creative_play_map_page(
-                screen,
-                creative_play_map_entries,
-                creative_play_map_scroll,
-                account_index=current_account_index,
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == CREATIVE_EDITOR:
-            draw_creative_editor(
-                screen, creative_maze, creative_editor_tool, creative_ghosts, creative_spawn,
-                tools_open=creative_tools_panel_open,
-                levels_open=creative_levels_panel_open,
-                floor_count=len(creative_floors),
-                selected_floor=creative_floor_index,
-                levels_scroll=creative_levels_scroll,
-            )
-            if creative_reset_confirm:
-                creative_reset_ui_cache = draw_creative_reset_confirm_dialog(screen)
-            else:
-                creative_reset_ui_cache = None
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == CREATIVE_SAVE_NAME:
-            _, _, creative_save_confirm_button = draw_creative_save_name_page(
-                screen, creative_save_name_text, creative_save_name_active
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == CREATIVE_PARTIE_PAGE:
-            (
-                _,
-                creative_partie_play_button,
-                creative_partie_available_buttons,
-                creative_partie_playlist_buttons,
-                creative_partie_content_h,
-                creative_partie_clip_h,
-            ) = draw_creative_partie_page(
-                screen, creative_partie_available, creative_partie_playlist, creative_partie_scroll
-            )
-        elif current_state == SPRITE_PAGE:
-            (
-                sprite_retour_button,
-                sprite_pacman_button,
-                sprite_ghost_buttons,
-                sprite_content_height,
-                sprite_clip,
-                sprite_world_stats_button,
-                sprite_movement_buttons,
-            ) = draw_sprite_blank_page(
-                screen, creative_ghosts, sprite_scroll_offset
-            )
-            sprite_content_clip_h = sprite_clip.height
-        elif current_state == WORLD_STATS_PAGE:
-            (
-                world_stats_retour_button,
-                world_stats_teleport_button,
-                world_stats_gravity_button,
-                world_stats_force_input,
-                world_stats_interval_input,
-                world_stats_axis_h_button,
-                world_stats_axis_v_button,
-                _,
-                _,
-            ) = draw_world_stats_blank_page(
-                screen,
-                creative_maze,
-                creative_ghosts,
-                creative_spawn,
-                world_stats_selected_tool,
-                creative_teleports,
-                creative_gravity,
-                gravity_force_text,
-                gravity_interval_text,
-                gravity_input_focus,
-            )
-        elif current_state == PLAYER_STATS_PAGE:
-            (
-                player_stats_retour_button,
-                player_stats_teleport_button,
-                player_stats_gravity_button,
-                player_stats_force_input,
-                player_stats_interval_input,
-                player_stats_axis_h_button,
-                player_stats_axis_v_button,
-                player_stats_immortality_button,
-                player_stats_immortality_input,
-            ) = draw_player_stats_blank_page(
-                screen,
-                creative_maze,
-                creative_ghosts,
-                creative_spawn,
-                player_stats_selected_tool,
-                creative_player_teleports,
-                creative_player_gravity,
-                player_gravity_force_text,
-                player_gravity_interval_text,
-                player_gravity_input_focus,
-                player_immortality_text,
-                player_immortality_focus,
-            )
-        elif current_state == SPRITE_DETAIL_PAGE:
-            sprite_detail_retour_button, sprite_detail_base_button, sprite_detail_perso_button = draw_sprite_detail_blank_page(
-                screen, creative_maze, creative_ghosts, sprite_selected_kind, sprite_selected_index, creative_spawn
-            )
-        elif current_state == GHOST_MOVEMENT_PAGE:
-            current_ghost_mode = ghost_ai_mode_for_color(sprite_movement_color)
-            if 0 <= sprite_selected_index < len(creative_ghosts):
-                g = creative_ghosts[sprite_selected_index]
-                current_ghost_mode = g.get('mode') or ghost_ai_mode_for_color(g.get('color', sprite_movement_color))
-            _, ghost_movement_mode_buttons = draw_ghost_movement_page(
-                screen, sprite_movement_color, current_ghost_mode
-            )
-        elif current_state == GHOST_PATH_PAGE:
-            ghost_entry = None
-            if 0 <= sprite_selected_index < len(creative_ghosts):
-                ghost_entry = creative_ghosts[sprite_selected_index]
-            _, ghost_path_clear_button = draw_ghost_path_page(
-                screen, creative_maze, ghost_entry, ghost_path_draft
-            )
-        elif current_state == CUSTOMIZATION_MENU:
-            current_trophy_count = 0
-            if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                current_trophy_count = len(accounts[current_account_index].get('trophies', []))
-            customization_retour_button, customization_font_button, customization_avatar_button, customization_nom_button, customization_creer_compte_button, customization_avatar_circle = draw_customization_menu(screen, player_name, selected_avatar, selected_font, trophy_count=current_trophy_count, editing_profile=editing_profile)
-            if account_tuto_on and creating_new_account and not selected_font:
-                draw_new_account_font_guide(screen, customization_font_button)
-            elif account_tuto_on and creating_new_account and not selected_avatar:
-                draw_choice_button_guide(screen, customization_avatar_button, "Avatar", "Puis un avatar")
-            elif account_tuto_on and creating_new_account and not player_name:
-                draw_choice_button_guide(screen, customization_nom_button, "Nom", "Pour finir, choisir un nom")
-            elif (
-                account_tuto_on
-                and creating_new_account
-                and player_name
-                and selected_avatar
-                and selected_font
-            ):
-                draw_choice_button_guide(
-                    screen,
-                    customization_creer_compte_button,
-                    "Créer le compte",
-                    "Finis la création de votre compte",
-                    (0, 200, 0),
-                )
-        elif current_state == NAME_MENU:
-            name_retour_button, name_input_rect = draw_name_menu(screen, player_name, name_input_active)
-            if account_tuto_on and creating_new_account:
-                draw_name_field_guide(screen, player_name, name_input_active)
-        elif current_state == FONT_MENU:
-            _owned_fonts = []
-            _all_fonts = bool(pending_all_fonts_unlocked) if creating_new_account else False
-            if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
-                if apply_cosmetic_unlock_reconciliation(accounts):
-                    save_accounts_data(accounts)
-                    # Resync session si la font équipée a été remplacée
-                    selected_font = accounts[current_account_index].get('selected_font', selected_font)
-                    selected_avatar = accounts[current_account_index].get('selected_avatar', selected_avatar)
-                    if pending_font is not None and not is_font_unlocked(
-                        pending_font,
-                        accounts[current_account_index].get('owned_fonts'),
-                        current_account_index,
-                        all_unlocked=bool(accounts[current_account_index].get('all_fonts_unlocked')),
-                    ):
-                        pending_font = None
-                _owned_fonts = accounts[current_account_index].get('owned_fonts') or []
-                _all_fonts = bool(accounts[current_account_index].get('all_fonts_unlocked'))
-            font_retour_button, font_rects, font_valider_button, font_unlock_all_button = draw_font_menu(
-                screen, selected_font, pending_font,
-                owned_fonts=_owned_fonts,
-                account_index=current_account_index,
-                all_unlocked=_all_fonts,
-            )
-            if account_tuto_on and creating_new_account and not selected_font and font_rects:
-                draw_font_tile_guide(
-                    screen, font_rects, pending_font, _owned_fonts, current_account_index, font_valider_button,
-                )
-        elif current_state == AVATAR_MENU:
-            _owned_avatars = []
-            _all_avatars = bool(pending_all_avatars_unlocked) if creating_new_account else False
-            if not creating_new_account and current_account_index is not None and 0 <= current_account_index < len(accounts):
-                if apply_cosmetic_unlock_reconciliation(accounts):
-                    save_accounts_data(accounts)
-                    selected_font = accounts[current_account_index].get('selected_font', selected_font)
-                    selected_avatar = accounts[current_account_index].get('selected_avatar', selected_avatar)
-                    if pending_avatar is not None and not is_avatar_unlocked(
-                        pending_avatar,
-                        accounts[current_account_index].get('owned_avatars'),
-                        current_account_index,
-                        all_unlocked=bool(accounts[current_account_index].get('all_avatars_unlocked')),
-                    ):
-                        pending_avatar = None
-                _owned_avatars = accounts[current_account_index].get('owned_avatars') or []
-                _all_avatars = bool(accounts[current_account_index].get('all_avatars_unlocked'))
-            avatar_retour_button, avatar_rects, avatar_valider_button, avatar_unlock_all_button = draw_avatar_menu(
-                screen,
-                pending_avatar if pending_avatar is not None else selected_avatar,
-                pending_avatar,
-                owned_avatars=_owned_avatars,
-                account_index=current_account_index,
-                all_unlocked=_all_avatars,
-            )
-            if account_tuto_on and creating_new_account and not selected_avatar and avatar_rects:
-                draw_avatar_tile_guide(
-                    screen, avatar_rects, pending_avatar, _owned_avatars, current_account_index, avatar_valider_button,
-                )
-        elif current_state == PASSE_MENU:
-            (
-                battle_pass_xp, battle_pass_claimed_rewards, used_stars,
-                battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                _bp_month, _bp_reset, _bp_full_reset,
-            ) = sync_runtime_battle_pass_month(
-                battle_pass_xp, battle_pass_claimed_rewards, used_stars,
-                battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                (accounts[current_account_index].get("game_data") or {}).get("battle_pass_month")
-                if current_account_index is not None and 0 <= current_account_index < len(accounts) else None,
-            )
-            if _bp_reset and current_account_index is not None and 0 <= current_account_index < len(accounts):
-                gd = accounts[current_account_index].setdefault("game_data", {})
-                gd["battle_pass_month"] = _bp_month
-                if _bp_full_reset:
-                    gd["battle_pass_pacoin_bank"] = 0
-                auto_save_account_data(
-                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
-                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
-                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
-                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
-                )
-            # Calculer le niveau et l'XP nécessaire pour le passe de combat
-            # 100 XP par niveau, maximum 30 niveaux
-            XP_PER_LEVEL = 100
-            MAX_BATTLE_PASS_LEVEL = 30
-            MAX_BATTLE_PASS_XP = MAX_BATTLE_PASS_LEVEL * XP_PER_LEVEL  # 3000 XP pour compléter le passe
-            
-            # S'assurer que battle_pass_xp est un entier (au cas où les données seraient corrompues)
-            if not isinstance(battle_pass_xp, (int, float)):
-                battle_pass_xp = 0
-            battle_pass_xp = int(battle_pass_xp)
-            
-            # Si on dépasse le niveau 30, vérifier si toutes les récompenses ont été récupérées avant de réinitialiser
-            if battle_pass_xp >= MAX_BATTLE_PASS_XP:
-                # Vérifier que toutes les récompenses ont été récupérées
-                all_rewards_claimed = all_battle_pass_rewards_claimed(battle_pass_claimed_rewards, used_stars, MAX_BATTLE_PASS_LEVEL)
-                
-                # Réinitialiser seulement si toutes les récompenses ont été récupérées
-                if all_rewards_claimed:
-                    # Réinitialiser l'XP et recommencer au niveau 1
-                    battle_pass_xp = battle_pass_xp % MAX_BATTLE_PASS_XP
-                    # Réinitialiser les listes de récompenses récupérées et étoiles utilisées
-                    battle_pass_claimed_rewards = []
-                    used_stars = []
-                    # Sauvegarder la réinitialisation
-                    if current_account_index is not None:
-                        auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts)
-            
-            battle_pass_level = (battle_pass_xp // XP_PER_LEVEL) + 1
-            battle_pass_xp_current_level = battle_pass_xp % XP_PER_LEVEL
-            battle_pass_xp_needed = XP_PER_LEVEL
-            passe_retour_button, passe_gain_xp_button, passe_reward_rects, passe_arrow_button = draw_passe_menu(screen, battle_pass_level, battle_pass_xp_current_level, battle_pass_xp_needed, battle_pass_claimed_rewards, jeton_poche, crown_poche, gemme_poche, used_stars, passe_scroll_offset)
-            # Dessiner les animations de récompenses par-dessus le menu
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == PASSE_PLUS_MENU:
-            (
-                battle_pass_xp, battle_pass_claimed_rewards, used_stars,
-                battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                _bp_month, _bp_reset, _bp_full_reset,
-            ) = sync_runtime_battle_pass_month(
-                battle_pass_xp, battle_pass_claimed_rewards, used_stars,
-                battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                (accounts[current_account_index].get("game_data") or {}).get("battle_pass_month")
-                if current_account_index is not None and 0 <= current_account_index < len(accounts) else None,
-            )
-            if _bp_reset and current_account_index is not None and 0 <= current_account_index < len(accounts):
-                gd = accounts[current_account_index].setdefault("game_data", {})
-                gd["battle_pass_month"] = _bp_month
-                if _bp_full_reset:
-                    gd["battle_pass_pacoin_bank"] = 0
-                auto_save_account_data(
-                    current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items,
-                    inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp,
-                    battle_pass_claimed_rewards, gemme_poche, used_stars, accounts,
-                    battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased,
-                    last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones,
-                )
-            # Calculer le niveau et l'XP nécessaire pour le passe de combat
-            XP_PER_LEVEL = 100
-            MAX_BATTLE_PASS_LEVEL = 30
-            MAX_BATTLE_PASS_XP = MAX_BATTLE_PASS_LEVEL * XP_PER_LEVEL
-            
-            # S'assurer que battle_pass_xp est un entier
-            if not isinstance(battle_pass_xp, (int, float)):
-                battle_pass_xp = 0
-            battle_pass_xp = int(battle_pass_xp)
-            
-            # La vérification et la réinitialisation du pass + se font maintenant après chaque récupération de récompense
-            # Plus besoin de vérifier ici car c'est fait en temps réel
-            
-            # Calculer le niveau actuel et l'XP dans le niveau actuel
-            battle_pass_level = min((battle_pass_xp // XP_PER_LEVEL) + 1, MAX_BATTLE_PASS_LEVEL)
-            battle_pass_xp_current_level = battle_pass_xp % XP_PER_LEVEL
-            battle_pass_xp_needed = XP_PER_LEVEL
-            
-            passe_plus_retour_button, passe_plus_gain_xp_button, passe_plus_reward_rects, passe_plus_arrow_left_button, passe_plus_buy_button = draw_passe_plus_menu(screen, battle_pass_level, battle_pass_xp_current_level, battle_pass_xp_needed, battle_pass_plus_claimed_rewards, jeton_poche, crown_poche, gemme_poche, used_stars_plus, passe_scroll_offset, pass_plus_purchased)
-            # Dessiner les animations de récompenses par-dessus le menu
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == STAR_UPGRADE_MENU:
-            if star_punch_timer > 0:
-                star_punch_timer -= 1
-            star_retour_button, star_clickable_rect = draw_star_upgrade_menu(
-                screen, star_rarity, star_clicks_remaining, punch_timer=star_punch_timer
-            )
-            # Dessiner les animations de récompenses par-dessus le menu
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == MENU:
-            _dq_ready = (
-                count_claimable_daily_quests(
-                    accounts[current_account_index],
-                    account_index=current_account_index,
-                )
-                if current_account_index is not None and 0 <= current_account_index < len(accounts)
-                else 0
-            )
-            jeu_button, magasin_button, poche_button, inventaire_button, passe_combat_button, jour_button, more_button, overflow_rects, defis_button = draw_menu(screen, difficulty=difficulty, last_daily_reward_date=last_daily_reward_date, login_streak=login_streak, streak_claimed_milestones=streak_claimed_milestones, overflow_open=overflow_menu_open, daily_quests_claimable=_dq_ready)
-            draw_reward_animation(screen, reward_animations)
-            gameplay_tuto.draw_menu_overlay(
-                screen,
-                jeu_button=jeu_button, magasin_button=magasin_button,
-                inventaire_button=inventaire_button, poche_button=poche_button,
-                passe_button=passe_combat_button, rewards_button=jour_button,
-                more_button=more_button, defis_button=defis_button,
-            )
-        elif current_state == GHOST_MODE and ghost_hunt is not None:
-            draw_ghost_hunt(screen, ghost_hunt)
-            if should_use_joystick(game_settings):
-                virtual_joystick.draw(screen)
-        elif current_state == PLAY_MODE_MENU:
-            if not ranked_ui_warmed:
-                warmup_ranked_ui()
-                ranked_ui_warmed = True
-            play_mode_ui_cache = draw_play_mode_menu(
-                screen,
-                unlocked_modes={
-                    key for key in MODE_UNLOCKS
-                    if is_play_mode_unlocked(accounts, current_account_index, key)
-                },
-                affordable_modes={
-                    key for key, info in MODE_UNLOCKS.items()
-                    if current_account_index is not None
-                    and jeton_poche >= info["pacoins"]
-                    and crown_poche >= info["crowns"]
-                },
-            )
-            draw_reward_animation(screen, reward_animations)
-            gameplay_tuto.draw_play_mode_overlay(screen, play_mode_ui_cache)
-        elif current_state == LOCAL_CONCOURS_SEARCH:
-            local_concours_searcher.tick()
-            if local_concours_searcher.both_ready() and local_concours_searcher.match is None:
-                local_concours_searcher.start_match(MAZES[0])
-                current_state = LOCAL_CONCOURS_GAME
-            if current_state == LOCAL_CONCOURS_GAME and local_concours_searcher.match is not None:
-                local_concours_retour_button = draw_local_match(screen, local_concours_searcher.match)
-                if should_use_joystick(game_settings):
-                    virtual_joystick.draw(screen)
-            else:
-                local_concours_ui_cache = draw_local_concours_search(
-                    screen, WINDOW_WIDTH, WINDOW_HEIGHT,
-                    pygame.time.get_ticks() - local_concours_started_at,
-                    local_concours_searcher.peer,
-                    local_concours_searcher.chosen_mode,
-                    local_concours_searcher.peer_mode,
-                )
-        elif current_state == LOCAL_CONCOURS_GAME:
-            local_concours_searcher.tick()
-            if local_concours_searcher.match is None:
-                current_state = LOCAL_CONCOURS_SEARCH
-            else:
-                local_concours_retour_button = draw_local_match(screen, local_concours_searcher.match)
-                if should_use_joystick(game_settings):
-                    virtual_joystick.draw(screen)
-        elif current_state == PERSO_MENU:
-            _perso_account = accounts[current_account_index] if current_account_index is not None and 0 <= current_account_index < len(accounts) else {}
-            perso_ui_cache = draw_perso_menu(
-                screen,
-                player_name=player_name or _perso_account.get("player_name", ""),
-                selected_avatar=selected_avatar or _perso_account.get("selected_avatar"),
-                selected_font=selected_font or _perso_account.get("selected_font"),
-                trophy_count=len(_perso_account.get("trophies", [])),
-                jeton_poche=jeton_poche,
-                crown_poche=crown_poche,
-                gemme_poche=gemme_poche,
-                ranked_stats=ranked_stats,
-                login_streak=login_streak,
-                ghosts_killed=_perso_account.get("ghosts_killed", 0),
-                character_theme=character_theme,
-                show_themes=perso_show_themes,
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == SKIN_MENU:
-            skin_menu_ui_cache = draw_skin_menu(
-                screen,
-                active_tab=skin_hub_tab,
-                selected_skin=game_character,
-                inventaire_items=inventaire_items,
-                jeton_poche=jeton_poche,
-                crown_poche=crown_poche,
-                gemme_poche=gemme_poche,
-                scroll_offset=vente_scroll_offset,
-                capacite_items=capacite_items,
-                bon_marche_ameliore=bon_marche_ameliore,
-                owned_skins=owned_skins,
-                owned_accessories=owned_accessories,
-                equipped_accessories=equipped_accessories,
-                market_search=market_search,
-                market_selected_slot=market_selected_slot,
-                market_price_p=market_price_p,
-                market_price_c=market_price_c,
-                market_price_g=market_price_g,
-                market_focus=market_focus,
-                market_listings=load_marketplace(),
-                seller_index=current_account_index,
-                seller_name=player_name or "",
-                market_scroll_left=market_scroll_left,
-                market_scroll_right=market_scroll_right,
-                seen_cosmetics=(
-                    accounts[current_account_index].get("seen_cosmetics")
-                    if current_account_index is not None and 0 <= current_account_index < len(accounts)
-                    else None
-                ),
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == SETTINGS_MENU:
-            settings_ui_cache = draw_settings_menu(
-                screen,
-                game_settings,
-                settings_binding_action,
-                layout_drag_kind=(mobile_layout_drag or {}).get("kind"),
-            )
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == MUSIC_LISTENER_MENU:
-            music_listener_ui_cache = draw_music_listener_menu(screen, music_listener_selected)
-            draw_reward_animation(screen, reward_animations)
-        elif current_state == RANKED_MENU:
-            ranked_ui_cache = draw_ranked_menu(
-                screen, ranked_stats, WINDOW_WIDTH, WINDOW_HEIGHT,
-                {"BLACK": BLACK, "WHITE": WHITE, "YELLOW": YELLOW, "RED": RED},
-                show_ranks=ranked_show_ranks,
-            )
-        elif current_state == RANKED_ARENA and arena_match is not None:
-            draw_arena_game(
-                screen, arena_match, WINDOW_WIDTH, WINDOW_HEIGHT,
-                {"BLACK": BLACK, "WHITE": WHITE, "YELLOW": YELLOW, "RED": RED, "DARK_BLUE": DARK_BLUE},
-            )
-            if should_use_joystick(game_settings):
-                virtual_joystick.draw(screen)
-        elif current_state == RANKED_RESULT_MENU and ranked_result_info:
-            ranked_result_ui_cache = draw_ranked_result(
-                screen, ranked_result_info, WINDOW_WIDTH, WINDOW_HEIGHT,
-                {"BLACK": BLACK, "WHITE": WHITE, "YELLOW": YELLOW, "RED": RED},
-            )
-        elif current_state == DAILY_QUESTS_MENU:
-            _dq_acc = (
-                accounts[current_account_index]
-                if current_account_index is not None and 0 <= current_account_index < len(accounts)
-                else {}
-            )
-            daily_quests_ui_cache = draw_daily_quests_menu(
-                screen,
-                _dq_acc,
-                _draw_page_background,
-                draw_retour_button,
-                account_index=current_account_index,
-            )
-            draw_reward_animation(screen, reward_animations)
-            _dq_claim_rects = [rect for _, rect in (daily_quests_ui_cache or {}).get("claim_buttons") or []]
-            _dq_bonus = (daily_quests_ui_cache or {}).get("bonus_button")
-            if _dq_bonus is not None:
-                _dq_claim_rects.append(_dq_bonus)
-            gameplay_tuto.draw_page_tour_overlay(screen, defis_claim_rects=_dq_claim_rects)
-        elif current_state == DAILY_REWARD_MENU:
-            daily_retour_button, daily_claim_button, _, _ = draw_rewards_menu(
-                screen, last_daily_reward_date, login_streak, streak_claimed_milestones, hector_bonus_unlocked,
-                accounts, current_account_index,
-                streak_page=rewards_streak_page,
-            )
-            draw_reward_animation(screen, reward_animations)
-            gameplay_tuto.draw_page_tour_overlay(
-                screen,
-                claim_button=daily_claim_button or REWARDS_DAILY_CLAIM,
-            )
-            
-            # Afficher la boîte de dialogue de confirmation si nécessaire
-            if delete_confirmation_step > 0 and account_to_delete is not None and account_to_delete < len(accounts):
-                draw_delete_confirmation(screen, delete_confirmation_step, accounts[account_to_delete].get('player_name', ''))
-        elif current_state == SHOP:
-            shop_retour_button, shop_gadget_button, shop_pouvoir_button, shop_objet_button, shop_capacite_button, shop_vente_button, shop_boutique_button = draw_shop(screen)
-            gameplay_tuto.draw_shop_hub_overlay(screen, {
-                "gadget": shop_gadget_button,
-                "pouvoir": shop_pouvoir_button,
-                "objet": shop_objet_button,
-                "capacite": shop_capacite_button,
-                "vente": shop_vente_button,
-                "boutique": shop_boutique_button,
-            })
-        elif current_state == SHOP_GADGET:
-            shop_gadget_retour_button, shop_explosion_button, shop_vision_x_button, shop_feu_button, shop_tir_button, shop_mort_button, shop_bombe_button, shop_piege_button, shop_tp_button, shop_portail_button, shop_mur_button = draw_shop_gadget(screen, jeton_poche, gadget_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
-            gameplay_tuto.draw_shop_page_overlay(screen, shop_gadget_retour_button)
-        elif current_state == SHOP_POUVOIR:
-            shop_pouvoir_retour_button, shop_longue_vue_button, shop_double_longue_vue_button, shop_puenteur_button, shop_bon_gout_button, shop_pas_indigestion_button, shop_glace_button, shop_skin_bleu_button, shop_skin_orange_button, shop_skin_rose_button, shop_skin_rouge_button = draw_shop_pouvoir(screen, jeton_poche, pouvoir_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
-            gameplay_tuto.draw_shop_page_overlay(screen, shop_pouvoir_retour_button)
-        elif current_state == SHOP_CAPACITE:
-            shop_capacite_retour_button, shop_bon_marche_button, shop_gadget_button, shop_piquant_button, shop_pacgum_button, shop_bonbe_button, shop_indigestion_button, shop_bon_vue_button, shop_gel_button, shop_lunette_button, shop_invincibilite_button, shop_ameliorer_button = draw_shop_capacite(screen, jeton_poche, capacite_items, crown_poche, item_description, bon_marche_ameliore)
-            gameplay_tuto.draw_shop_page_overlay(screen, shop_capacite_retour_button)
-        elif current_state == SHOP_OBJET:
-            shop_objet_retour_button, shop_piece_mythique_button, shop_grosse_armure_button, shop_armure_fer_button, shop_flamme_button, shop_givre_button, shop_infra_rouge_button, shop_bric_button, shop_coffre_fort_button, shop_coffre_tresor_button, shop_double_gadget_button = draw_shop_objet(screen, jeton_poche, objet_items, crown_poche, item_description, level, inventaire_items, bon_marche_ameliore, capacite_items)
-            gameplay_tuto.draw_shop_page_overlay(screen, shop_objet_retour_button)
-        elif current_state == DIFFICULTY:
-            retour_button, button1, button2, button3, button4 = draw_difficulty(screen)
-        elif current_state == POCHE:
-            draw_poche(screen, crown_poche, jeton_poche, gemme_poche)
-            gameplay_tuto.draw_page_tour_overlay(screen)
-        elif current_state == BOUTIQUE:
-            boutique_retour_button, boutique_exchange1_button, boutique_exchange2_button, boutique_exchange3_button = draw_boutique(screen, jeton_poche, crown_poche, gemme_poche)
-            gameplay_tuto.draw_shop_page_overlay(screen, boutique_retour_button)
-        elif current_state == VENTE:
-            vente_retour_button, vente_item_rects, vente_sell_prices = draw_vente(screen, inventaire_items, jeton_poche, crown_poche, vente_scroll_offset, capacite_items, bon_marche_ameliore)
-            gameplay_tuto.draw_shop_page_overlay(screen, vente_retour_button)
-        elif current_state == INVENTAIRE:
-            # Obtenir la position de la souris pour le tooltip
-            mouse_pos = pygame.mouse.get_pos()
-            inventaire_retour_button, inventaire_slots, inventaire_start_button, inventaire_difficulty_button = draw_inventaire(
-                screen, crown_poche, jeton_poche, pouvoir_items, inventaire_items, item_description, mouse_pos,
-                show_start_button=inventaire_before_game, difficulty=difficulty, capacite_items=capacite_items,
-                game_character=game_character, show_difficulty=(pending_play_mode != "ranked"),
-                preview_ghost=(pending_play_mode == "ghost"),
-                character_theme=resolve_character_theme(
-                    character_theme, ranked_stats,
-                    len((accounts[current_account_index].get("trophies") or []))
-                    if current_account_index is not None and 0 <= current_account_index < len(accounts) else 0,
-                ),
-                equipped_accessories=equipped_accessories,
-            )
-            # Afficher l'item sélectionné qui suit la souris
-            if selected_item is not None:
-                mouse_x, mouse_y = pygame.mouse.get_pos()
-                slot_name, item_data = selected_item
-                preview_size = 36
-                preview_rect = pygame.Rect(mouse_x - preview_size // 2, mouse_y - preview_size // 2, preview_size, preview_size)
-                pygame.draw.rect(screen, (40, 40, 55), preview_rect)
-                pygame.draw.rect(screen, WHITE, preview_rect, 2)
-                draw_item_icon(screen, item_data.get('type'), preview_rect)
-            gameplay_tuto.draw_inventaire_overlay(screen, inventaire_start_button)
-            gameplay_tuto.draw_page_tour_overlay(screen, inventaire_slots=inventaire_slots)
-        elif current_state == GAME:
-            # Dessiner le jeu
-            screen.fill(BLACK)
-            draw_maze(
-                screen, maze, ice_tiles, fire_tiles, is_adventure_mode,
-                wall_color=CREATIVE_WALL_COLOR if is_creative_mode else None,
-                floor_color=CREATIVE_FLOOR_COLOR if is_creative_mode else None,
-            )
-
-            # Périmètre d'action de la puenteur (rayon 5)
-            has_puenteur_draw = (
-                'pouvoir' in inventaire_items
-                and inventaire_items['pouvoir'].get('type') == 'puenteur'
-            )
-            if has_puenteur_draw and pacman is not None:
-                draw_puenteur_perimeter(
-                    screen, pacman.x, pacman.y,
-                    pulse=pygame.time.get_ticks() / 50.0,
-                )
-            
-            # Dessiner les pièges posés
-            for piege_pos in pieges:
-                piege_x, piege_y = piege_pos
-                piege_screen_x = piege_x * CELL_SIZE + CELL_SIZE // 2
-                piege_screen_y = piege_y * CELL_SIZE + CELL_SIZE // 2
-                
-                # Dessiner le piège (cercle brun avec dents)
-                piege_radius = 6
-                pygame.draw.circle(screen, (139, 69, 19), (piege_screen_x, piege_screen_y), piege_radius)  # Brun
-                pygame.draw.circle(screen, (101, 50, 14), (piege_screen_x, piege_screen_y), piege_radius - 1)  # Brun foncé
-                
-                # Dents/crocs autour du piège (triangles)
-                num_teeth = 6
-                for i in range(num_teeth):
-                    angle = (2 * math.pi * i) / num_teeth
-                    outer_x = piege_screen_x + (piege_radius + 2) * math.cos(angle)
-                    outer_y = piege_screen_y + (piege_radius + 2) * math.sin(angle)
-                    inner_x1 = piege_screen_x + (piege_radius - 1) * math.cos(angle)
-                    inner_y1 = piege_screen_y + (piege_radius - 1) * math.sin(angle)
-                    inner_x2 = piege_screen_x + (piege_radius - 1) * math.cos(angle + 2 * math.pi / num_teeth)
-                    inner_y2 = piege_screen_y + (piege_radius - 1) * math.sin(angle + 2 * math.pi / num_teeth)
-                    # Triangle pointant vers l'extérieur
-                    tooth_points = [
-                        (inner_x1, inner_y1),
-                        (outer_x, outer_y),
-                        (inner_x2, inner_y2)
-                    ]
-                    pygame.draw.polygon(screen, (80, 40, 10), tooth_points)  # Brun très foncé
-            
-            # Dessiner les portails
-            if portal1_pos is not None:
-                portal1_x, portal1_y = portal1_pos
-                portal1_screen_x = portal1_x * CELL_SIZE + CELL_SIZE // 2
-                portal1_screen_y = portal1_y * CELL_SIZE + CELL_SIZE // 2
-                
-                # Dessiner le portail 1 (cercle bleu avec effet de vortex)
-                portal_radius = 10
-                pygame.draw.circle(screen, (0, 100, 200), (portal1_screen_x, portal1_screen_y), portal_radius)  # Bleu
-                pygame.draw.circle(screen, (50, 150, 255), (portal1_screen_x, portal1_screen_y), portal_radius - 2)  # Bleu clair
-                
-                # Effet de vortex (cercles concentriques)
-                for i in range(3):
-                    inner_radius = portal_radius - 3 - i * 2
-                    if inner_radius > 2:
-                        pygame.draw.circle(screen, (100, 200, 255), (portal1_screen_x, portal1_screen_y), inner_radius, 1)
-                
-                # Lignes de connexion
-                for i in range(4):
-                    angle = (2 * math.pi * i) / 4 + math.pi / 4
-                    start_x = portal1_screen_x + (portal_radius - 2) * math.cos(angle)
-                    start_y = portal1_screen_y + (portal_radius - 2) * math.sin(angle)
-                    end_x = portal1_screen_x + (portal_radius + 2) * math.cos(angle)
-                    end_y = portal1_screen_y + (portal_radius + 2) * math.sin(angle)
-                    pygame.draw.line(screen, (150, 220, 255), (start_x, start_y), (end_x, end_y), 1)
-            
-            if portal2_pos is not None:
-                portal2_x, portal2_y = portal2_pos
-                portal2_screen_x = portal2_x * CELL_SIZE + CELL_SIZE // 2
-                portal2_screen_y = portal2_y * CELL_SIZE + CELL_SIZE // 2
-                
-                # Dessiner le portail 2 (cercle bleu avec effet de vortex)
-                portal_radius = 10
-                pygame.draw.circle(screen, (0, 100, 200), (portal2_screen_x, portal2_screen_y), portal_radius)  # Bleu
-                pygame.draw.circle(screen, (50, 150, 255), (portal2_screen_x, portal2_screen_y), portal_radius - 2)  # Bleu clair
-                
-                # Effet de vortex (cercles concentriques)
-                for i in range(3):
-                    inner_radius = portal_radius - 3 - i * 2
-                    if inner_radius > 2:
-                        pygame.draw.circle(screen, (100, 200, 255), (portal2_screen_x, portal2_screen_y), inner_radius, 1)
-                
-                # Lignes de connexion
-                for i in range(4):
-                    angle = (2 * math.pi * i) / 4 + math.pi / 4
-                    start_x = portal2_screen_x + (portal_radius - 2) * math.cos(angle)
-                    start_y = portal2_screen_y + (portal_radius - 2) * math.sin(angle)
-                    end_x = portal2_screen_x + (portal_radius + 2) * math.cos(angle)
-                    end_y = portal2_screen_y + (portal_radius + 2) * math.sin(angle)
-                    pygame.draw.line(screen, (150, 220, 255), (start_x, start_y), (end_x, end_y), 1)
-
-            # Téléporteurs créatifs (monde = cercles, joueur = carrés)
-            if is_creative_mode:
-                for pair in creative_teleports:
-                    color = tuple(pair.get('color', (180, 70, 255))[:3])
-                    for key in ('a', 'b'):
-                        pos = pair.get(key)
-                        if not pos:
-                            continue
-                        tx, ty = int(pos[0]), int(pos[1])
-                        sx = tx * CELL_SIZE + CELL_SIZE // 2
-                        sy = ty * CELL_SIZE + CELL_SIZE // 2
-                        pygame.draw.circle(screen, color, (sx, sy), 9)
-                        pygame.draw.circle(screen, WHITE, (sx, sy), 9, 2)
-                        pygame.draw.circle(screen, color, (sx, sy), 4)
-                for pair in creative_player_teleports:
-                    color = tuple(pair.get('color', (180, 70, 255))[:3])
-                    for key in ('a', 'b'):
-                        pos = pair.get(key)
-                        if not pos:
-                            continue
-                        tx, ty = int(pos[0]), int(pos[1])
-                        sx = tx * CELL_SIZE + CELL_SIZE // 2
-                        sy = ty * CELL_SIZE + CELL_SIZE // 2
-                        rect = pygame.Rect(sx - 8, sy - 8, 16, 16)
-                        pygame.draw.rect(screen, color, rect, border_radius=3)
-                        pygame.draw.rect(screen, WHITE, rect, 2, border_radius=3)
-
-            if death_anim is not None:
-                draw_pacman_death_animation(screen, death_anim)
-                for ghost in ghosts:
-                    ghost.draw(screen)
-            elif not game_over and not won and not level_transition and respawn_timer == 0:
-                # Dessiner la bombe téléguidée si elle est active
-                if bombe_active:
-                    # Calculer la position à l'écran de la bombe
-                    bombe_screen_x = bombe_x * CELL_SIZE + CELL_SIZE // 2
-                    bombe_screen_y = bombe_y * CELL_SIZE + CELL_SIZE // 2
-                    
-                    # Dessiner la bombe (cercle noir avec mèche)
-                    bombe_radius = 8
-                    pygame.draw.circle(screen, BLACK, (bombe_screen_x, bombe_screen_y), bombe_radius)
-                    
-                    # Reflet sur la bombe (petit cercle gris)
-                    pygame.draw.circle(screen, (100, 100, 100), (bombe_screen_x - 2, bombe_screen_y - 2), 3)
-                    
-                    # Mèche (ligne brune)
-                    mèche_start = (bombe_screen_x, bombe_screen_y - bombe_radius)
-                    mèche_end = (bombe_screen_x, bombe_screen_y - bombe_radius - 4)
-                    pygame.draw.line(screen, (139, 69, 19), mèche_start, mèche_end, 2)
-                    
-                    # Flamme sur la mèche (petit triangle orange)
-                    flame_points = [
-                        (bombe_screen_x, bombe_screen_y - bombe_radius - 4),
-                        (bombe_screen_x - 2, bombe_screen_y - bombe_radius - 6),
-                        (bombe_screen_x + 2, bombe_screen_y - bombe_radius - 6)
-                    ]
-                    pygame.draw.polygon(screen, (255, 140, 0), flame_points)
-                    
-                    # Afficher le temps restant (en secondes)
-                    font_bombe = pygame.font.Font(None, 20)
-                    time_left = max(0, (bombe_timer + 9) // 10)  # Arrondir vers le haut et afficher en secondes
-                    time_text = font_bombe.render(str(time_left), True, WHITE)
-                    time_text_rect = time_text.get_rect(center=(bombe_screen_x, bombe_screen_y + bombe_radius + 10))
-                    screen.blit(time_text, time_text_rect)
-                
-                # Dessiner Pacman avec effet de clignotement si invincible et couronne si on en a une
-                # La longue vue ou double longue vue est équipée seulement si elle est dans le slot "pouvoir"
-                has_longue_vue = ('pouvoir' in inventaire_items and 
-                                 (inventaire_items['pouvoir'].get('type') == 'longue vue' or 
-                                  inventaire_items['pouvoir'].get('type') == 'double longue vue'))
-                is_double_longue_vue = ('pouvoir' in inventaire_items and 
-                                       inventaire_items['pouvoir'].get('type') == 'double longue vue')
-                # Vérifier si les skins sont équipés dans le slot "pouvoir"
-                has_skin_bleu_draw = ('pouvoir' in inventaire_items and 
-                                      inventaire_items['pouvoir'].get('type') == 'skin bleu')
-                has_skin_orange_draw = ('pouvoir' in inventaire_items and 
-                                        inventaire_items['pouvoir'].get('type') == 'skin orange')
-                has_skin_rose_draw = ('pouvoir' in inventaire_items and 
-                                      inventaire_items['pouvoir'].get('type') == 'skin rose')
-                has_skin_rouge_draw = ('pouvoir' in inventaire_items and 
-                                       inventaire_items['pouvoir'].get('type') == 'skin rouge')
-                # Dessiner Pacman seulement si la bombe n'est pas active (ou toujours le dessiner mais peut-être grisé)
-                _trophy_n = 0
-                if current_account_index is not None and 0 <= current_account_index < len(accounts):
-                    _trophy_n = len(accounts[current_account_index].get("trophies") or [])
-                _draw_theme = resolve_character_theme(character_theme, ranked_stats, _trophy_n)
-                if not bombe_active:
-                    pacman.draw(screen, invincible=(invincibility_timer != 0 or super_vie_active), has_crown=(crown_timer > 0), has_longue_vue=has_longue_vue, has_indigestion=has_indigestion, is_double_longue_vue=is_double_longue_vue, is_rainbow_critique=is_rainbow_critique, has_skin_bleu=has_skin_bleu_draw, has_skin_orange=has_skin_orange_draw, has_skin_rose=has_skin_rose_draw, has_skin_rouge=has_skin_rouge_draw, super_vie_active=super_vie_active, game_character_id=game_character, accessories=equipped_accessories, character_theme=_draw_theme)
-                else:
-                    # Dessiner Pacman mais grisé/frozen quand la bombe est active
-                    pacman.draw(screen, invincible=(invincibility_timer != 0 or super_vie_active), has_crown=(crown_timer > 0), has_longue_vue=has_longue_vue, has_indigestion=has_indigestion, is_double_longue_vue=is_double_longue_vue, is_rainbow_critique=is_rainbow_critique, has_skin_bleu=has_skin_bleu_draw, has_skin_orange=has_skin_orange_draw, has_skin_rose=has_skin_rose_draw, has_skin_rouge=has_skin_rouge_draw, super_vie_active=super_vie_active, game_character_id=game_character, accessories=equipped_accessories, character_theme=_draw_theme)
-                for ghost in ghosts:
-                    ghost.draw(screen)
-                # FX orbe (explosion + éclairs)
-                for fx in orbe_fx[:]:
-                    if fx.get("kind") == "zap":
-                        draw_lightning_bolt(screen, fx)
-                    else:
-                        draw_orbe_explosion(screen, fx)
-                blast_score, blast_crowns, blast_kills = tick_orbe_blasts(orbe_fx, ghosts)
-                if blast_score:
-                    score += blast_score
-                if blast_crowns:
-                    crown_count += blast_crowns
-                    crown_timer = 30
-                    last_ghost_time = 100
-                    run_ghosts_killed += blast_kills
-                    vulnerable_ghosts_eaten_this_game += blast_kills
-                    if blast_kills:
-                        progress_daily_quest("eat_ghosts", blast_kills, save_now=True)
-                # FX Tir (projectile à travers les murs ; mort à l'impact seulement)
-                for fx in tir_fx:
-                    draw_tir_shot(screen, fx)
-                score += update_tir_fx(tir_fx, ghosts)
-            
-            font = get_game_font(36)
-            jeton_text = font.render(f"Jetons: {jeton_count}", True, (255, 192, 203))  # Rose
-            screen.blit(jeton_text, (10, 10))
-            
-            level_text = font.render(f"Niveau: {level}", True, WHITE)
-            screen.blit(level_text, (10, 50))
-            
-            # Afficher le compteur de couronnes
-            crown_count_text = font.render(f"Couronnes: {crown_count}", True, (255, 215, 0))  # Or
-            screen.blit(crown_count_text, (10, 90))
-            
-            # Afficher les vies sous forme de cœurs dessinés (pas le glyphe ♥ → rectangle)
-            draw_lives_hearts(screen, lives, x=10, y=130, size=18, gap=6)
-            
-            if is_ranked_mode:
-                font_ranked_hud = pygame.font.Font(None, 28)
-                bot_hud = font_ranked_hud.render(f"Classé vs {get_bot_name(ranked_stats['lp'])}", True, (200, 150, 255))
-                screen.blit(bot_hud, (10, 168))
-                tier_hud = font_ranked_hud.render(get_tier_info(ranked_stats["lp"])["label"], True, get_tier_info(ranked_stats["lp"])["color"])
-                screen.blit(tier_hud, (10, 198))
-            
-            # Bouton retour
-            font_button = pygame.font.Font(None, 36)
-            game_retour_button = draw_retour_button(screen, right=True, mouse_pos=pygame.mouse.get_pos())
-            _mobile_layout = layout_from_settings(game_settings) if should_use_joystick(game_settings) else None
-            game_gadget_button = draw_game_gadget_button(
-                screen,
-                inventaire_items,
-                gadget_cooldown=gadget_cooldown,
-                mort_cooldown=mort_cooldown,
-                bombe_cooldown=bombe_cooldown,
-                gadget_cooldown_max=gadget_cooldown_max,
-                mort_cooldown_max=mort_cooldown_max,
-                bombe_cooldown_max=bombe_cooldown_max,
-                mouse_pos=pygame.mouse.get_pos(),
-                layout=_mobile_layout,
-            )
-            if should_use_joystick(game_settings):
-                virtual_joystick.draw(screen)
-            
-            # Message de transition entre niveaux
-            if level_transition and not won:
-                if is_creative_mode:
-                    transition_text = font.render(f"ÉTAGE {level} !", True, YELLOW)
-                else:
-                    transition_text = font.render(f"NIVEAU {level}", True, YELLOW)
-                text_rect = transition_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2))
-                screen.blit(transition_text, text_rect)
-            
-            # Afficher les coordonnées de la map en mode multi-map
-            if is_multi_map_mode:
-                map_info_text = font.render(f"Map: {map_x + 1},{map_y + 1}/4x4", True, YELLOW)
-                screen.blit(map_info_text, (10, 170))
-            
-            # Message de perte de vie
-            if respawn_timer > 0:
-                lives_lost_text = font.render(f"Vie perdue ! Vies restantes : {lives}", True, RED)
-                text_rect = lives_lost_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2 - 20))
-                screen.blit(lives_lost_text, text_rect)
-                restart_text = font.render("Clic droit pour relancer", True, WHITE)
-
-
-
-                
-
-                restart_rect = restart_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2 + 20))
-                screen.blit(restart_text, restart_rect)
-            
-            if game_over:
-                game_over_text = font.render("GAME OVER - Clic droit", True, RED)
-                text_rect = game_over_text.get_rect(center=(WINDOW_WIDTH//2, WINDOW_HEIGHT//2))
-                screen.blit(game_over_text, text_rect)
-            
-            if won:
-                # Remplace la map par le fond "font" du menu de choix des comptes
-                _draw_page_background(screen, "start")
-                won_text = render_fitted_name(
-                    "Vous avez gagné !", YELLOW,
-                    max_width=WINDOW_WIDTH - 24, max_size=48, min_size=20,
-                )
-                text_rect = won_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
-                screen.blit(won_text, text_rect)
-                # Garder le bouton retour visible par-dessus
-                if game_retour_button is not None:
-                    draw_retour_button(screen, game_retour_button)
-
-            # Messages en jeu (ÉCLAIR, etc.)
-            draw_reward_animation(screen, reward_animations)
-            # Tutoriel interactif au doigt en partie (Niveau 1)
-            gameplay_tuto.draw_game_overlay(
-                screen, maze=maze, pacman=pacman, ghosts=ghosts, lives=lives, retour_button=game_retour_button
-            )
+        if current_state == GAME:
+            set_frame_alpha(min(1.0, game_logic_accum / float(logic_step_ms(level))))
+        else:
+            set_frame_alpha(1.0)
+        _draw = ScreenFrame()
+        _draw.current_state = current_state
+        _draw.START_MENU = START_MENU
+        _draw.clear_reward_animations = clear_reward_animations
+        _draw.reward_animations = reward_animations
+        _draw.achievement_toasts = achievement_toasts
+        _draw.accounts = accounts
+        _draw.is_playable_account = is_playable_account
+        _draw.can_create_account = can_create_account
+        _draw.account_tuto_focus = account_tuto_focus
+        _draw._start_menu_metrics = _start_menu_metrics
+        _draw.WINDOW_HEIGHT = WINDOW_HEIGHT
+        _draw.draw_start_menu = draw_start_menu
+        _draw.screen = screen
+        _draw.current_account_index = current_account_index
+        _draw.draw_account_tuto_button = draw_account_tuto_button
+        _draw.draw_mobile_mode_button = draw_mobile_mode_button
+        _draw.game_settings = game_settings
+        _draw.draw_enter_account_guide = draw_enter_account_guide
+        _draw.draw_first_account_guide = draw_first_account_guide
+        _draw.draw_tutorial_finger = draw_tutorial_finger
+        _draw.draw_start_account_hint = draw_start_account_hint
+        _draw.account_long_press_index = account_long_press_index
+        _draw.MENU = MENU
+        _draw.draw_delete_confirmation = draw_delete_confirmation
+        _draw.account_tuto_on = account_tuto_on
+        _draw.start_menu_scroll_offset = start_menu_scroll_offset
+        _draw.start_plus_button = start_plus_button
+        _draw.start_profile_rects = start_profile_rects
+        _draw.start_menu_total_height = start_menu_total_height
+        _draw.start_tuto_button = start_tuto_button
+        _draw.start_mobile_button = start_mobile_button
+        _draw.account_long_press_timer = account_long_press_timer
+        _draw.mouse_button_down = mouse_button_down
+        _draw.delete_confirmation_step = delete_confirmation_step
+        _draw.account_to_delete = account_to_delete
+        _draw.SKILL_TREE_MENU = SKILL_TREE_MENU
+        _draw.draw_skill_tree_menu = draw_skill_tree_menu
+        _draw.SURVIE_SKILL_TREE_MENU = SURVIE_SKILL_TREE_MENU
+        _draw.draw_survie_skill_tree_menu = draw_survie_skill_tree_menu
+        _draw.EQUIPEMENT_SKILL_TREE_MENU = EQUIPEMENT_SKILL_TREE_MENU
+        _draw.draw_equipement_skill_tree_menu = draw_equipement_skill_tree_menu
+        _draw.draw_reward_animation = draw_reward_animation
+        _draw.equipement_trophy_rects = equipement_trophy_rects
+        _draw.SECRET_SKILL_TREE_MENU = SECRET_SKILL_TREE_MENU
+        _draw.draw_secret_skill_tree_menu = draw_secret_skill_tree_menu
+        _draw.login_streak = login_streak
+        _draw.secret_skill_tree_retour_button = secret_skill_tree_retour_button
+        _draw.CREATIVE_MENU = CREATIVE_MENU
+        _draw.draw_creative_menu = draw_creative_menu
+        _draw.creative_menu_ui_cache = creative_menu_ui_cache
+        _draw.CREATIVE_EDIT_SELECT_PAGE = CREATIVE_EDIT_SELECT_PAGE
+        _draw.draw_creative_edit_select_page = draw_creative_edit_select_page
+        _draw.creative_edit_map_names = creative_edit_map_names
+        _draw.creative_edit_map_scroll = creative_edit_map_scroll
+        _draw.creative_map_manage_mode = creative_map_manage_mode
+        _draw.creative_map_manage_name = creative_map_manage_name
+        _draw.get_published_map_stats = get_published_map_stats
+        _draw.draw_creative_map_manage_dialog = draw_creative_map_manage_dialog
+        _draw.creative_map_rename_text = creative_map_rename_text
+        _draw.creative_edit_select_ui_cache = creative_edit_select_ui_cache
+        _draw.creative_map_manage_ui_cache = creative_map_manage_ui_cache
+        _draw.CREATIVE_DOWNLOAD_PAGE = CREATIVE_DOWNLOAD_PAGE
+        _draw.list_published_creative_maps = list_published_creative_maps
+        _draw.draw_creative_download_page = draw_creative_download_page
+        _draw.creative_download_status = creative_download_status
+        _draw.creative_download_scroll = creative_download_scroll
+        _draw.creative_download_filter_author = creative_download_filter_author
+        _draw.creative_download_search = creative_download_search
+        _draw.creative_download_search_focus = creative_download_search_focus
+        _draw.creative_published_maps = creative_published_maps
+        _draw.creative_download_ui_cache = creative_download_ui_cache
+        _draw.CREATIVE_PLAY_MAP_PAGE = CREATIVE_PLAY_MAP_PAGE
+        _draw.list_community_creative_level_entries = list_community_creative_level_entries
+        _draw.draw_creative_play_map_page = draw_creative_play_map_page
+        _draw.creative_play_map_scroll = creative_play_map_scroll
+        _draw.creative_play_map_entries = creative_play_map_entries
+        _draw.creative_play_map_ui_cache = creative_play_map_ui_cache
+        _draw.CREATIVE_EDITOR = CREATIVE_EDITOR
+        _draw.draw_creative_editor = draw_creative_editor
+        _draw.creative_maze = creative_maze
+        _draw.creative_editor_tool = creative_editor_tool
+        _draw.creative_ghosts = creative_ghosts
+        _draw.creative_spawn = creative_spawn
+        _draw.creative_tools_panel_open = creative_tools_panel_open
+        _draw.creative_levels_panel_open = creative_levels_panel_open
+        _draw.creative_floors = creative_floors
+        _draw.creative_floor_index = creative_floor_index
+        _draw.creative_levels_scroll = creative_levels_scroll
+        _draw.creative_reset_confirm = creative_reset_confirm
+        _draw.draw_creative_reset_confirm_dialog = draw_creative_reset_confirm_dialog
+        _draw.creative_reset_ui_cache = creative_reset_ui_cache
+        _draw.CREATIVE_SAVE_NAME = CREATIVE_SAVE_NAME
+        _draw.draw_creative_save_name_page = draw_creative_save_name_page
+        _draw.creative_save_name_text = creative_save_name_text
+        _draw.creative_save_name_active = creative_save_name_active
+        _draw.creative_save_confirm_button = creative_save_confirm_button
+        _draw.CREATIVE_PARTIE_PAGE = CREATIVE_PARTIE_PAGE
+        _draw.draw_creative_partie_page = draw_creative_partie_page
+        _draw.creative_partie_available = creative_partie_available
+        _draw.creative_partie_playlist = creative_partie_playlist
+        _draw.creative_partie_scroll = creative_partie_scroll
+        _draw.creative_partie_play_button = creative_partie_play_button
+        _draw.creative_partie_available_buttons = creative_partie_available_buttons
+        _draw.creative_partie_playlist_buttons = creative_partie_playlist_buttons
+        _draw.creative_partie_content_h = creative_partie_content_h
+        _draw.creative_partie_clip_h = creative_partie_clip_h
+        _draw.SPRITE_PAGE = SPRITE_PAGE
+        _draw.draw_sprite_blank_page = draw_sprite_blank_page
+        _draw.sprite_scroll_offset = sprite_scroll_offset
+        _draw.sprite_pacman_button = sprite_pacman_button
+        _draw.sprite_ghost_buttons = sprite_ghost_buttons
+        _draw.sprite_content_height = sprite_content_height
+        _draw.sprite_world_stats_button = sprite_world_stats_button
+        _draw.sprite_movement_buttons = sprite_movement_buttons
+        _draw.sprite_content_clip_h = sprite_content_clip_h
+        _draw.WORLD_STATS_PAGE = WORLD_STATS_PAGE
+        _draw.draw_world_stats_blank_page = draw_world_stats_blank_page
+        _draw.world_stats_selected_tool = world_stats_selected_tool
+        _draw.creative_teleports = creative_teleports
+        _draw.creative_gravity = creative_gravity
+        _draw.gravity_force_text = gravity_force_text
+        _draw.gravity_interval_text = gravity_interval_text
+        _draw.gravity_input_focus = gravity_input_focus
+        _draw.world_stats_teleport_button = world_stats_teleport_button
+        _draw.world_stats_gravity_button = world_stats_gravity_button
+        _draw.world_stats_force_input = world_stats_force_input
+        _draw.world_stats_interval_input = world_stats_interval_input
+        _draw.world_stats_axis_h_button = world_stats_axis_h_button
+        _draw.world_stats_axis_v_button = world_stats_axis_v_button
+        _draw.PLAYER_STATS_PAGE = PLAYER_STATS_PAGE
+        _draw.draw_player_stats_blank_page = draw_player_stats_blank_page
+        _draw.player_stats_selected_tool = player_stats_selected_tool
+        _draw.creative_player_teleports = creative_player_teleports
+        _draw.creative_player_gravity = creative_player_gravity
+        _draw.player_gravity_force_text = player_gravity_force_text
+        _draw.player_gravity_interval_text = player_gravity_interval_text
+        _draw.player_gravity_input_focus = player_gravity_input_focus
+        _draw.player_immortality_text = player_immortality_text
+        _draw.player_immortality_focus = player_immortality_focus
+        _draw.player_stats_teleport_button = player_stats_teleport_button
+        _draw.player_stats_gravity_button = player_stats_gravity_button
+        _draw.player_stats_force_input = player_stats_force_input
+        _draw.player_stats_interval_input = player_stats_interval_input
+        _draw.player_stats_axis_h_button = player_stats_axis_h_button
+        _draw.player_stats_axis_v_button = player_stats_axis_v_button
+        _draw.player_stats_immortality_button = player_stats_immortality_button
+        _draw.player_stats_immortality_input = player_stats_immortality_input
+        _draw.SPRITE_DETAIL_PAGE = SPRITE_DETAIL_PAGE
+        _draw.draw_sprite_detail_blank_page = draw_sprite_detail_blank_page
+        _draw.sprite_selected_kind = sprite_selected_kind
+        _draw.sprite_selected_index = sprite_selected_index
+        _draw.sprite_detail_base_button = sprite_detail_base_button
+        _draw.sprite_detail_perso_button = sprite_detail_perso_button
+        _draw.GHOST_MOVEMENT_PAGE = GHOST_MOVEMENT_PAGE
+        _draw.ghost_ai_mode_for_color = ghost_ai_mode_for_color
+        _draw.sprite_movement_color = sprite_movement_color
+        _draw.draw_ghost_movement_page = draw_ghost_movement_page
+        _draw.ghost_movement_mode_buttons = ghost_movement_mode_buttons
+        _draw.GHOST_PATH_PAGE = GHOST_PATH_PAGE
+        _draw.draw_ghost_path_page = draw_ghost_path_page
+        _draw.ghost_path_draft = ghost_path_draft
+        _draw.ghost_path_clear_button = ghost_path_clear_button
+        _draw.CUSTOMIZATION_MENU = CUSTOMIZATION_MENU
+        _draw.draw_customization_menu = draw_customization_menu
+        _draw.player_name = player_name
+        _draw.selected_avatar = selected_avatar
+        _draw.selected_font = selected_font
+        _draw.editing_profile = editing_profile
+        _draw.creating_new_account = creating_new_account
+        _draw.draw_new_account_font_guide = draw_new_account_font_guide
+        _draw.draw_choice_button_guide = draw_choice_button_guide
+        _draw.NAME_MENU = NAME_MENU
+        _draw.draw_name_menu = draw_name_menu
+        _draw.name_input_active = name_input_active
+        _draw.draw_name_field_guide = draw_name_field_guide
+        _draw.FONT_MENU = FONT_MENU
+        _draw.pending_all_fonts_unlocked = pending_all_fonts_unlocked
+        _draw.apply_cosmetic_unlock_reconciliation = apply_cosmetic_unlock_reconciliation
+        _draw.save_accounts_data = save_accounts_data
+        _draw.is_font_unlocked = is_font_unlocked
+        _draw.draw_font_menu = draw_font_menu
+        _draw.draw_font_tile_guide = draw_font_tile_guide
+        _draw.pending_font = pending_font
+        _draw.font_valider_button = font_valider_button
+        _draw.font_unlock_all_button = font_unlock_all_button
+        _draw.AVATAR_MENU = AVATAR_MENU
+        _draw.pending_all_avatars_unlocked = pending_all_avatars_unlocked
+        _draw.is_avatar_unlocked = is_avatar_unlocked
+        _draw.draw_avatar_menu = draw_avatar_menu
+        _draw.draw_avatar_tile_guide = draw_avatar_tile_guide
+        _draw.pending_avatar = pending_avatar
+        _draw.avatar_valider_button = avatar_valider_button
+        _draw.avatar_unlock_all_button = avatar_unlock_all_button
+        _draw.PASSE_MENU = PASSE_MENU
+        _draw.sync_runtime_battle_pass_month = sync_runtime_battle_pass_month
+        _draw.auto_save_account_data = auto_save_account_data
+        _draw.pouvoir_items = pouvoir_items
+        _draw.gadget_items = gadget_items
+        _draw.objet_items = objet_items
+        _draw.capacite_items = capacite_items
+        _draw.inventaire_items = inventaire_items
+        _draw.jeton_poche = jeton_poche
+        _draw.crown_poche = crown_poche
+        _draw.bon_marche_ameliore = bon_marche_ameliore
+        _draw.gemme_poche = gemme_poche
+        _draw.last_daily_reward_date = last_daily_reward_date
+        _draw.last_login_date = last_login_date
+        _draw.streak_claimed_milestones = streak_claimed_milestones
+        _draw.all_battle_pass_rewards_claimed = all_battle_pass_rewards_claimed
+        _draw.draw_passe_menu = draw_passe_menu
+        _draw.passe_scroll_offset = passe_scroll_offset
+        _draw.battle_pass_xp = battle_pass_xp
+        _draw.battle_pass_claimed_rewards = battle_pass_claimed_rewards
+        _draw.used_stars = used_stars
+        _draw.battle_pass_plus_claimed_rewards = battle_pass_plus_claimed_rewards
+        _draw.used_stars_plus = used_stars_plus
+        _draw.pass_plus_purchased = pass_plus_purchased
+        _draw.passe_gain_xp_button = passe_gain_xp_button
+        _draw.PASSE_PLUS_MENU = PASSE_PLUS_MENU
+        _draw.draw_passe_plus_menu = draw_passe_plus_menu
+        _draw.STAR_UPGRADE_MENU = STAR_UPGRADE_MENU
+        _draw.draw_star_upgrade_menu = draw_star_upgrade_menu
+        _draw.star_rarity = star_rarity
+        _draw.star_clicks_remaining = star_clicks_remaining
+        _draw.star_punch_timer = star_punch_timer
+        _draw.count_claimable_daily_quests = count_claimable_daily_quests
+        _draw.draw_menu = draw_menu
+        _draw.difficulty = difficulty
+        _draw.overflow_menu_open = overflow_menu_open
+        _draw.gameplay_tuto = gameplay_tuto
+        _draw.defis_button = defis_button
+        _draw.GHOST_MODE = GHOST_MODE
+        _draw.ghost_hunt = ghost_hunt
+        _draw.draw_ghost_hunt = draw_ghost_hunt
+        _draw.should_use_joystick = should_use_joystick
+        _draw.virtual_joystick = virtual_joystick
+        _draw.PLAY_MODE_MENU = PLAY_MODE_MENU
+        _draw.warmup_ranked_ui = warmup_ranked_ui
+        _draw.draw_play_mode_menu = draw_play_mode_menu
+        _draw.MODE_UNLOCKS = MODE_UNLOCKS
+        _draw.is_play_mode_unlocked = is_play_mode_unlocked
+        _draw.ranked_ui_warmed = ranked_ui_warmed
+        _draw.play_mode_ui_cache = play_mode_ui_cache
+        _draw.LOCAL_CONCOURS_SEARCH = LOCAL_CONCOURS_SEARCH
+        _draw.local_concours_searcher = local_concours_searcher
+        _draw.MAZES = MAZES
+        _draw.LOCAL_CONCOURS_GAME = LOCAL_CONCOURS_GAME
+        _draw.draw_local_match = draw_local_match
+        _draw.draw_local_concours_search = draw_local_concours_search
+        _draw.WINDOW_WIDTH = WINDOW_WIDTH
+        _draw.pygame = pygame
+        _draw.local_concours_started_at = local_concours_started_at
+        _draw.local_concours_retour_button = local_concours_retour_button
+        _draw.local_concours_ui_cache = local_concours_ui_cache
+        _draw.PERSO_MENU = PERSO_MENU
+        _draw.draw_perso_menu = draw_perso_menu
+        _draw.ranked_stats = ranked_stats
+        _draw.character_theme = character_theme
+        _draw.perso_show_themes = perso_show_themes
+        _draw.perso_ui_cache = perso_ui_cache
+        _draw.SKIN_MENU = SKIN_MENU
+        _draw.draw_skin_menu = draw_skin_menu
+        _draw.skin_hub_tab = skin_hub_tab
+        _draw.game_character = game_character
+        _draw.vente_scroll_offset = vente_scroll_offset
+        _draw.owned_skins = owned_skins
+        _draw.owned_accessories = owned_accessories
+        _draw.equipped_accessories = equipped_accessories
+        _draw.market_search = market_search
+        _draw.market_selected_slot = market_selected_slot
+        _draw.market_price_p = market_price_p
+        _draw.market_price_c = market_price_c
+        _draw.market_price_g = market_price_g
+        _draw.market_focus = market_focus
+        _draw.load_marketplace = load_marketplace
+        _draw.market_scroll_left = market_scroll_left
+        _draw.market_scroll_right = market_scroll_right
+        _draw.skin_menu_ui_cache = skin_menu_ui_cache
+        _draw.SETTINGS_MENU = SETTINGS_MENU
+        _draw.draw_settings_menu = draw_settings_menu
+        _draw.settings_binding_action = settings_binding_action
+        _draw.mobile_layout_drag = mobile_layout_drag
+        _draw.settings_ui_cache = settings_ui_cache
+        _draw.MUSIC_LISTENER_MENU = MUSIC_LISTENER_MENU
+        _draw.draw_music_listener_menu = draw_music_listener_menu
+        _draw.music_listener_selected = music_listener_selected
+        _draw.music_listener_ui_cache = music_listener_ui_cache
+        _draw.RANKED_MENU = RANKED_MENU
+        _draw.draw_ranked_menu = draw_ranked_menu
+        _draw.BLACK = BLACK
+        _draw.WHITE = WHITE
+        _draw.YELLOW = YELLOW
+        _draw.RED = RED
+        _draw.ranked_show_ranks = ranked_show_ranks
+        _draw.ranked_ui_cache = ranked_ui_cache
+        _draw.RANKED_ARENA = RANKED_ARENA
+        _draw.arena_match = arena_match
+        _draw.draw_arena_game = draw_arena_game
+        _draw.DARK_BLUE = DARK_BLUE
+        _draw.RANKED_RESULT_MENU = RANKED_RESULT_MENU
+        _draw.ranked_result_info = ranked_result_info
+        _draw.draw_ranked_result = draw_ranked_result
+        _draw.ranked_result_ui_cache = ranked_result_ui_cache
+        _draw.DAILY_QUESTS_MENU = DAILY_QUESTS_MENU
+        _draw.draw_daily_quests_menu = draw_daily_quests_menu
+        _draw._draw_page_background = _draw_page_background
+        _draw.draw_retour_button = draw_retour_button
+        _draw.daily_quests_ui_cache = daily_quests_ui_cache
+        _draw.DAILY_REWARD_MENU = DAILY_REWARD_MENU
+        _draw.draw_rewards_menu = draw_rewards_menu
+        _draw.hector_bonus_unlocked = hector_bonus_unlocked
+        _draw.rewards_streak_page = rewards_streak_page
+        _draw.REWARDS_DAILY_CLAIM = REWARDS_DAILY_CLAIM
+        _draw.SHOP = SHOP
+        _draw.draw_shop = draw_shop
+        _draw.shop_retour_button = shop_retour_button
+        _draw.shop_gadget_button = shop_gadget_button
+        _draw.shop_pouvoir_button = shop_pouvoir_button
+        _draw.shop_objet_button = shop_objet_button
+        _draw.shop_capacite_button = shop_capacite_button
+        _draw.shop_vente_button = shop_vente_button
+        _draw.shop_boutique_button = shop_boutique_button
+        _draw.SHOP_GADGET = SHOP_GADGET
+        _draw.draw_shop_gadget = draw_shop_gadget
+        _draw.item_description = item_description
+        _draw.level = level
+        _draw.shop_gadget_retour_button = shop_gadget_retour_button
+        _draw.shop_explosion_button = shop_explosion_button
+        _draw.shop_vision_x_button = shop_vision_x_button
+        _draw.shop_feu_button = shop_feu_button
+        _draw.shop_tir_button = shop_tir_button
+        _draw.shop_mort_button = shop_mort_button
+        _draw.shop_bombe_button = shop_bombe_button
+        _draw.shop_piege_button = shop_piege_button
+        _draw.shop_tp_button = shop_tp_button
+        _draw.shop_portail_button = shop_portail_button
+        _draw.shop_mur_button = shop_mur_button
+        _draw.SHOP_POUVOIR = SHOP_POUVOIR
+        _draw.draw_shop_pouvoir = draw_shop_pouvoir
+        _draw.shop_pouvoir_retour_button = shop_pouvoir_retour_button
+        _draw.shop_longue_vue_button = shop_longue_vue_button
+        _draw.shop_double_longue_vue_button = shop_double_longue_vue_button
+        _draw.shop_puenteur_button = shop_puenteur_button
+        _draw.shop_bon_gout_button = shop_bon_gout_button
+        _draw.shop_pas_indigestion_button = shop_pas_indigestion_button
+        _draw.shop_glace_button = shop_glace_button
+        _draw.shop_skin_bleu_button = shop_skin_bleu_button
+        _draw.shop_skin_orange_button = shop_skin_orange_button
+        _draw.shop_skin_rose_button = shop_skin_rose_button
+        _draw.shop_skin_rouge_button = shop_skin_rouge_button
+        _draw.SHOP_CAPACITE = SHOP_CAPACITE
+        _draw.draw_shop_capacite = draw_shop_capacite
+        _draw.shop_capacite_retour_button = shop_capacite_retour_button
+        _draw.shop_bon_marche_button = shop_bon_marche_button
+        _draw.shop_piquant_button = shop_piquant_button
+        _draw.shop_pacgum_button = shop_pacgum_button
+        _draw.shop_bonbe_button = shop_bonbe_button
+        _draw.shop_indigestion_button = shop_indigestion_button
+        _draw.shop_bon_vue_button = shop_bon_vue_button
+        _draw.shop_gel_button = shop_gel_button
+        _draw.shop_lunette_button = shop_lunette_button
+        _draw.shop_invincibilite_button = shop_invincibilite_button
+        _draw.shop_ameliorer_button = shop_ameliorer_button
+        _draw.SHOP_OBJET = SHOP_OBJET
+        _draw.draw_shop_objet = draw_shop_objet
+        _draw.shop_objet_retour_button = shop_objet_retour_button
+        _draw.shop_piece_mythique_button = shop_piece_mythique_button
+        _draw.shop_grosse_armure_button = shop_grosse_armure_button
+        _draw.shop_armure_fer_button = shop_armure_fer_button
+        _draw.shop_flamme_button = shop_flamme_button
+        _draw.shop_givre_button = shop_givre_button
+        _draw.shop_infra_rouge_button = shop_infra_rouge_button
+        _draw.shop_bric_button = shop_bric_button
+        _draw.shop_coffre_fort_button = shop_coffre_fort_button
+        _draw.shop_coffre_tresor_button = shop_coffre_tresor_button
+        _draw.shop_double_gadget_button = shop_double_gadget_button
+        _draw.DIFFICULTY = DIFFICULTY
+        _draw.draw_difficulty = draw_difficulty
+        _draw.retour_button = retour_button
+        _draw.button1 = button1
+        _draw.button2 = button2
+        _draw.button3 = button3
+        _draw.button4 = button4
+        _draw.POCHE = POCHE
+        _draw.draw_poche = draw_poche
+        _draw.BOUTIQUE = BOUTIQUE
+        _draw.draw_boutique = draw_boutique
+        _draw.VENTE = VENTE
+        _draw.draw_vente = draw_vente
+        _draw.INVENTAIRE = INVENTAIRE
+        _draw.draw_inventaire = draw_inventaire
+        _draw.inventaire_before_game = inventaire_before_game
+        _draw.pending_play_mode = pending_play_mode
+        _draw.resolve_character_theme = resolve_character_theme
+        _draw.selected_item = selected_item
+        _draw.draw_item_icon = draw_item_icon
+        _draw.inventaire_retour_button = inventaire_retour_button
+        _draw.inventaire_slots = inventaire_slots
+        _draw.inventaire_start_button = inventaire_start_button
+        _draw.inventaire_difficulty_button = inventaire_difficulty_button
+        _draw.GAME = GAME
+        _draw.draw_maze = draw_maze
+        _draw.maze = maze
+        _draw.ice_tiles = ice_tiles
+        _draw.fire_tiles = fire_tiles
+        _draw.is_adventure_mode = is_adventure_mode
+        _draw.is_creative_mode = is_creative_mode
+        _draw.CREATIVE_WALL_COLOR = CREATIVE_WALL_COLOR
+        _draw.CREATIVE_FLOOR_COLOR = CREATIVE_FLOOR_COLOR
+        _draw.pacman = pacman
+        _draw.draw_puenteur_perimeter = draw_puenteur_perimeter
+        _draw.pieges = pieges
+        _draw.CELL_SIZE = CELL_SIZE
+        _draw.math = math
+        _draw.portal1_pos = portal1_pos
+        _draw.portal2_pos = portal2_pos
+        _draw.death_anim = death_anim
+        _draw.draw_pacman_death_animation = draw_pacman_death_animation
+        _draw.ghosts = ghosts
+        _draw.game_over = game_over
+        _draw.won = won
+        _draw.level_transition = level_transition
+        _draw.respawn_timer = respawn_timer
+        _draw.bombe_active = bombe_active
+        _draw.bombe_x = bombe_x
+        _draw.bombe_y = bombe_y
+        _draw.bombe_timer = bombe_timer
+        _draw.invincibility_timer = invincibility_timer
+        _draw.super_vie_active = super_vie_active
+        _draw.has_indigestion = has_indigestion
+        _draw.is_rainbow_critique = is_rainbow_critique
+        _draw.orbe_fx = orbe_fx
+        _draw.draw_lightning_bolt = draw_lightning_bolt
+        _draw.draw_orbe_explosion = draw_orbe_explosion
+        _draw.tick_orbe_blasts = tick_orbe_blasts
+        _draw.progress_daily_quest = progress_daily_quest
+        _draw.tir_fx = tir_fx
+        _draw.draw_tir_shot = draw_tir_shot
+        _draw.update_tir_fx = update_tir_fx
+        _draw.get_game_font = get_game_font
+        _draw.jeton_count = jeton_count
+        _draw.draw_lives_hearts = draw_lives_hearts
+        _draw.lives = lives
+        _draw.is_ranked_mode = is_ranked_mode
+        _draw.get_bot_name = get_bot_name
+        _draw.get_tier_info = get_tier_info
+        _draw.layout_from_settings = layout_from_settings
+        _draw.draw_game_gadget_button = draw_game_gadget_button
+        _draw.gadget_cooldown = gadget_cooldown
+        _draw.mort_cooldown = mort_cooldown
+        _draw.bombe_cooldown = bombe_cooldown
+        _draw.gadget_cooldown_max = gadget_cooldown_max
+        _draw.mort_cooldown_max = mort_cooldown_max
+        _draw.bombe_cooldown_max = bombe_cooldown_max
+        _draw.is_multi_map_mode = is_multi_map_mode
+        _draw.map_x = map_x
+        _draw.map_y = map_y
+        _draw.render_fitted_name = render_fitted_name
+        _draw.crown_timer = crown_timer
+        _draw.score = score
+        _draw.crown_count = crown_count
+        _draw.last_ghost_time = last_ghost_time
+        _draw.run_ghosts_killed = run_ghosts_killed
+        _draw.vulnerable_ghosts_eaten_this_game = vulnerable_ghosts_eaten_this_game
+        _draw.game_retour_button = game_retour_button
+        _draw.game_gadget_button = game_gadget_button
+        draw_frame(_draw)
+        account_tuto_on = _draw.account_tuto_on
+        start_menu_scroll_offset = _draw.start_menu_scroll_offset
+        start_plus_button = _draw.start_plus_button
+        start_profile_rects = _draw.start_profile_rects
+        start_menu_total_height = _draw.start_menu_total_height
+        start_tuto_button = _draw.start_tuto_button
+        start_mobile_button = _draw.start_mobile_button
+        account_long_press_timer = _draw.account_long_press_timer
+        mouse_button_down = _draw.mouse_button_down
+        delete_confirmation_step = _draw.delete_confirmation_step
+        account_to_delete = _draw.account_to_delete
+        equipement_trophy_rects = _draw.equipement_trophy_rects
+        secret_skill_tree_retour_button = _draw.secret_skill_tree_retour_button
+        creative_menu_ui_cache = _draw.creative_menu_ui_cache
+        creative_edit_select_ui_cache = _draw.creative_edit_select_ui_cache
+        creative_map_manage_ui_cache = _draw.creative_map_manage_ui_cache
+        creative_published_maps = _draw.creative_published_maps
+        creative_download_ui_cache = _draw.creative_download_ui_cache
+        creative_play_map_entries = _draw.creative_play_map_entries
+        creative_play_map_ui_cache = _draw.creative_play_map_ui_cache
+        creative_reset_ui_cache = _draw.creative_reset_ui_cache
+        creative_save_confirm_button = _draw.creative_save_confirm_button
+        creative_partie_play_button = _draw.creative_partie_play_button
+        creative_partie_available_buttons = _draw.creative_partie_available_buttons
+        creative_partie_playlist_buttons = _draw.creative_partie_playlist_buttons
+        creative_partie_content_h = _draw.creative_partie_content_h
+        creative_partie_clip_h = _draw.creative_partie_clip_h
+        sprite_pacman_button = _draw.sprite_pacman_button
+        sprite_ghost_buttons = _draw.sprite_ghost_buttons
+        sprite_content_height = _draw.sprite_content_height
+        sprite_world_stats_button = _draw.sprite_world_stats_button
+        sprite_movement_buttons = _draw.sprite_movement_buttons
+        sprite_content_clip_h = _draw.sprite_content_clip_h
+        world_stats_teleport_button = _draw.world_stats_teleport_button
+        world_stats_gravity_button = _draw.world_stats_gravity_button
+        world_stats_force_input = _draw.world_stats_force_input
+        world_stats_interval_input = _draw.world_stats_interval_input
+        world_stats_axis_h_button = _draw.world_stats_axis_h_button
+        world_stats_axis_v_button = _draw.world_stats_axis_v_button
+        player_stats_teleport_button = _draw.player_stats_teleport_button
+        player_stats_gravity_button = _draw.player_stats_gravity_button
+        player_stats_force_input = _draw.player_stats_force_input
+        player_stats_interval_input = _draw.player_stats_interval_input
+        player_stats_axis_h_button = _draw.player_stats_axis_h_button
+        player_stats_axis_v_button = _draw.player_stats_axis_v_button
+        player_stats_immortality_button = _draw.player_stats_immortality_button
+        player_stats_immortality_input = _draw.player_stats_immortality_input
+        sprite_detail_base_button = _draw.sprite_detail_base_button
+        sprite_detail_perso_button = _draw.sprite_detail_perso_button
+        ghost_movement_mode_buttons = _draw.ghost_movement_mode_buttons
+        ghost_path_clear_button = _draw.ghost_path_clear_button
+        selected_font = _draw.selected_font
+        selected_avatar = _draw.selected_avatar
+        pending_font = _draw.pending_font
+        font_valider_button = _draw.font_valider_button
+        font_unlock_all_button = _draw.font_unlock_all_button
+        pending_avatar = _draw.pending_avatar
+        avatar_valider_button = _draw.avatar_valider_button
+        avatar_unlock_all_button = _draw.avatar_unlock_all_button
+        battle_pass_xp = _draw.battle_pass_xp
+        battle_pass_claimed_rewards = _draw.battle_pass_claimed_rewards
+        used_stars = _draw.used_stars
+        battle_pass_plus_claimed_rewards = _draw.battle_pass_plus_claimed_rewards
+        used_stars_plus = _draw.used_stars_plus
+        pass_plus_purchased = _draw.pass_plus_purchased
+        passe_gain_xp_button = _draw.passe_gain_xp_button
+        star_punch_timer = _draw.star_punch_timer
+        defis_button = _draw.defis_button
+        ranked_ui_warmed = _draw.ranked_ui_warmed
+        play_mode_ui_cache = _draw.play_mode_ui_cache
+        current_state = _draw.current_state
+        local_concours_retour_button = _draw.local_concours_retour_button
+        local_concours_ui_cache = _draw.local_concours_ui_cache
+        perso_ui_cache = _draw.perso_ui_cache
+        skin_menu_ui_cache = _draw.skin_menu_ui_cache
+        settings_ui_cache = _draw.settings_ui_cache
+        music_listener_ui_cache = _draw.music_listener_ui_cache
+        ranked_ui_cache = _draw.ranked_ui_cache
+        ranked_result_ui_cache = _draw.ranked_result_ui_cache
+        daily_quests_ui_cache = _draw.daily_quests_ui_cache
+        shop_retour_button = _draw.shop_retour_button
+        shop_gadget_button = _draw.shop_gadget_button
+        shop_pouvoir_button = _draw.shop_pouvoir_button
+        shop_objet_button = _draw.shop_objet_button
+        shop_capacite_button = _draw.shop_capacite_button
+        shop_vente_button = _draw.shop_vente_button
+        shop_boutique_button = _draw.shop_boutique_button
+        shop_gadget_retour_button = _draw.shop_gadget_retour_button
+        shop_explosion_button = _draw.shop_explosion_button
+        shop_vision_x_button = _draw.shop_vision_x_button
+        shop_feu_button = _draw.shop_feu_button
+        shop_tir_button = _draw.shop_tir_button
+        shop_mort_button = _draw.shop_mort_button
+        shop_bombe_button = _draw.shop_bombe_button
+        shop_piege_button = _draw.shop_piege_button
+        shop_tp_button = _draw.shop_tp_button
+        shop_portail_button = _draw.shop_portail_button
+        shop_mur_button = _draw.shop_mur_button
+        shop_pouvoir_retour_button = _draw.shop_pouvoir_retour_button
+        shop_longue_vue_button = _draw.shop_longue_vue_button
+        shop_double_longue_vue_button = _draw.shop_double_longue_vue_button
+        shop_puenteur_button = _draw.shop_puenteur_button
+        shop_bon_gout_button = _draw.shop_bon_gout_button
+        shop_pas_indigestion_button = _draw.shop_pas_indigestion_button
+        shop_glace_button = _draw.shop_glace_button
+        shop_skin_bleu_button = _draw.shop_skin_bleu_button
+        shop_skin_orange_button = _draw.shop_skin_orange_button
+        shop_skin_rose_button = _draw.shop_skin_rose_button
+        shop_skin_rouge_button = _draw.shop_skin_rouge_button
+        shop_capacite_retour_button = _draw.shop_capacite_retour_button
+        shop_bon_marche_button = _draw.shop_bon_marche_button
+        shop_piquant_button = _draw.shop_piquant_button
+        shop_pacgum_button = _draw.shop_pacgum_button
+        shop_bonbe_button = _draw.shop_bonbe_button
+        shop_indigestion_button = _draw.shop_indigestion_button
+        shop_bon_vue_button = _draw.shop_bon_vue_button
+        shop_gel_button = _draw.shop_gel_button
+        shop_lunette_button = _draw.shop_lunette_button
+        shop_invincibilite_button = _draw.shop_invincibilite_button
+        shop_ameliorer_button = _draw.shop_ameliorer_button
+        shop_objet_retour_button = _draw.shop_objet_retour_button
+        shop_piece_mythique_button = _draw.shop_piece_mythique_button
+        shop_grosse_armure_button = _draw.shop_grosse_armure_button
+        shop_armure_fer_button = _draw.shop_armure_fer_button
+        shop_flamme_button = _draw.shop_flamme_button
+        shop_givre_button = _draw.shop_givre_button
+        shop_infra_rouge_button = _draw.shop_infra_rouge_button
+        shop_bric_button = _draw.shop_bric_button
+        shop_coffre_fort_button = _draw.shop_coffre_fort_button
+        shop_coffre_tresor_button = _draw.shop_coffre_tresor_button
+        shop_double_gadget_button = _draw.shop_double_gadget_button
+        retour_button = _draw.retour_button
+        button1 = _draw.button1
+        button2 = _draw.button2
+        button3 = _draw.button3
+        button4 = _draw.button4
+        inventaire_retour_button = _draw.inventaire_retour_button
+        inventaire_slots = _draw.inventaire_slots
+        inventaire_start_button = _draw.inventaire_start_button
+        inventaire_difficulty_button = _draw.inventaire_difficulty_button
+        crown_timer = _draw.crown_timer
+        score = _draw.score
+        crown_count = _draw.crown_count
+        last_ghost_time = _draw.last_ghost_time
+        run_ghosts_killed = _draw.run_ghosts_killed
+        vulnerable_ghosts_eaten_this_game = _draw.vulnerable_ghosts_eaten_this_game
+        game_retour_button = _draw.game_retour_button
+        game_gadget_button = _draw.game_gadget_button
         
         update_achievement_toasts(
             achievement_toasts, music, game_settings.get("sfx_volume", 0.6)
@@ -9670,17 +7921,19 @@ async def main():
         draw_achievement_toasts(screen, achievement_toasts)
         pygame.display.flip()
         tick_community_bots(accounts, current_state)
-        # Augmenter la vitesse avec les niveaux (plus lentement pour plus de facilité)
-        if (current_state == GAME and not gameplay_tuto.is_game_paused()) or current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
-            current_fps = BASE_FPS + (level - 1)  # +1 FPS par niveau au lieu de +2
-            clock.tick(min(current_fps, 15))  # Max 15 FPS au lieu de 20
+        # La partie se dessine à 60 images/s. Le déplacement reste cadencé à part.
+        if current_state == GAME:
+            frame_ms = clock.tick(60)
+            if not gameplay_tuto.is_game_paused():
+                game_logic_accum += frame_ms
+        elif current_state == RANKED_ARENA or current_state == LOCAL_CONCOURS_GAME or current_state == GHOST_MODE:
+            current_fps = BASE_FPS + (level - 1)
+            clock.tick(min(current_fps, 15))
         else:
-            clock.tick(30)  # FPS constant pour le menu
+            clock.tick(30)
         await asyncio.sleep(0)
     
-    # Sauvegarder toutes les données avant de quitter
+    # Sauvegarder réglages, compte et récompenses avant de quitter
     local_concours_searcher.stop()
-    if current_account_index is not None:
-        save_game_data_for_account(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased, last_daily_reward_date, login_streak, last_login_date, streak_claimed_milestones)
-    
+    flush_progress()
     pygame.quit()
