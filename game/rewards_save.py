@@ -22,7 +22,7 @@ from game.constants import (
     WINDOW_WIDTH,
     YELLOW,
 )
-from game.assets import draw_retour_button
+from game.assets import draw_arcade_menu_button, draw_retour_button, get_game_font
 from game.backgrounds import _draw_page_background
 from game.catalog import (
     SEASONAL_SKINS,
@@ -89,10 +89,34 @@ def ensure_account_structure(account):
     # Normaliser les anciens avatars qui utilisaient l'image 2 (désormais supprimée)
     if account.get('selected_avatar') == 'avatar2':
         account['selected_avatar'] = 'avatar1'
-    # Hex ambre/émeraude : fichiers renommés (émeraude à gauche, ambre à droite)
+    # Avatars renommés (place / couleur) — garder les anciens ids joueurs
     _avatar_renames = {
         "avatar_31_hex_ambre.png": "avatar_36_hex_ambre.png",
         "avatar_36_hex_emeraude.png": "avatar_31_hex_emeraude.png",
+        "avatar_51_fantome_cyan.png": "avatar_54_fantome_cyan.png",
+        "avatar_49_fantome_cyan.png": "avatar_54_fantome_cyan.png",
+        "avatar_49_anneau_arc.png": "avatar_48_carre_rouge.png",
+        "avatar_51_anneau_arc.png": "avatar_48_carre_rouge.png",
+        "avatar_48_anneau_arc.png": "avatar_48_carre_rouge.png",
+        "avatar_48_croix_energie.png": "avatar_47_diamant_rouge.png",
+        "avatar_47_croix_energie.png": "avatar_47_diamant_rouge.png",
+        "avatar_47_etoile_or.png": "avatar_47_diamant_rouge.png",
+        "avatar_50_coeur_pixel.png": "avatar_52_fantome_orange.png",
+        "avatar_52_coeur_pixel.png": "avatar_52_fantome_orange.png",
+        "avatar_53_fantome_orange.png": "avatar_53_fantome_rouge.png",
+        "avatar_53_fantome_rose.png": "avatar_51_fantome_vert.png",
+        "avatar_54_fantome_rose.png": "avatar_51_fantome_vert.png",
+        "avatar_50_fantome_rose.png": "avatar_51_fantome_vert.png",
+        "avatar_51_forme_violet.png": "avatar_51_fantome_vert.png",
+        "avatar_46_carre_neon.png": "avatar_46_anneau_vert.png",
+        "avatar_47_triangle_plasma.png": "avatar_50_croix_violet.png",
+        "avatar_50_triangle_plasma.png": "avatar_50_croix_violet.png",
+        "avatar_50_cristal_violet.png": "avatar_50_croix_violet.png",
+        "avatar_54_fantome_vert.png": "avatar_55_fantome_nuit.png",
+        "avatar_55_fantome_vert.png": "avatar_55_fantome_nuit.png",
+        "avatar_55a_fantome_nuit.png": "avatar_55_fantome_nuit.png",
+        "avatar_59_cristal_rouge.png": "avatar_49_cristal_ciel.png",
+        "avatar_50_cristal_ciel.png": "avatar_49_cristal_ciel.png",
     }
     sel = str(account.get("selected_avatar") or "")
     for old, new in _avatar_renames.items():
@@ -279,29 +303,54 @@ def _limited_skin_id(today=None):
     return None
 
 
-def has_claimable_streak_reward(login_streak, streak_claimed_milestones):
-    """True si au moins un jour de série (1..login_streak) reste à récupérer."""
+def streak_unlocked_through(login_streak, last_daily_reward_date=''):
+    """Jours de série débloqués, y compris le jour en cours avant le coffre du jour."""
+    today = get_today_date_str()
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
     try:
         streak = max(0, int(login_streak or 0))
     except (TypeError, ValueError):
         streak = 0
-    if streak <= 0:
-        return False
-    claimed = set(streak_claimed_milestones or [])
-    return any(day not in claimed for day in range(1, streak + 1))
+    anchor = last_daily_reward_date or ''
+    if anchor == today:
+        return streak
+    if anchor == yesterday:
+        return streak + 1
+    # Première fois / série cassée : J1 dispo dès aujourd'hui (avant ou après le coffre)
+    if can_claim_daily_reward(anchor):
+        return max(1, streak)
+    return streak
 
 
-def default_streak_page(login_streak, streak_claimed_milestones):
-    """Page (0-indexée) contenant le premier jour récupérable ou le prochain jour de la série."""
-    try:
-        streak = max(0, int(login_streak or 0))
-    except (TypeError, ValueError):
-        streak = 0
-    claimed = set(streak_claimed_milestones or [])
-    for day in range(1, streak + 1):
+def next_claimable_streak_day(login_streak, streak_claimed_milestones, last_daily_reward_date=''):
+    """Un seul jour à la fois : le premier débloqué non récupéré (J1 puis J2, etc.)."""
+    unlocked = streak_unlocked_through(login_streak, last_daily_reward_date)
+    if unlocked <= 0:
+        return None
+    claimed = set()
+    for d in streak_claimed_milestones or []:
+        try:
+            claimed.add(int(d))
+        except (TypeError, ValueError):
+            continue
+    for day in range(1, unlocked + 1):
         if day not in claimed:
-            return (day - 1) // STREAK_PAGE_SIZE
-    next_day = max(1, streak + 1)
+            return day
+    return None
+
+
+def has_claimable_streak_reward(login_streak, streak_claimed_milestones, last_daily_reward_date=''):
+    """True si le prochain jour de série est récupérable."""
+    return next_claimable_streak_day(login_streak, streak_claimed_milestones, last_daily_reward_date) is not None
+
+
+def default_streak_page(login_streak, streak_claimed_milestones, last_daily_reward_date=''):
+    """Page (0-indexée) contenant le premier jour récupérable ou le prochain jour de la série."""
+    nxt = next_claimable_streak_day(login_streak, streak_claimed_milestones, last_daily_reward_date)
+    if nxt is not None:
+        return (nxt - 1) // STREAK_PAGE_SIZE
+    unlocked = streak_unlocked_through(login_streak, last_daily_reward_date)
+    next_day = max(1, unlocked + 1)
     return (next_day - 1) // STREAK_PAGE_SIZE
 
 
@@ -347,22 +396,73 @@ def draw_starr_tap_pips(
     empty=(55, 58, 72),
     radius=14,
 ):
-    """5 ronds de progression façon Brawl Stars (remplis = taps déjà faits)."""
-    total = max(1, int(total))
-    remaining = max(0, min(total, int(clicks_remaining)))
-    used = total - remaining
-    cy = WINDOW_HEIGHT - 42 if y is None else int(y)
-    gap = radius * 2 + 16
-    total_w = total * radius * 2 + (total - 1) * 16
-    x0 = WINDOW_WIDTH // 2 - total_w // 2 + radius
-    for i in range(total):
-        cx = x0 + i * gap
-        lit = i < used
-        pygame.draw.circle(screen, (12, 14, 20), (cx + 2, cy + 2), radius)
-        pygame.draw.circle(screen, fill if lit else empty, (cx, cy), radius)
-        pygame.draw.circle(screen, (255, 245, 200) if lit else (120, 125, 140), (cx, cy), radius, 2)
-        if lit:
-            pygame.draw.circle(screen, (255, 252, 230), (cx - 4, cy - 4), max(2, radius // 4))
+    """Ancien indicateur à ronds — ne dessine plus rien."""
+    return
+
+
+def draw_star_reveal_fx(screen, cx, cy, rad, color, t, punch=0, label=None):
+    """Atmosphère d'ouverture d'étoile : rayons, anneaux, particules, titre."""
+    from game.backgrounds import _blit_glow, _draw_god_rays, _draw_rewards_sparkle
+
+    col = tuple(color[:3])
+    punch = max(0, int(punch))
+    pulse = 0.55 + 0.45 * math.sin(t * 3.2)
+
+    dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    dim.fill((0, 0, 8, 90))
+    screen.blit(dim, (0, 0))
+
+    _draw_god_rays(
+        screen, cx, cy, t, 16,
+        (*col, 18), (255, 240, 180, 10),
+        length=520, spread=0.11, speed=0.22 + punch * 0.04,
+    )
+    _blit_glow(screen, cx, cy, col, int(rad * 2.2 + 40 * pulse), alpha=int(70 + 30 * pulse))
+    _blit_glow(screen, cx, cy, (255, 255, 220), int(rad * 0.7), alpha=40)
+
+    for i in range(14):
+        ang = t * (0.85 if i % 2 == 0 else -0.65) + i * (math.pi * 2 / 14)
+        dist = rad + 55 + (i % 3) * 22 + 8 * math.sin(t * 2.5 + i)
+        ox = int(cx + math.cos(ang) * dist)
+        oy = int(cy + math.sin(ang) * dist * 0.88)
+        _blit_glow(screen, ox, oy, col, 16, alpha=70)
+        pygame.draw.circle(screen, col, (ox, oy), 2 + (i % 2))
+        pygame.draw.circle(screen, WHITE, (ox, oy), 1)
+
+    for i in range(36):
+        life = (t * (0.4 + (i % 5) * 0.05) + i * 0.31) % 1.0
+        ang = i * 0.7 + t * 0.3
+        dist = rad * 0.4 + life * (280 + (i % 4) * 40)
+        sx = int(cx + math.cos(ang) * dist)
+        sy = int(cy + math.sin(ang) * dist - life * 40)
+        a = int(200 * (1.0 - life) ** 1.2)
+        if a < 20:
+            continue
+        if i % 5 == 0:
+            _draw_rewards_sparkle(screen, sx, sy, 3 + int((1 - life) * 3), col)
+        else:
+            spark = pygame.Surface((6, 6), pygame.SRCALPHA)
+            pygame.draw.circle(spark, (*col, a), (3, 3), 1 + (i % 3 == 0))
+            screen.blit(spark, (sx - 3, sy - 3))
+
+    if punch > 0:
+        for i in range(12):
+            ang = t * 10 + i * (math.pi / 6)
+            dist = rad + 24 + (8 - punch) * 6
+            px = int(cx + math.cos(ang) * dist)
+            py = int(cy + math.sin(ang) * dist)
+            pygame.draw.circle(screen, col, (px, py), max(2, 6 - punch // 2))
+            pygame.draw.circle(screen, WHITE, (px, py), 1)
+
+    if label:
+        font = get_game_font(50)
+        text = font.render(label, True, col)
+        shadow = font.render(label, True, (10, 8, 0))
+        ty = cy + rad + 48
+        screen.blit(shadow, text.get_rect(center=(cx + 2, ty + 2)))
+        _blit_glow(screen, cx, ty, col, 90, alpha=55)
+        screen.blit(text, text.get_rect(center=(cx, ty)))
+
 
 def _roll_reward_kind(rng):
     kind = rng.choice(("pacoins", "couronnes", "gemmes", "skin"))
@@ -678,9 +778,19 @@ def advance_login_streak_on_daily_claim(last_daily_reward_date, login_streak, st
         streak = 0
     claimed = list(streak_claimed_milestones or [])
     if last_daily_reward_date == yesterday_str:
-        return streak + 1, claimed
-    # Premier jour ou série cassée
-    return 1, []
+        new_streak = streak + 1
+    else:
+        # Premier jour ou série cassée — conserve les paliers déjà pris aujourd'hui
+        new_streak = 1
+    kept = []
+    for d in claimed:
+        try:
+            di = int(d)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= di <= new_streak:
+            kept.append(di)
+    return new_streak, kept
 
 def can_claim_daily_reward(last_daily_reward_date):
     return last_daily_reward_date != get_today_date_str()
@@ -727,22 +837,32 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
     _draw_page_background(screen, "rewards")
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
-    page = default_streak_page(login_streak, streak_claimed_milestones) if streak_page is None else max(0, int(streak_page))
+    page = (
+        default_streak_page(login_streak, streak_claimed_milestones, last_daily_reward_date)
+        if streak_page is None else max(0, int(streak_page))
+    )
     page_days = streak_days_for_page(page)
     daily_kind, streak_rolls = ensure_reward_rolls(accounts, current_account_index, days=page_days)
     prize_text, prize_color = reward_kind_text(daily_kind)
+    unlocked_through = streak_unlocked_through(login_streak, last_daily_reward_date)
 
-    font_title = pygame.font.Font(None, 46)
+    mouse_pos = pygame.mouse.get_pos()
+    font_title = get_game_font(46)
     title_text = font_title.render("RÉCOMPENSES", True, (255, 214, 60))
     screen.blit(title_text, title_text.get_rect(center=(WINDOW_WIDTH // 2, 36)))
 
     claimable = can_claim_daily_reward(last_daily_reward_date)
     claim_button = pygame.Rect(WINDOW_WIDTH // 2 - 150, 58, 300, 148)
     opening = star_open_taps is not None
-    card_fill = (24, 28, 48) if (claimable or opening) else (32, 32, 40)
-    pygame.draw.rect(screen, card_fill, claim_button, border_radius=18)
-    border = (255, 196, 40) if (claimable or opening) else (90, 90, 100)
-    pygame.draw.rect(screen, border, claim_button, 4, border_radius=18)
+    if claimable or opening:
+        claim_fill, claim_accent = (0, 130, 90), (80, 255, 170)
+    else:
+        claim_fill, claim_accent = (40, 48, 42), (100, 140, 110)
+    draw_arcade_menu_button(
+        screen, claim_button, "",
+        fill=claim_fill, accent=claim_accent, radius=18,
+        mouse_pos=mouse_pos, pulse=claimable or opening,
+    )
     pulse = 1.0 + (0.06 * math.sin(pygame.time.get_ticks() / 220.0) if (claimable or opening) else 0.0)
     star_fill = (star_open_color or prize_color) if (claimable or opening) else (120, 110, 80)
     punch = max(0, int(star_punch_timer or 0))
@@ -751,8 +871,8 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         screen, claim_button.centerx, claim_button.y + 58,
         int(36 * pulse * punch_scale), star_fill, spin=pygame.time.get_ticks() / 900.0,
     )
-    font_button = pygame.font.Font(None, 26)
-    font_small = pygame.font.Font(None, 22)
+    font_button = get_game_font(26)
+    font_small = get_game_font(22)
     if opening:
         head = font_button.render("…", True, WHITE)
         sub = font_small.render(prize_text, True, star_fill)
@@ -765,63 +885,69 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
     screen.blit(head, head.get_rect(center=(claim_button.centerx, claim_button.bottom - 36)))
     screen.blit(sub, sub.get_rect(center=(claim_button.centerx, claim_button.bottom - 16)))
 
-    font_streak = pygame.font.Font(None, 26)
+    font_streak = get_game_font(26)
     streak_text = font_streak.render(
-        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}  (J{page_days[0]}-J{page_days[-1]})",
+        f"Série  {login_streak} jour{'s' if login_streak != 1 else ''}",
         True, (255, 160, 50),
     )
     screen.blit(streak_text, streak_text.get_rect(center=(WINDOW_WIDTH // 2, 228)))
 
     nav = get_streak_nav_rects()
-    font_nav = pygame.font.Font(None, 26)
     prev_enabled = page > 0
-    pygame.draw.rect(screen, (28, 56, 42) if prev_enabled else (24, 30, 34), nav["prev"], border_radius=8)
-    pygame.draw.rect(screen, (110, 225, 155) if prev_enabled else (70, 75, 85), nav["prev"], 2, border_radius=8)
-    prev_lbl = font_nav.render("<", True, WHITE if prev_enabled else (105, 110, 120))
-    screen.blit(prev_lbl, prev_lbl.get_rect(center=nav["prev"].center))
+    draw_arcade_menu_button(
+        screen, nav["prev"], "<",
+        fill=(0, 110, 80) if prev_enabled else (36, 40, 38),
+        accent=(90, 255, 180) if prev_enabled else (80, 90, 85),
+        font_size=28, radius=10, mouse_pos=mouse_pos,
+    )
+    draw_arcade_menu_button(
+        screen, nav["next"], ">",
+        fill=(0, 110, 80), accent=(90, 255, 180),
+        font_size=28, radius=10, mouse_pos=mouse_pos,
+    )
 
-    pygame.draw.rect(screen, (28, 56, 42), nav["next"], border_radius=8)
-    pygame.draw.rect(screen, (110, 225, 155), nav["next"], 2, border_radius=8)
-    next_lbl = font_nav.render(">", True, WHITE)
-    screen.blit(next_lbl, next_lbl.get_rect(center=nav["next"].center))
-
-    font_row = pygame.font.Font(None, 20)
-    font_row_sm = pygame.font.Font(None, 18)
-    font_row_xs = pygame.font.Font(None, 16)
+    font_row = get_game_font(20)
+    font_row_sm = get_game_font(18)
+    font_row_xs = get_game_font(16)
+    claim_day = next_claimable_streak_day(login_streak, streak_claimed_milestones, last_daily_reward_date)
     milestone_rects = []
     for day_req, row_rect in _reward_card_rects(page):
         kind = streak_rolls.get(str(day_req), "pacoins")
         label, color = reward_kind_text(kind)
         claimed = day_req in streak_claimed_milestones
-        unlocked = login_streak >= day_req
+        # Un seul jour cliquable à la fois (le prochain de la série)
+        claimable_now = claim_day is not None and day_req == claim_day
+        unlocked = day_req <= unlocked_through
         is_special = is_streak_special_day(day_req)
         is_incredible = day_req in (STREAK_DAY_360, STREAK_DAY_500, STREAK_DAY_1000)
         if claimed:
-            row_color = (40, 42, 48)
-            border_c = (80, 80, 90)
-        elif unlocked:
+            fill, accent = (36, 40, 44), (90, 95, 105)
+            pulse = False
+        elif claimable_now:
             if is_incredible:
-                row_color = (72, 28, 58)
-                border_c = (255, 90, 170)
+                fill, accent = (90, 30, 70), (255, 110, 190)
             elif is_special:
-                row_color = (26, 74, 48)
-                border_c = (255, 210, 70)
+                fill, accent = (20, 100, 65), (255, 220, 90)
             else:
-                row_color = (18, 70, 48)
-                border_c = (80, 220, 120)
+                fill, accent = (0, 120, 85), (80, 255, 170)
+            pulse = True
+        elif unlocked:
+            # Débloqué mais pas encore le tour : aspect « en attente », non cliquable
+            fill, accent = (32, 48, 42), (70, 110, 90)
+            pulse = False
         else:
             if is_incredible:
-                row_color = (52, 22, 44)
-                border_c = (210, 80, 150)
+                fill, accent = (48, 22, 40), (180, 70, 130)
             elif is_special:
-                row_color = (44, 34, 56)
-                border_c = (210, 165, 60)
+                fill, accent = (40, 32, 50), (180, 140, 55)
             else:
-                row_color = (28, 30, 42)
-                border_c = (70, 74, 90)
-        pygame.draw.rect(screen, row_color, row_rect, border_radius=12)
-        border_w = 3 if (is_incredible and not claimed) else 2
-        pygame.draw.rect(screen, border_c, row_rect, border_w, border_radius=12)
+                fill, accent = (28, 34, 40), (70, 90, 80)
+            pulse = False
+        draw_arcade_menu_button(
+            screen, row_rect, "",
+            fill=fill, accent=accent, radius=12,
+            mouse_pos=mouse_pos, pulse=pulse,
+        )
         draw_prize_star(screen, row_rect.x + 22, row_rect.centery, 12, color if not claimed else (90, 90, 100))
         day_col = (
             (255, 120, 200) if (is_incredible and not claimed)
@@ -833,7 +959,6 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         day_surf = font_row.render(day_label, True, day_col)
         screen.blit(day_surf, (row_rect.x + 40, row_rect.y + 8))
         prize_col = color if not claimed else (120, 120, 130)
-        # Marge droite : le texte ne doit jamais dépasser la carte
         max_w = max(24, row_rect.width - 48)
         prize_surf = None
         for font_try in (font_row, font_row_sm, font_row_xs):
@@ -843,37 +968,35 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
                 break
             prize_surf = candidate
         if prize_surf is not None and prize_surf.get_width() > max_w:
-            # Coupe avec « … » pour rester dans la case
             text = label
             while text and font_row_xs.size(text + "…")[0] > max_w:
                 text = text[:-1]
             prize_surf = font_row_xs.render((text + "…") if text else "…", True, prize_col)
         screen.blit(prize_surf, (row_rect.x + 40, row_rect.y + 30))
-        if unlocked and not claimed:
+        if claimable_now:
             milestone_rects.append((row_rect, day_req, kind))
 
-    font_retour = pygame.font.Font(None, 36)
     retour_button = draw_retour_button(screen)
     bonus_rects = {}
     if hector_bonus_unlocked:
         bonus_rects = get_hector_bonus_rects()
-        font_bonus = pygame.font.Font(None, 18)
         styles = (
-            ("pacoins", "+1 000 000 pacoins", (40, 160, 220)),
-            ("couronnes", "+1 000 000 couronnes", (220, 170, 40)),
-            ("gemmes", "+1 000 000 gemmes", (180, 80, 220)),
+            ("pacoins", "+1 000 000 pacoins", (20, 100, 150), (80, 200, 255)),
+            ("couronnes", "+1 000 000 couronnes", (160, 120, 20), (255, 210, 80)),
+            ("gemmes", "+1 000 000 gemmes", (120, 40, 160), (220, 140, 255)),
         )
-        for key, label, color in styles:
+        for key, label, fill, accent in styles:
             rect = bonus_rects[key]
-            pygame.draw.rect(screen, color, rect, border_radius=6)
-            pygame.draw.rect(screen, WHITE, rect, 2, border_radius=6)
-            text = font_bonus.render(label, True, WHITE)
-            screen.blit(text, text.get_rect(center=rect.center))
+            draw_arcade_menu_button(
+                screen, rect, label,
+                fill=fill, accent=accent, font_size=16, radius=8,
+                mouse_pos=mouse_pos,
+            )
 
-    # Ouverture d'étoile façon Brawl Stars : overlay + 5 ronds, clic partout
+    # Ouverture d'étoile : overlay animé, sans ronds de progression
     if opening:
         dim = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 160))
+        dim.fill((0, 0, 0, 170))
         screen.blit(dim, (0, 0))
         t = pygame.time.get_ticks() / 1000.0
         punch = max(0, int(star_punch_timer or 0))
@@ -885,20 +1008,8 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         cy = WINDOW_HEIGHT // 2 - 20 + shake_y
         open_color = star_open_color or prize_color
         rad = int(90 * idle * punch_scale)
-        glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (*open_color[:3], 60), (cx, cy), rad + 40)
-        screen.blit(glow, (0, 0))
+        draw_star_reveal_fx(screen, cx, cy, rad, open_color, t, punch=punch, label=prize_text)
         draw_prize_star(screen, cx, cy, rad, open_color, spin=t * (2.6 if punch else 1.2))
-        if punch > 0:
-            for i in range(10):
-                ang = t * 8 + i * (math.pi / 5)
-                dist = rad + 20 + (8 - punch) * 4
-                pygame.draw.circle(
-                    screen, open_color,
-                    (int(cx + math.cos(ang) * dist), int(cy + math.sin(ang) * dist)),
-                    max(2, 5 - punch // 2),
-                )
-        draw_starr_tap_pips(screen, star_open_taps, total=5, fill=open_color)
         retour_button = draw_retour_button(screen)
 
     return (
@@ -908,16 +1019,25 @@ def draw_rewards_menu(screen, last_daily_reward_date, login_streak, streak_claim
         bonus_rects if not opening else {},
     )
 
-def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, accounts=None, account_index=None, streak_page=None):
+def get_claimable_streak_milestones(
+    login_streak, streak_claimed_milestones, accounts=None, account_index=None,
+    streak_page=None, last_daily_reward_date='',
+):
     """Rectangles des paliers de série récupérables sur la page affichée (sans dessiner)."""
     if streak_claimed_milestones is None:
         streak_claimed_milestones = []
-    page = default_streak_page(login_streak, streak_claimed_milestones) if streak_page is None else max(0, int(streak_page))
+    page = (
+        default_streak_page(login_streak, streak_claimed_milestones, last_daily_reward_date)
+        if streak_page is None else max(0, int(streak_page))
+    )
     page_days = streak_days_for_page(page)
     _, streak_rolls = ensure_reward_rolls(accounts, account_index, days=page_days)
+    claim_day = next_claimable_streak_day(login_streak, streak_claimed_milestones, last_daily_reward_date)
     milestone_rects = []
+    if claim_day is None:
+        return milestone_rects
     for day_req, row_rect in _reward_card_rects(page):
-        if day_req in streak_claimed_milestones or login_streak < day_req:
+        if day_req != claim_day:
             continue
         milestone_rects.append((row_rect, day_req, streak_rolls.get(str(day_req), "pacoins")))
     return milestone_rects
