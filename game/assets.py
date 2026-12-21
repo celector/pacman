@@ -1,5 +1,6 @@
 """Polices, caches de rendu, badges de profil, scan d'images et bouton retour."""
 
+import math
 import os
 import pygame
 
@@ -106,7 +107,6 @@ UNLOCKABLE_AVATAR_BASENAMES = (
     "avatar_56_etoile_bleue.png",
     "avatar_57_lune_argent.png",
     "avatar_58_eclat_jaune.png",
-    "avatar_59_cristal_rouge.png",
     "avatar_60_spirale_turbo.png",
 )
 
@@ -120,7 +120,6 @@ UNLOCKABLE_AVATAR_HINTS = {
     "avatar_56_etoile_bleue.png": "Pour débloquer : avoir 40 abonnés",
     "avatar_57_lune_argent.png": "Pour débloquer : avoir 80 likes sur 1 map",
     "avatar_58_eclat_jaune.png": "Pour débloquer : avoir 50 abonnés et 100 likes",
-    "avatar_59_cristal_rouge.png": "Pour débloquer : avoir 300 likes sur toutes tes maps",
     "avatar_60_spirale_turbo.png": "Pour débloquer : avoir 100 abonnés et 500 likes",
 }
 
@@ -149,6 +148,118 @@ def get_game_font(size):
     if size not in _font_cache:
         _font_cache[size] = pygame.font.Font(None, size)
     return _font_cache[size]
+
+
+def draw_arcade_menu_button(
+    screen,
+    rect,
+    label,
+    *,
+    fill,
+    accent,
+    font_size=42,
+    radius=14,
+    mouse_pos=None,
+    pulse=False,
+    icon=None,
+):
+    """Bouton arcade néon : ombre, halo, dégradé, bordure, reflet, label."""
+    if mouse_pos is None:
+        mouse_pos = pygame.mouse.get_pos()
+    hovered = bool(mouse_pos and rect.collidepoint(mouse_pos))
+    now = pygame.time.get_ticks() / 1000.0
+    breath = 0.55 + 0.45 * math.sin(now * (4.2 if pulse else 1.6) + rect.y * 0.01)
+    if hovered:
+        breath = 0.85 + 0.15 * math.sin(now * 6.0)
+
+    shadow = rect.move(0, 4)
+    pygame.draw.rect(screen, (0, 0, 0), shadow, border_radius=radius)
+
+    glow_a = int((70 if hovered else 42) + 28 * breath)
+    glow = pygame.Surface((rect.w + 28, rect.h + 28), pygame.SRCALPHA)
+    pygame.draw.rect(
+        glow,
+        (*accent, glow_a),
+        glow.get_rect().inflate(-6, -6),
+        border_radius=radius + 4,
+    )
+    pygame.draw.rect(
+        glow,
+        (*accent, glow_a // 2),
+        glow.get_rect().inflate(-2, -2),
+        border_radius=radius + 6,
+        width=3,
+    )
+    screen.blit(glow, glow.get_rect(center=rect.center))
+
+    body = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    top = tuple(min(255, c + (38 if hovered else 18)) for c in fill)
+    bot = tuple(max(0, c - 28) for c in fill)
+    for y in range(rect.h):
+        k = y / max(1, rect.h - 1)
+        col = tuple(int(top[i] + (bot[i] - top[i]) * k) for i in range(3))
+        pygame.draw.line(body, (*col, 245), (0, y), (rect.w, y))
+    mask = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
+    body.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(body, rect.topleft)
+
+    sheen = pygame.Surface((rect.w, max(8, rect.h // 2)), pygame.SRCALPHA)
+    for y in range(sheen.get_height()):
+        a = int(70 * (1.0 - y / max(1, sheen.get_height())) ** 1.4)
+        pygame.draw.line(sheen, (255, 255, 255, a), (8, y), (rect.w - 8, y))
+    screen.blit(sheen, (rect.x, rect.y + 2))
+
+    sweep_x = int((now * 90 + rect.y * 0.3) % (rect.w + 80)) - 40
+    sweep_layer = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    for x in range(36):
+        a = int(50 * (1.0 - abs(x - 18) / 18.0) ** 1.5)
+        sx = sweep_x + x
+        if 0 <= sx < rect.w:
+            pygame.draw.line(sweep_layer, (255, 255, 255, a), (sx, 4), (sx, rect.h - 4))
+    round_mask = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    pygame.draw.rect(round_mask, (255, 255, 255, 255), round_mask.get_rect(), border_radius=radius)
+    sweep_layer.blit(round_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(sweep_layer, rect.topleft)
+
+    border_col = tuple(min(255, c + (40 if hovered else 0)) for c in accent)
+    pygame.draw.rect(screen, border_col, rect, 3, border_radius=radius)
+    inner = rect.inflate(-8, -8)
+    if inner.w > 20 and inner.h > 16:
+        pygame.draw.rect(screen, border_col, inner, 1, border_radius=max(6, radius - 4))
+        pygame.draw.line(
+            screen, (255, 255, 255),
+            (inner.left + 6, inner.top + 1),
+            (inner.right - 6, inner.top + 1),
+            1,
+        )
+
+    text_col = (255, 255, 255) if not hovered else (255, 252, 230)
+    if icon != "burger":
+        pad = max(4, rect.h // 10)
+        pygame.draw.rect(
+            screen,
+            border_col,
+            (rect.x + pad, rect.y + pad, max(3, rect.h // 14), rect.h - 2 * pad),
+            border_radius=2,
+        )
+
+    if icon == "burger":
+        for dy in (-8, 0, 8):
+            pygame.draw.line(
+                screen, text_col,
+                (rect.centerx - 10, rect.centery + dy),
+                (rect.centerx + 10, rect.centery + dy),
+                3,
+            )
+    elif label:
+        font = get_game_font(font_size)
+        text = font.render(label, True, text_col)
+        shadow_t = font.render(label, True, (0, 10, 30))
+        screen.blit(shadow_t, text.get_rect(center=(rect.centerx + 1, rect.centery + 1)))
+        screen.blit(text, text.get_rect(center=rect.center))
+    return rect
+
 
 def draw_heart(screen, x, y, size=16, color=None):
     """Dessine un vrai cœur (la police par défaut affiche ♥ comme un rectangle)."""
@@ -252,6 +363,56 @@ def _get_profile_badge_surface(selected_font, selected_avatar, circle_radius):
     _profile_badge_cache[cache_key] = circle_surface
     return circle_surface
 
+def _draw_profile_badge_ring(screen, cx, cy, circle_radius, border_color=WHITE, border_width=2):
+    """Contour néon du badge : halo doux + double anneau + perles."""
+    selected = border_width >= 4 or border_color[:3] == YELLOW[:3] or (
+        isinstance(border_color, tuple) and len(border_color) >= 3 and border_color[0] > 220 and border_color[1] > 180 and border_color[2] < 80
+    )
+    now = pygame.time.get_ticks() / 1000.0
+    breath = 0.55 + 0.45 * math.sin(now * (3.6 if selected else 1.8) + cx * 0.02)
+
+    if selected:
+        accent = (255, 214, 70)
+        rim = (255, 248, 190)
+        glow_rgb = (255, 200, 60)
+    else:
+        # Teinte cyan légère même si on passe du blanc
+        accent = (170, 230, 255) if border_color == WHITE else border_color
+        rim = (255, 255, 255)
+        glow_rgb = (80, 190, 255)
+
+    r = int(circle_radius)
+    pad = 18
+    size = r * 2 + pad * 2
+    ring = pygame.Surface((size, size), pygame.SRCALPHA)
+    ox = oy = size // 2
+
+    # Halo externe
+    glow_a = int((55 if selected else 32) + 30 * breath)
+    for i in range(5):
+        a = max(6, glow_a - i * 10)
+        pygame.draw.circle(ring, (*glow_rgb, a), (ox, oy), r + 4 + i * 2, 2)
+
+    # Anneau extérieur épais
+    outer_w = 4 if selected else 3
+    pygame.draw.circle(ring, (*accent, 220), (ox, oy), r + 1, outer_w)
+    # Anneau intérieur clair
+    pygame.draw.circle(ring, (*rim, 200), (ox, oy), max(4, r - 3), 2 if selected else 1)
+    # Filet intérieur sombre pour détacher l'avatar
+    pygame.draw.circle(ring, (8, 14, 28, 160), (ox, oy), max(3, r - 5), 1)
+
+    # Perles lumineuses qui tournent (sélection = plus marquées)
+    bead_n = 6 if selected else 4
+    for i in range(bead_n):
+        ang = now * (1.4 if selected else 0.7) + i * (math.pi * 2 / bead_n)
+        bx = ox + int(math.cos(ang) * (r + 1))
+        by = oy + int(math.sin(ang) * (r + 1))
+        ba = int(160 + 70 * breath)
+        pygame.draw.circle(ring, (*rim, ba), (bx, by), 2 if selected else 1)
+
+    screen.blit(ring, (cx - ox, cy - oy))
+
+
 def blit_profile_badge(screen, cx, cy, circle_radius, selected_font, selected_avatar, border_color=WHITE, border_width=2):
     """Badge profil + hexagone / fantôme animé si besoin."""
     badge = _get_profile_badge_surface(selected_font, selected_avatar, circle_radius)
@@ -262,7 +423,7 @@ def blit_profile_badge(screen, cx, cy, circle_radius, selected_font, selected_av
         draw_profile_zombie_animated(
             screen, cx, cy, circle_radius, avatar_key=selected_avatar
         )
-    pygame.draw.circle(screen, border_color, (cx, cy), circle_radius, border_width)
+    _draw_profile_badge_ring(screen, cx, cy, circle_radius, border_color, border_width)
 
 def invalidate_maze_layer_cache():
     _maze_layer_cache["key"] = None
@@ -666,13 +827,16 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
     if mouse_pos is None:
         mouse_pos = pygame.mouse.get_pos()
     hovered = bool(mouse_pos and rect.collidepoint(mouse_pos))
-    fill = (42, 52, 70) if hovered else (18, 24, 34)
-    border = (255, 214, 72) if hovered else (64, 214, 232)
-    text_col = (255, 252, 230) if hovered else (236, 244, 252)
+    fill = (48, 62, 84) if hovered else (16, 22, 34)
+    border = (255, 220, 90) if hovered else (70, 220, 240)
+    text_col = (255, 252, 235) if hovered else (236, 246, 255)
     radius = 8 if rect.h < 32 else 10
 
-    pygame.draw.rect(screen, (6, 8, 12), rect.move(2, 3), border_radius=radius)
+    pygame.draw.rect(screen, (4, 6, 10), rect.move(2, 3), border_radius=radius)
     pygame.draw.rect(screen, fill, rect, border_radius=radius)
+    gloss = pygame.Surface((max(4, rect.w - 8), max(6, rect.h // 2 - 2)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 36 if hovered else 22))
+    screen.blit(gloss, (rect.x + 4, rect.y + 3))
     pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
 
     # Accent + chevron (réduits si bouton compact)
