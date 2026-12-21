@@ -924,13 +924,8 @@ def get_claimable_streak_milestones(login_streak, streak_claimed_milestones, acc
 
 def accounts_save_path():
     """Fichier des comptes, propre à cet ordinateur (hors du dossier du jeu)."""
-    if os.name == 'nt':
-        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
-    else:
-        base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
-    folder = os.path.join(base, 'Pacman')
-    os.makedirs(folder, exist_ok=True)
-    return os.path.join(folder, 'pacman_accounts.json')
+    from game.paths import user_data_dir
+    return os.path.join(user_data_dir(), 'pacman_accounts.json')
 
 def save_accounts_data(accounts):
     """Sauvegarde tous les comptes dans un fichier JSON local à cet ordinateur."""
