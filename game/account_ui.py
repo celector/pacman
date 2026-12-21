@@ -1213,62 +1213,77 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     return retour_button, font_button_rect, avatar_button_rect, nom_button_rect, creer_compte_button, avatar_circle_rect
 
 def _draw_unlock_all_button(screen):
-    """Bouton doré arcade en haut à droite pour tout débloquer (Font / Avatar)."""
-    rect = pygame.Rect(WINDOW_WIDTH - 205, 10, 195, 40)
+    """Bouton doré bien visible en haut à droite (Font / Avatar)."""
+    rect = pygame.Rect(WINDOW_WIDTH - 218, 8, 208, 46)
     mouse_pos = pygame.mouse.get_pos()
     hovered = rect.collidepoint(mouse_pos)
-    radius = 10
-    fill = (236, 168, 42) if hovered else (198, 132, 18)
-    border = (255, 236, 170) if hovered else (255, 210, 120)
-    pygame.draw.rect(screen, (18, 10, 4), rect.move(2, 3), border_radius=radius)
-    pygame.draw.rect(screen, fill, rect, border_radius=radius)
-    # Reflet haut
-    gloss = pygame.Surface((rect.w - 8, max(8, rect.h // 2 - 2)), pygame.SRCALPHA)
-    gloss.fill((255, 255, 255, 48 if hovered else 34))
-    screen.blit(gloss, (rect.x + 4, rect.y + 3))
-    pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
+    radius = 12
+    fill = (255, 195, 45) if hovered else (230, 150, 20)
+    fill_dark = (190, 100, 0) if hovered else (150, 80, 0)
+    border = (255, 250, 210) if hovered else (255, 230, 140)
+    pygame.draw.rect(screen, (20, 8, 0), rect.move(3, 4), border_radius=radius)
+    pygame.draw.rect(screen, fill_dark, rect, border_radius=radius)
+    top = pygame.Rect(rect.x + 2, rect.y + 2, rect.w - 4, rect.h // 2)
+    pygame.draw.rect(screen, fill, top, border_radius=radius - 2)
+    gloss = pygame.Surface((rect.w - 10, max(10, rect.h // 2 - 1)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 70 if hovered else 50))
+    screen.blit(gloss, (rect.x + 5, rect.y + 3))
+    pygame.draw.rect(screen, border, rect, 3, border_radius=radius)
+    # Petite étoile
+    pygame.draw.circle(screen, (255, 255, 220), (rect.x + 16, rect.centery), 4)
     label = render_fitted_label(
-        "TOUT DÉBLOQUER", (255, 252, 240),
-        max_width=rect.w - 14, max_height=rect.h - 8, max_size=22, min_size=11,
+        "TOUT DÉBLOQUER", (255, 255, 250),
+        max_width=rect.w - 28, max_height=rect.h - 10, max_size=24, min_size=12,
     )
-    screen.blit(label, label.get_rect(center=rect.center))
+    screen.blit(label, label.get_rect(midleft=(rect.x + 26, rect.centery)))
     return rect
 
 
 def _draw_perso_page_title(screen, label):
-    """Titre FONT / AVATAR avec halo et soulignement néon."""
-    font_title = get_game_font(68)
-    title_text = font_title.render(label, True, (255, 230, 110))
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 72))
-    glow = font_title.render(label, True, (255, 120, 200))
-    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-        g = glow.copy()
-        g.set_alpha(55)
+    """Titre FONT / AVATAR gros, halo rose/or bien visible."""
+    font_title = get_game_font(76)
+    title_text = font_title.render(label, True, (255, 236, 120))
+    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 70))
+    for dx, dy, a, col in (
+        (-3, 0, 90, (255, 70, 180)),
+        (3, 0, 90, (255, 70, 180)),
+        (0, -3, 90, (255, 70, 180)),
+        (0, 3, 90, (255, 70, 180)),
+        (-2, -2, 60, (120, 200, 255)),
+        (2, 2, 60, (120, 200, 255)),
+    ):
+        g = font_title.render(label, True, col)
+        g.set_alpha(a)
         screen.blit(g, title_rect.move(dx, dy))
-    shadow = font_title.render(label, True, (20, 6, 28))
-    screen.blit(shadow, title_rect.move(2, 3))
+    shadow = font_title.render(label, True, (18, 4, 24))
+    screen.blit(shadow, title_rect.move(3, 4))
     screen.blit(title_text, title_rect)
-    underline = pygame.Surface((min(220, title_rect.w + 40), 3), pygame.SRCALPHA)
-    underline.fill((255, 150, 210, 160))
-    screen.blit(underline, underline.get_rect(midtop=(title_rect.centerx, title_rect.bottom + 4)))
+    uw = min(260, title_rect.w + 56)
+    underline = pygame.Surface((uw, 5), pygame.SRCALPHA)
+    for x in range(uw):
+        k = abs(x - uw / 2) / (uw / 2)
+        underline.set_at((x, 2), (255, int(120 + 80 * (1 - k)), 200, int(220 * (1 - k * 0.7))))
+    screen.blit(underline, underline.get_rect(midtop=(title_rect.centerx, title_rect.bottom + 3)))
+    pygame.draw.circle(screen, (255, 180, 230), (title_rect.centerx - uw // 2, title_rect.bottom + 5), 3)
+    pygame.draw.circle(screen, (255, 180, 230), (title_rect.centerx + uw // 2, title_rect.bottom + 5), 3)
 
 
 def _draw_valider_button(screen, rect):
-    """Bouton VALIDER arcade vert, aligné sur le style RETOUR."""
+    """Bouton VALIDER vert néon bien visible."""
     mouse_pos = pygame.mouse.get_pos()
     hovered = rect.collidepoint(mouse_pos)
-    radius = 10
-    fill = (26, 170, 78) if hovered else (12, 132, 58)
-    border = (170, 255, 190) if hovered else (90, 230, 140)
-    pygame.draw.rect(screen, (4, 16, 8), rect.move(2, 3), border_radius=radius)
+    radius = 12
+    fill = (40, 200, 95) if hovered else (16, 150, 70)
+    border = (200, 255, 210) if hovered else (110, 255, 160)
+    pygame.draw.rect(screen, (0, 20, 8), rect.move(3, 4), border_radius=radius)
     pygame.draw.rect(screen, fill, rect, border_radius=radius)
-    gloss = pygame.Surface((rect.w - 8, max(8, rect.h // 2 - 2)), pygame.SRCALPHA)
-    gloss.fill((255, 255, 255, 40 if hovered else 28))
-    screen.blit(gloss, (rect.x + 4, rect.y + 3))
-    pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
+    gloss = pygame.Surface((rect.w - 10, max(10, rect.h // 2 - 1)), pygame.SRCALPHA)
+    gloss.fill((255, 255, 255, 55 if hovered else 40))
+    screen.blit(gloss, (rect.x + 5, rect.y + 3))
+    pygame.draw.rect(screen, border, rect, 3, border_radius=radius)
     label = render_fitted_label(
-        "VALIDER", (245, 255, 248),
-        max_width=rect.w - 10, max_height=rect.h - 8, max_size=28, min_size=12,
+        "VALIDER", (255, 255, 250),
+        max_width=rect.w - 12, max_height=rect.h - 10, max_size=30, min_size=12,
     )
     screen.blit(label, label.get_rect(center=rect.center))
     return rect
@@ -1303,9 +1318,15 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
             if rect.collidepoint(mouse_pos):
                 hovered_locked = (rect, font_file)
         is_selected = unlocked and active_selection is not None and font_identifier == active_selection
-        border_color = YELLOW if is_selected else ((120, 120, 130) if not unlocked else WHITE)
-        border_width = 4 if is_selected else 2
-        pygame.draw.rect(screen, border_color, rect, border_width)
+        if is_selected:
+            glow = pygame.Surface((rect.w + 8, rect.h + 8), pygame.SRCALPHA)
+            pygame.draw.rect(glow, (255, 220, 80, 90), glow.get_rect(), border_radius=6)
+            screen.blit(glow, (rect.x - 4, rect.y - 4))
+            pygame.draw.rect(screen, (255, 230, 90), rect, 4, border_radius=4)
+        elif not unlocked:
+            pygame.draw.rect(screen, (110, 100, 120), rect, 2, border_radius=4)
+        else:
+            pygame.draw.rect(screen, (220, 210, 240), rect, 2, border_radius=4)
     # Afficher un message si aucune image n'est trouvée
     if not font_option_rects:
         font_info = get_game_font(36)
@@ -1606,7 +1627,7 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
     font_row = get_game_font(26)
     font_val = get_game_font(24)
 
-    sec_sound = font_section.render("— Son —", True, (80, 220, 255))
+    sec_sound = font_section.render("Son", True, (80, 220, 255))
     screen.blit(sec_sound, sec_sound.get_rect(center=(WINDOW_WIDTH // 2, 95)))
 
     music_minus, music_plus, music_bar, music_knob = _draw_volume_slider(
@@ -1617,7 +1638,7 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
     )
 
     mobile = bool(settings.get("use_joystick"))
-    sec_label = "— Contrôles mobile —" if mobile else "— Contrôles —"
+    sec_label = "Contrôles mobile" if mobile else "Contrôles"
     sec_ctrl = font_section.render(sec_label, True, (255, 200, 80))
     screen.blit(sec_ctrl, sec_ctrl.get_rect(center=(WINDOW_WIDTH // 2, 245)))
 
