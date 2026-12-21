@@ -43,7 +43,7 @@ _BG_THEMES = {
     "settings": ((10, 14, 22), (24, 32, 48), (95, 135, 180), (175, 215, 245)),
     "tutorial": ((4, 12, 28), (10, 36, 78), (30, 155, 255), (130, 225, 255)),
     "rewards": ((4, 24, 18), (9, 54, 34), (25, 205, 120), (255, 218, 98)),
-    "perso": ((22, 7, 22), (56, 16, 48), (235, 85, 165), (255, 185, 225)),
+    "perso": ((18, 4, 28), (72, 18, 68), (255, 70, 180), (120, 230, 255)),
     "play": ((10, 6, 24), (36, 10, 48), (235, 65, 95), (90, 200, 255)),
 }
 
@@ -160,10 +160,15 @@ _THEME_SPECS = {
         "pattern": "artdeco", "pat_col": (110, 240, 170, 15), "vig": 0.50,
     },
     "perso": {
-        "stops": ((22, 6, 22), (56, 15, 50), (14, 6, 26)),
-        "nebula": (225, 75, 160),
-        "glows": ((0.24, 0.24, 0.44, (255, 95, 175), 0.28), (0.78, 0.32, 0.44, (90, 195, 255), 0.24), (0.50, 0.80, 0.44, (255, 195, 110), 0.22)),
-        "pattern": "waves", "pat_col": (255, 160, 215, 17), "vig": 0.45,
+        "stops": ((14, 2, 24), (68, 12, 62), (10, 4, 28)),
+        "nebula": (255, 70, 180),
+        "glows": (
+            (0.50, 0.18, 0.55, (255, 90, 190), 0.42),
+            (0.16, 0.40, 0.42, (80, 190, 255), 0.32),
+            (0.84, 0.42, 0.42, (255, 170, 70), 0.28),
+            (0.50, 0.86, 0.40, (180, 90, 255), 0.24),
+        ),
+        "pattern": "hex", "pat_col": (255, 130, 210, 22), "vig": 0.48,
     },
     "play": {
         "stops": ((8, 5, 22), (32, 10, 48), (6, 8, 28)),
@@ -944,42 +949,6 @@ def draw_exceptional_main_menu_background(screen, t):
             (cx - 180 + i * 2, lane_bot + 6 + i, 360 - i * 4, 12),
         )
     screen.blit(stage, (0, 0))
-
-    # Cadre arcade néon + pulse d'énergie sur les rails
-    lanes = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for ly in (lane_top, lane_bot):
-        pygame.draw.line(lanes, (15, 90, 255, 75), (16, ly), (WINDOW_WIDTH - 16, ly), 16)
-        pygame.draw.line(lanes, (70, 205, 255, 210), (16, ly), (WINDOW_WIDTH - 16, ly), 3)
-        pygame.draw.line(lanes, (190, 250, 255, 100), (16, ly - 1), (WINDOW_WIDTH - 16, ly - 1), 1)
-        # Pulse qui court sur le rail
-        pulse_x = int((t * 140 + (0 if ly == lane_top else 200)) % (WINDOW_WIDTH - 40)) + 20
-        _blit_glow(screen, pulse_x, ly, (180, 240, 255), 28, alpha=110)
-        pygame.draw.circle(lanes, (255, 255, 255, 200), (pulse_x, ly), 3)
-    for lx in (20, WINDOW_WIDTH - 20):
-        pygame.draw.line(lanes, (15, 90, 255, 60), (lx, 38), (lx, WINDOW_HEIGHT - 38), 12)
-        pygame.draw.line(lanes, (70, 205, 255, 160), (lx, 38), (lx, WINDOW_HEIGHT - 38), 2)
-        pulse_y = int((t * 110 + (0 if lx < cx else 160)) % (WINDOW_HEIGHT - 80)) + 40
-        pygame.draw.circle(lanes, (200, 245, 255, 180), (lx, pulse_y), 3)
-    for px, py in ((20, lane_top), (WINDOW_WIDTH - 20, lane_top), (20, lane_bot), (WINDOW_WIDTH - 20, lane_bot)):
-        pygame.draw.circle(lanes, (130, 235, 255, 200), (px, py), 7)
-        pygame.draw.circle(lanes, (255, 255, 255, 230), (px, py), 2)
-        # Mini radar coin
-        rr = 10 + int(3 * math.sin(t * 3 + px))
-        pygame.draw.circle(lanes, (80, 200, 255, 70), (px, py), rr, 1)
-    screen.blit(lanes, (0, 0))
-
-    # Pastilles + super-orbes sur la piste haute
-    for i in range(22):
-        px = int((i * 36 + t * 78) % (WINDOW_WIDTH - 48)) + 24
-        big = (i % 5 == 0)
-        if big:
-            blink = 0.5 + 0.5 * abs(math.sin(t * 5.2 + i))
-            _blit_glow(screen, px, lane_top, (255, 230, 90), int(20 + 10 * blink), alpha=int(110 + 60 * blink))
-            pygame.draw.circle(screen, (255, 245, 150), (px, lane_top), 7)
-            pygame.draw.circle(screen, WHITE, (px, lane_top), 3)
-        else:
-            pygame.draw.circle(screen, (255, 220, 100), (px, lane_top), 3)
-            pygame.draw.circle(screen, (255, 250, 200), (px, lane_top), 1)
 
     # Étincelles montantes depuis la scène
     spark = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
@@ -2309,71 +2278,78 @@ def _draw_tutorial_background(screen, t):
 
 
 def _draw_perso_background(screen, t):
-    """Profil / Font / Avatar — galerie violet-or plus lisible, moins chargée derrière la grille."""
+    """Profil / Font / Avatar — galerie néon violet très visible autour de la grille."""
     cx = WINDOW_WIDTH // 2
-    pulse = 0.55 + 0.45 * math.sin(t * 1.35)
+    pulse = 0.55 + 0.45 * math.sin(t * 1.6)
 
-    # Halo central doux + faisceaux discrets (laisse respirer la grille)
-    _blit_glow(screen, cx, 95, (255, 140, 210), int(160 + 18 * pulse), alpha=42)
-    _blit_glow(screen, cx, WINDOW_HEIGHT - 70, (120, 90, 200), 150, alpha=36)
+    # Gros halos + faisceaux bien visibles
+    _blit_glow(screen, cx, 70, (255, 90, 190), int(210 + 30 * pulse), alpha=78)
+    _blit_glow(screen, 40, WINDOW_HEIGHT // 2, (90, 170, 255), 120, alpha=55)
+    _blit_glow(screen, WINDOW_WIDTH - 40, WINDOW_HEIGHT // 2, (255, 140, 80), 120, alpha=50)
+    _blit_glow(screen, cx, WINDOW_HEIGHT - 40, (170, 80, 255), 180, alpha=60)
     _draw_god_rays(
-        screen, cx, 48, t, 8,
-        (255, 130, 205, 8), (110, 190, 255, 6),
-        length=420, spread=0.07, speed=0.08,
+        screen, cx, 20, t, 14,
+        (255, 110, 200, 18), (90, 200, 255, 14),
+        length=560, spread=0.12, speed=0.14,
     )
 
-    # Voile de profondeur derrière la zone de tuiles
-    veil = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    pygame.draw.rect(
-        veil, (12, 4, 18, 70),
-        (48, 108, WINDOW_WIDTH - 96, WINDOW_HEIGHT - 150),
-        border_radius=18,
-    )
-    pygame.draw.rect(
-        veil, (255, 150, 210, 28),
-        (48, 108, WINDOW_WIDTH - 96, WINDOW_HEIGHT - 150),
-        1, border_radius=18,
-    )
-    screen.blit(veil, (0, 0))
+    # Cadre gallery épais derrière les tuiles
+    panel = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+    panel_rect = pygame.Rect(36, 100, WINDOW_WIDTH - 72, WINDOW_HEIGHT - 130)
+    pygame.draw.rect(panel, (8, 2, 16, 120), panel_rect, border_radius=22)
+    pygame.draw.rect(panel, (255, 90, 190, 90), panel_rect, 3, border_radius=22)
+    pygame.draw.rect(panel, (120, 220, 255, 55), panel_rect.inflate(-10, -10), 2, border_radius=18)
+    # Liseré animé haut
+    scan_y = panel_rect.y + 8 + int((math.sin(t * 1.8) * 0.5 + 0.5) * max(8, panel_rect.h - 20))
+    pygame.draw.line(panel, (255, 180, 230, 70), (panel_rect.x + 16, scan_y), (panel_rect.right - 16, scan_y), 2)
+    screen.blit(panel, (0, 0))
 
-    # Colonnes fines en bordure (pas sur la grille)
+    # Piliers néon latéraux
     cols = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for x0 in (10, WINDOW_WIDTH - 18):
-        pygame.draw.rect(cols, (255, 140, 210, 28), (x0, 70, 8, WINDOW_HEIGHT - 130), border_radius=4)
-        pygame.draw.rect(cols, (160, 220, 255, 55), (x0 + 2, 70, 3, WINDOW_HEIGHT - 130), border_radius=2)
+    for x0, col_a, col_b in (
+        (6, (255, 80, 190), (160, 230, 255)),
+        (WINDOW_WIDTH - 20, (160, 230, 255), (255, 160, 90)),
+    ):
+        pygame.draw.rect(cols, (*col_a, 40), (x0, 55, 14, WINDOW_HEIGHT - 100), border_radius=6)
+        pygame.draw.rect(cols, (*col_b, 140), (x0 + 4, 55, 5, WINDOW_HEIGHT - 100), border_radius=3)
+        _blit_glow(screen, x0 + 7, 120, col_b, 28, alpha=70)
+        _blit_glow(screen, x0 + 7, WINDOW_HEIGHT - 100, col_a, 28, alpha=70)
     screen.blit(cols, (0, 0))
 
-    # Anneaux bas, hors grille
+    # Anneaux bas lumineux
     rings = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    for i, col in enumerate(((255, 130, 205), (110, 205, 255))):
-        r = 150 + i * 55 + int(4 * math.sin(t * 1.4 + i))
-        st = t * (0.32 if i % 2 == 0 else -0.28) + i
-        _draw_neon_arc(rings, col, (cx, WINDOW_HEIGHT + 20), r, st, st + 1.7, width=2, glow_alpha=26)
+    for i, col in enumerate(((255, 90, 190), (90, 210, 255), (255, 200, 90))):
+        r = 130 + i * 48 + int(8 * math.sin(t * 1.7 + i))
+        st = t * (0.5 if i % 2 == 0 else -0.4) + i
+        _draw_neon_arc(rings, col, (cx, WINDOW_HEIGHT + 10), r, st, st + 2.0, width=3, glow_alpha=48)
     screen.blit(rings, (0, 0))
 
-    # Bokeh uniquement en périphérie
-    bokeh_cols = ((255, 115, 190), (100, 205, 255), (255, 205, 120))
+    # Cristaux / bokeh périphérie
+    bokeh_cols = ((255, 90, 190), (90, 210, 255), (255, 200, 90), (190, 120, 255))
     perim_spots = (
-        (42, 96), (WINDOW_WIDTH - 42, 100),
-        (36, 300), (WINDOW_WIDTH - 36, 310),
-        (48, 520), (WINDOW_WIDTH - 48, 525),
-        (120, 70), (WINDOW_WIDTH - 120, 72),
+        (34, 88), (WINDOW_WIDTH - 34, 92),
+        (28, 250), (WINDOW_WIDTH - 28, 260),
+        (34, 430), (WINDOW_WIDTH - 34, 440),
+        (48, 560), (WINDOW_WIDTH - 48, 565),
+        (150, 58), (WINDOW_WIDTH - 150, 60),
     )
     for i, (bx, by) in enumerate(perim_spots):
         col = bokeh_cols[i % len(bokeh_cols)]
-        px = int(bx + math.sin(t * 0.65 + i) * 6)
-        py = int(by + math.cos(t * 0.55 + i * 1.1) * 6)
-        _blit_glow(screen, px, py, col, 16 + (i % 3) * 4, alpha=48)
-        if i % 2 == 0:
-            _draw_crystal_diamond(screen, px, py, 5, 8, col, alpha=150)
+        px = int(bx + math.sin(t * 0.9 + i) * 10)
+        py = int(by + math.cos(t * 0.75 + i * 1.2) * 10)
+        _blit_glow(screen, px, py, col, 22 + (i % 3) * 6, alpha=78)
+        _draw_crystal_diamond(screen, px, py, 7, 11, col, alpha=210)
 
-    # Particules légères
-    for i in range(22):
-        px = (i * 73 + int(math.sin(t * 0.8 + i) * 8)) % WINDOW_WIDTH
-        py = int((i * 41 + t * (10 + i % 3 * 4)) % WINDOW_HEIGHT)
-        if 90 < px < WINDOW_WIDTH - 90 and 120 < py < WINDOW_HEIGHT - 80:
+    # Étincelles
+    for i in range(36):
+        px = (i * 61 + int(math.sin(t * 1.1 + i) * 12)) % WINDOW_WIDTH
+        py = int((i * 47 + t * (14 + i % 4 * 5)) % WINDOW_HEIGHT)
+        if 70 < px < WINDOW_WIDTH - 70 and 115 < py < WINDOW_HEIGHT - 70:
             continue
-        pygame.draw.circle(screen, (255, 190, 230), (px, py), 1 + (i % 2))
+        if i % 4 == 0:
+            _draw_rewards_sparkle(screen, px, py, 5, (255, 230, 250))
+        else:
+            pygame.draw.circle(screen, (255, 180, 230), (px, py), 1 + (i % 2))
 
 
 def _draw_luxury_frame(screen, frame, frame2):
