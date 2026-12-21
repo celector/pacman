@@ -104,9 +104,9 @@ UNLOCKABLE_AVATAR_BASENAMES = (
     "avatar_15_etoile.png",
     "avatar_26_etoile_or.png",
     "avatar_28_bouclier_vert.png",
-    "avatar_56_etoile_bleue.png",
+    "avatar_56_hex_rouge.png",
     "avatar_57_lune_argent.png",
-    "avatar_58_eclat_jaune.png",
+    "avatar_58_anneau_rouge.png",
     "avatar_60_spirale_turbo.png",
 )
 
@@ -117,9 +117,9 @@ UNLOCKABLE_AVATAR_HINTS = {
     "avatar_15_etoile.png": "Pour débloquer : avoir 20 abonnés",
     "avatar_26_etoile_or.png": "Pour débloquer : avoir 50 likes sur 1 map",
     "avatar_28_bouclier_vert.png": "Pour débloquer : avoir 30 abonnés et 60 likes",
-    "avatar_56_etoile_bleue.png": "Pour débloquer : avoir 40 abonnés",
+    "avatar_56_hex_rouge.png": "Pour débloquer : avoir 40 abonnés",
     "avatar_57_lune_argent.png": "Pour débloquer : avoir 80 likes sur 1 map",
-    "avatar_58_eclat_jaune.png": "Pour débloquer : avoir 50 abonnés et 100 likes",
+    "avatar_58_anneau_rouge.png": "Pour débloquer : avoir 50 abonnés et 100 likes",
     "avatar_60_spirale_turbo.png": "Pour débloquer : avoir 100 abonnés et 500 likes",
 }
 
@@ -833,9 +833,9 @@ def _get_font_grid_surface(font_file, size=FONT_GRID_IMAGE_SIZE):
             _font_grid_surface_cache[cache_key] = None
     return _font_grid_surface_cache[cache_key]
 
-RETOUR_BTN_W = 118 * UI_SCALE
+RETOUR_BTN_W = 128 * UI_SCALE
 
-RETOUR_BTN_H = 40 * UI_SCALE
+RETOUR_BTN_H = 42 * UI_SCALE
 
 def make_retour_button_rect(x=10, y=10, *, right=False, width=None, height=None):
     """Rect du bouton retour (coin haut-gauche, ou haut-droite si right=True)."""
@@ -845,9 +845,9 @@ def make_retour_button_rect(x=10, y=10, *, right=False, width=None, height=None)
         return pygame.Rect(WINDOW_WIDTH - width - 10, y, width, height)
     return pygame.Rect(x, y, width, height)
 
-def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, y=10, label="RETOUR"):
+def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, y=10, label="< RETOUR"):
     """
-    Bouton retour arcade : plaque sombre, bord neon, chevron.
+    Bouton retour néon cyan : halo, plaque navy, double bordure, chevron.
     Retourne le Rect cliquable.
     """
     if rect is None:
@@ -855,30 +855,49 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
     if mouse_pos is None:
         mouse_pos = pygame.mouse.get_pos()
     hovered = bool(mouse_pos and rect.collidepoint(mouse_pos))
-    fill = (55, 78, 110) if hovered else (12, 20, 34)
-    border = (255, 230, 90) if hovered else (60, 235, 255)
-    text_col = (255, 255, 240) if hovered else (235, 250, 255)
-    radius = 8 if rect.h < 32 else 11
+    now = pygame.time.get_ticks() / 1000.0
+    breath = 0.55 + 0.45 * math.sin(now * (5.5 if hovered else 1.8) + rect.y * 0.02)
 
-    # Halo néon derrière le bouton
-    glow = pygame.Surface((rect.w + 10, rect.h + 10), pygame.SRCALPHA)
-    pygame.draw.rect(glow, (*border[:3], 55 if hovered else 35), glow.get_rect(), border_radius=radius + 2)
-    screen.blit(glow, (rect.x - 5, rect.y - 5))
-    pygame.draw.rect(screen, (0, 4, 10), rect.move(3, 4), border_radius=radius)
-    pygame.draw.rect(screen, fill, rect, border_radius=radius)
-    gloss = pygame.Surface((max(4, rect.w - 8), max(7, rect.h // 2 - 1)), pygame.SRCALPHA)
-    gloss.fill((255, 255, 255, 50 if hovered else 32))
-    screen.blit(gloss, (rect.x + 4, rect.y + 3))
-    pygame.draw.rect(screen, border, rect, 3, border_radius=radius)
+    fill = (42, 62, 96) if hovered else (14, 18, 36)
+    border = (255, 228, 90) if hovered else (70, 240, 255)
+    text_col = (255, 252, 230) if hovered else (235, 250, 255)
+    radius = 9 if rect.h < 34 else 12
 
-    # Accent + chevron
-    pad = max(3, rect.h // 8)
+    # Ombre
+    pygame.draw.rect(screen, (0, 2, 8), rect.move(2, 3), border_radius=radius)
+
+    # Halo néon externe
+    glow_a = int((72 if hovered else 44) + 22 * breath)
+    glow = pygame.Surface((rect.w + 22, rect.h + 22), pygame.SRCALPHA)
     pygame.draw.rect(
-        screen, border,
-        (rect.x + pad, rect.y + pad + 1, max(3, rect.h // 10), rect.h - 2 * pad - 2),
-        border_radius=2,
+        glow, (*border, glow_a),
+        glow.get_rect().inflate(-4, -4),
+        border_radius=radius + 4,
     )
-    cx = rect.x + (14 if rect.w < 90 else 24)
+    pygame.draw.rect(
+        glow, (*border, max(16, glow_a // 2)),
+        glow.get_rect(),
+        border_radius=radius + 6,
+        width=2,
+    )
+    screen.blit(glow, (rect.x - 11, rect.y - 11))
+
+    # Corps + reflet
+    pygame.draw.rect(screen, fill, rect, border_radius=radius)
+    sheen = pygame.Surface((max(4, rect.w - 6), max(6, rect.h // 2)), pygame.SRCALPHA)
+    for row in range(sheen.get_height()):
+        a = int((58 if hovered else 38) * (1.0 - row / max(1, sheen.get_height())) ** 1.35)
+        pygame.draw.line(sheen, (255, 255, 255, a), (0, row), (sheen.get_width(), row))
+    screen.blit(sheen, (rect.x + 3, rect.y + 2))
+
+    # Double bordure néon
+    pygame.draw.rect(screen, border, rect, 3 if hovered else 2, border_radius=radius)
+    inner = rect.inflate(-7, -7)
+    if inner.w > 18 and inner.h > 14:
+        pygame.draw.rect(screen, border, inner, 1, border_radius=max(5, radius - 4))
+
+    # Chevron + label (chevron dessiné, texte sans le préfixe "<")
+    cx = rect.x + (12 if rect.w < 100 else 16)
     cy = rect.centery
     arm = max(5, rect.h // 5)
     pygame.draw.lines(
@@ -886,11 +905,14 @@ def draw_retour_button(screen, rect=None, mouse_pos=None, *, right=False, x=10, 
         [(cx + arm // 2 + 1, cy - arm), (cx - arm // 2, cy), (cx + arm // 2 + 1, cy + arm)],
         3,
     )
-    font_size = 22 if rect.h < 32 else 28
-    text_x = rect.x + (28 if rect.w < 90 else 38)
-    max_w = max(12, rect.right - text_x - 6)
+    text_label = label.lstrip()
+    if text_label.startswith("<"):
+        text_label = text_label[1:].lstrip()
+    font_size = 20 if rect.h < 34 else 26
+    text_x = rect.x + (26 if rect.w < 100 else 34)
+    max_w = max(12, rect.right - text_x - 8)
     text = render_fitted_label(
-        label, text_col, max_w, max_height=max(10, rect.h - 6), max_size=font_size, min_size=12
+        text_label or "RETOUR", text_col, max_w, max_height=max(10, rect.h - 8), max_size=font_size, min_size=12
     )
     screen.blit(text, text.get_rect(midleft=(text_x, rect.centery)))
     return rect
