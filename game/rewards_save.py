@@ -89,6 +89,30 @@ def ensure_account_structure(account):
     # Normaliser les anciens avatars qui utilisaient l'image 2 (désormais supprimée)
     if account.get('selected_avatar') == 'avatar2':
         account['selected_avatar'] = 'avatar1'
+    # Hex ambre/émeraude : fichiers renommés (émeraude à gauche, ambre à droite)
+    _avatar_renames = {
+        "avatar_31_hex_ambre.png": "avatar_36_hex_ambre.png",
+        "avatar_36_hex_emeraude.png": "avatar_31_hex_emeraude.png",
+    }
+    sel = str(account.get("selected_avatar") or "")
+    for old, new in _avatar_renames.items():
+        if sel.endswith(old):
+            account["selected_avatar"] = sel[: -len(old)] + new if sel != old else new
+            break
+    owned = account.get("owned_avatars")
+    if isinstance(owned, list):
+        fixed = []
+        for item in owned:
+            s = str(item or "")
+            replaced = False
+            for old, new in _avatar_renames.items():
+                if s.endswith(old):
+                    fixed.append(s[: -len(old)] + new if s != old else new)
+                    replaced = True
+                    break
+            if not replaced:
+                fixed.append(item)
+        account["owned_avatars"] = fixed
     return account
 
 def get_today_date_str():
