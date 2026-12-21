@@ -667,21 +667,63 @@ def draw_avatar_tile_guide(screen, avatar_rects, focus_path=None, owned_avatars=
 
 def get_name_input_rect():
     """Même rectangle que le champ du menu nom."""
-    input_width = min(560, WINDOW_WIDTH - 40)
-    input_height = 50
-    return pygame.Rect((WINDOW_WIDTH - input_width) // 2, WINDOW_HEIGHT // 2 - 50, input_width, input_height)
+    input_width = min(520, WINDOW_WIDTH - 60)
+    input_height = 58
+    return pygame.Rect((WINDOW_WIDTH - input_width) // 2, WINDOW_HEIGHT // 2 - 40, input_width, input_height)
+
+
+def _draw_name_input_field(screen, input_rect, player_name="", input_active=False):
+    """Champ nom style arcade violet (pas de plaque blanche)."""
+    radius = 14
+    fill = (36, 18, 48) if input_active else (22, 12, 32)
+    border = (255, 210, 90) if input_active else (180, 80, 200)
+    glow_col = (255, 180, 70, 70) if input_active else (200, 70, 180, 45)
+    glow = pygame.Surface((input_rect.w + 16, input_rect.h + 16), pygame.SRCALPHA)
+    pygame.draw.rect(glow, glow_col, glow.get_rect(), border_radius=radius + 4)
+    screen.blit(glow, (input_rect.x - 8, input_rect.y - 8))
+    pygame.draw.rect(screen, (6, 2, 12), input_rect.move(2, 3), border_radius=radius)
+    pygame.draw.rect(screen, fill, input_rect, border_radius=radius)
+    gloss = pygame.Surface((input_rect.w - 12, max(10, input_rect.h // 2 - 2)), pygame.SRCALPHA)
+    gloss.fill((255, 120, 200, 28 if input_active else 16))
+    screen.blit(gloss, (input_rect.x + 6, input_rect.y + 4))
+    pygame.draw.rect(screen, border, input_rect, 3, border_radius=radius)
+
+    font_input = get_game_font(34)
+    display_name = player_name or ""
+    text_col = (255, 240, 210) if input_active else (210, 180, 230)
+    if display_name:
+        text_surface = font_input.render(display_name, True, text_col)
+        max_text_width = input_rect.w - 28
+        if text_surface.get_width() > max_text_width:
+            shown = display_name
+            while shown and font_input.size(shown + "…")[0] > max_text_width:
+                shown = shown[:-1]
+            text_surface = font_input.render(shown + "…", True, text_col)
+        screen.blit(text_surface, text_surface.get_rect(midleft=(input_rect.x + 16, input_rect.centery)))
+    elif not input_active:
+        hint = get_game_font(26).render("Ton pseudo…", True, (140, 100, 160))
+        screen.blit(hint, hint.get_rect(midleft=(input_rect.x + 16, input_rect.centery)))
+
+    if input_active:
+        import time
+        if int(time.time() * 2) % 2 == 0:
+            text_w = font_input.size(display_name)[0] if display_name else 0
+            cursor_x = min(input_rect.x + 16 + text_w, input_rect.right - 14)
+            pygame.draw.line(
+                screen, (255, 220, 120),
+                (cursor_x, input_rect.y + 12),
+                (cursor_x, input_rect.bottom - 12),
+                2,
+            )
+
 
 def draw_name_field_guide(screen, player_name="", input_active=True):
     """Dès l'ouverture : le tour est gris, le champ du nom reste visible."""
     field = get_name_input_rect()
     shade = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    shade.fill((28, 28, 34, 200))
+    shade.fill((20, 8, 28, 200))
     screen.blit(shade, (0, 0))
-    pygame.draw.rect(screen, WHITE if input_active else (100, 100, 100), field)
-    pygame.draw.rect(screen, YELLOW if input_active else WHITE, field, 3 if input_active else 2)
-    if player_name:
-        text = pygame.font.Font(None, 36).render(player_name, True, BLACK if input_active else WHITE)
-        screen.blit(text, (field.x + 10, field.y + 10))
+    _draw_name_input_field(screen, field, player_name=player_name, input_active=input_active)
     draw_tutorial_finger(screen, field)
     draw_start_account_hint(screen, "Pour finir, choisir un nom")
 
@@ -1104,12 +1146,6 @@ def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch
         spin=t * (2.6 if punch > 0 else 1.15),
     )
 
-    # Hint discret (pas de ronds)
-    hint_a = int(140 + 60 * abs(math.sin(t * 2.4)))
-    hint = get_game_font(22).render("Touche pour continuer", True, (255, 245, 200))
-    hint.set_alpha(hint_a)
-    screen.blit(hint, hint.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 36)))
-
     retour_button = draw_retour_button(screen)
     star_clickable_rect = pygame.Rect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
     return retour_button, star_clickable_rect
@@ -1346,69 +1382,33 @@ def draw_name_menu(screen, player_name="", input_active=False):
     """Dessine le menu de nom avec un champ de texte"""
     _draw_page_background(screen, "perso")
     _draw_perso_page_title(screen, "NOM")
-    
-    # Champ de texte
-    input_width = min(560, WINDOW_WIDTH - 40)
-    input_height = 50
-    input_x = (WINDOW_WIDTH - input_width) // 2
-    input_y = WINDOW_HEIGHT // 2 - 50
-    input_rect = pygame.Rect(input_x, input_y, input_width, input_height)
-    
-    # Couleur du champ selon si il est actif
-    if input_active:
-        input_color = WHITE
-        border_color = YELLOW
-        border_width = 3
-    else:
-        input_color = (100, 100, 100)
-        border_color = WHITE
-        border_width = 2
-    
-    pygame.draw.rect(screen, input_color, input_rect)
-    pygame.draw.rect(screen, border_color, input_rect, border_width)
-    
-    # Afficher le texte saisi (affichage tronqué si trop large, sans modifier le nom)
-    font_input = pygame.font.Font(None, 36)
-    display_name = player_name or ""
-    if display_name:
-        text_surface = font_input.render(display_name, True, BLACK if input_active else WHITE)
-        max_text_width = input_width - 20
-        if text_surface.get_width() > max_text_width:
-            shown = display_name
-            while shown and font_input.size(shown + "…")[0] > max_text_width:
-                shown = shown[:-1]
-            text_surface = font_input.render(shown + "…", True, BLACK if input_active else WHITE)
-        screen.blit(text_surface, (input_x + 10, input_y + 10))
-    
-    # Curseur clignotant si le champ est actif
-    if input_active:
-        cursor_x = input_x + 10 + (font_input.size(display_name)[0] if display_name else 0)
-        cursor_x = min(cursor_x, input_x + input_width - 12)
-        cursor_y = input_y + 10
-        # Faire clignoter le curseur (basé sur le temps)
-        import time
-        if int(time.time() * 2) % 2 == 0:
-            pygame.draw.line(screen, BLACK, (cursor_x, cursor_y), (cursor_x, cursor_y + 30), 2)
-    
-    # Instructions
-    font_instruction = pygame.font.Font(None, 24)
-    instruction_text = font_instruction.render(
-        f"Tapez votre nom (max {PLAYER_NAME_MAX} caractères) et appuyez sur Entrée pour valider",
-        True, WHITE,
+
+    input_rect = get_name_input_rect()
+    _draw_name_input_field(screen, input_rect, player_name=player_name, input_active=input_active)
+
+    # Carte d'aide sous le champ
+    tip_w = min(500, WINDOW_WIDTH - 80)
+    tip_rect = pygame.Rect((WINDOW_WIDTH - tip_w) // 2, input_rect.bottom + 28, tip_w, 70)
+    tip = pygame.Surface((tip_rect.w, tip_rect.h), pygame.SRCALPHA)
+    pygame.draw.rect(tip, (18, 8, 28, 170), tip.get_rect(), border_radius=12)
+    pygame.draw.rect(tip, (180, 70, 200, 90), tip.get_rect(), 2, border_radius=12)
+    screen.blit(tip, tip_rect.topleft)
+
+    instruction = render_fitted_label(
+        f"Tape ton nom (max {PLAYER_NAME_MAX}) puis Entrée",
+        (255, 210, 230),
+        max_width=tip_rect.w - 24,
+        max_height=28,
+        max_size=24,
+        min_size=14,
     )
-    instruction_rect = instruction_text.get_rect(center=(WINDOW_WIDTH//2, input_y + 80))
-    screen.blit(instruction_text, instruction_rect)
-    
-    # Afficher le nombre de caractères restants
-    font_counter = pygame.font.Font(None, 20)
+    screen.blit(instruction, instruction.get_rect(center=(tip_rect.centerx, tip_rect.y + 24)))
+
     remaining = PLAYER_NAME_MAX - len(player_name or "")
-    counter_text = font_counter.render(f"Caractères restants: {remaining}", True, (150, 150, 150))
-    counter_rect = counter_text.get_rect(center=(WINDOW_WIDTH//2, input_y + 110))
-    screen.blit(counter_text, counter_rect)
-    
-    # Bouton retour
+    counter = get_game_font(20).render(f"Caractères restants : {remaining}", True, (190, 140, 210))
+    screen.blit(counter, counter.get_rect(center=(tip_rect.centerx, tip_rect.y + 48)))
+
     retour_button = draw_retour_button(screen)
-    
     return retour_button, input_rect
 
 def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_avatars=None, account_index=None, all_unlocked=False):
@@ -1722,49 +1722,38 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
 def draw_music_listener_menu(screen, current_track=None):
     """Menu pour écouter les musiques du jeu."""
     _draw_music_listener_background(screen, playing=current_track is not None)
+    mouse_pos = pygame.mouse.get_pos()
     retour_button = draw_retour_button(screen)
 
-    title = get_game_font(40).render("MUSIQUE", True, (160, 220, 255))
-    screen.blit(title, title.get_rect(centerx=WINDOW_WIDTH // 2, top=16))
+    title = get_game_font(48).render("MUSIQUE", True, (160, 220, 255))
+    screen.blit(title, title.get_rect(centerx=WINDOW_WIDTH // 2, top=14))
 
     track_buttons = {}
     cols = 2
-    btn_w, btn_h = 240, 42
-    gap_x, gap_y = 16, 10
+    btn_w, btn_h = 248, 48
+    gap_x, gap_y = 14, 10
     grid_w = cols * btn_w + (cols - 1) * gap_x
     start_x = WINDOW_WIDTH // 2 - grid_w // 2
-    start_y = 96
-    rows = (len(ALL_TRACKS) + cols - 1) // cols
-    grid_h = rows * btn_h + (rows - 1) * gap_y
-    panel = pygame.Surface((grid_w + 28, grid_h + 24), pygame.SRCALPHA)
-    panel.fill((8, 10, 24, 150))
-    screen.blit(panel, (start_x - 14, start_y - 12))
-    pygame.draw.rect(
-        screen, (80, 140, 210),
-        pygame.Rect(start_x - 14, start_y - 12, grid_w + 28, grid_h + 24),
-        2, border_radius=14,
-    )
+    start_y = 88
     for i, track in enumerate(ALL_TRACKS):
         col, row = i % cols, i // cols
         rect = pygame.Rect(start_x + col * (btn_w + gap_x), start_y + row * (btn_h + gap_y), btn_w, btn_h)
         playing = current_track == track
-        pygame.draw.rect(screen, (50, 110, 70) if playing else (40, 50, 80), rect, border_radius=10)
-        pygame.draw.rect(screen, YELLOW if playing else (120, 160, 220), rect, 2, border_radius=10)
         label = TRACK_LABELS.get(track, track)
-        text = get_game_font(24).render(label, True, WHITE)
         if playing:
-            # Triangle play dessiné (▶ Unicode → rectangle)
-            tw = text.get_width()
-            tx = rect.centerx - (tw + 18) // 2
-            ty = rect.centery
-            pygame.draw.polygon(screen, YELLOW, (
-                (tx, ty - 8),
-                (tx, ty + 8),
-                (tx + 12, ty),
-            ))
-            screen.blit(text, text.get_rect(midleft=(tx + 18, ty)))
+            fill, accent = (20, 120, 80), (255, 220, 90)
         else:
-            screen.blit(text, text.get_rect(center=rect.center))
+            fill, accent = (35, 55, 110), (100, 190, 255)
+        draw_arcade_menu_button(
+            screen, rect, label,
+            fill=fill, accent=accent, font_size=24, radius=12,
+            mouse_pos=mouse_pos, pulse=playing,
+        )
+        if playing:
+            pygame.draw.polygon(
+                screen, (255, 230, 100),
+                ((rect.x + 16, rect.centery - 8), (rect.x + 16, rect.centery + 8), (rect.x + 28, rect.centery)),
+            )
         track_buttons[track] = rect
     return {"retour": retour_button, "tracks": track_buttons}
 
