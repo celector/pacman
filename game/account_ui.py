@@ -571,10 +571,11 @@ def draw_choice_button_guide(screen, button, title, caption, fill=BLUE):
     if button is None:
         return
     _draw_guide_shade(screen)
-    pygame.draw.rect(screen, fill, button)
-    pygame.draw.rect(screen, WHITE, button, 3)
-    label = pygame.font.Font(None, 48).render(title, True, WHITE)
-    screen.blit(label, label.get_rect(center=button.center))
+    draw_arcade_menu_button(
+        screen, button, title,
+        fill=(55, 28, 95), accent=(190, 90, 230),
+        font_size=48, radius=12, mouse_pos=button.center, pulse=True,
+    )
     draw_tutorial_finger(screen, button)
     draw_start_account_hint(screen, caption)
 
@@ -730,44 +731,36 @@ def draw_name_field_guide(screen, player_name="", input_active=True):
 def draw_skill_tree_menu(screen):
     """Dessine le menu de l'arbre des trophées"""
     _draw_page_background(screen, "trophy")
-    
-    # Titre sur 2 lignes
-    font_title = pygame.font.Font(None, 72)
+    mouse_pos = pygame.mouse.get_pos()
+
+    font_title = get_game_font(64)
     title_text1 = font_title.render("ARBRE DES", True, YELLOW)
     title_text2 = font_title.render("TROPHÉES", True, YELLOW)
-    title_rect1 = title_text1.get_rect(center=(WINDOW_WIDTH//2, 60))
-    title_rect2 = title_text2.get_rect(center=(WINDOW_WIDTH//2, 100))
-    screen.blit(title_text1, title_rect1)
-    screen.blit(title_text2, title_rect2)
-    
-    # Bouton retour
+    screen.blit(title_text1, title_text1.get_rect(center=(WINDOW_WIDTH // 2, 60)))
+    screen.blit(title_text2, title_text2.get_rect(center=(WINDOW_WIDTH // 2, 110)))
+
     retour_button = draw_retour_button(screen)
-    
-    # Boutons Survie / Équipement / Trophées secrets
-    font_button = pygame.font.Font(None, 42)
-    button_width = 280
-    button_height = 56
-    button_spacing = 18
+
+    button_width = 300
+    button_height = 68
+    button_spacing = 16
     start_x = WINDOW_WIDTH // 2 - button_width // 2
     start_y = WINDOW_HEIGHT // 2 - (3 * button_height + 2 * button_spacing) // 2
 
     survie_button = pygame.Rect(start_x, start_y, button_width, button_height)
-    pygame.draw.rect(screen, (0, 150, 0), survie_button)
-    pygame.draw.rect(screen, WHITE, survie_button, 3)
-    survie_text = font_button.render("Survie", True, WHITE)
-    screen.blit(survie_text, survie_text.get_rect(center=survie_button.center))
-
     equipement_button = pygame.Rect(start_x, start_y + button_height + button_spacing, button_width, button_height)
-    pygame.draw.rect(screen, (150, 100, 0), equipement_button)
-    pygame.draw.rect(screen, WHITE, equipement_button, 3)
-    equipement_text = font_button.render("Équipement", True, WHITE)
-    screen.blit(equipement_text, equipement_text.get_rect(center=equipement_button.center))
-
     secrets_button = pygame.Rect(start_x, start_y + 2 * (button_height + button_spacing), button_width, button_height)
-    pygame.draw.rect(screen, (90, 40, 140), secrets_button)
-    pygame.draw.rect(screen, WHITE, secrets_button, 3)
-    secrets_text = font_button.render("Trophées secrets", True, WHITE)
-    screen.blit(secrets_text, secrets_text.get_rect(center=secrets_button.center))
+
+    for rect, label, fill, accent, fsize in (
+        (survie_button, "Survie", (0, 120, 50), (80, 255, 140), 40),
+        (equipement_button, "Équipement", (140, 90, 15), (255, 200, 80), 36),
+        (secrets_button, "Trophées secrets", (90, 35, 140), (210, 130, 255), 32),
+    ):
+        draw_arcade_menu_button(
+            screen, rect, label,
+            fill=fill, accent=accent, font_size=fsize, radius=16,
+            mouse_pos=mouse_pos,
+        )
 
     return retour_button, survie_button, equipement_button, secrets_button
 
@@ -1246,50 +1239,52 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
         name_y = circle_y + circle_radius + 10
         screen.blit(name_text, (name_x, name_y))
     
-    # Boutons
-    font_button = pygame.font.Font(None, 48)
-    button_width = 200
-    button_height = 60
-    button_spacing = 80
-    start_y = WINDOW_HEIGHT//2 - button_height
-    
-    # Bouton "Font"
-    font_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y, button_width, button_height)
-    pygame.draw.rect(screen, BLUE, font_button_rect)
-    pygame.draw.rect(screen, WHITE, font_button_rect, 3)
-    font_text = font_button.render("Font", True, WHITE)
-    font_text_rect = font_text.get_rect(center=font_button_rect.center)
-    screen.blit(font_text, font_text_rect)
-    
-    # Bouton "Avatar"
-    avatar_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing, button_width, button_height)
-    pygame.draw.rect(screen, BLUE, avatar_button_rect)
-    pygame.draw.rect(screen, WHITE, avatar_button_rect, 3)
-    avatar_text = font_button.render("Avatar", True, WHITE)
-    avatar_text_rect = avatar_text.get_rect(center=avatar_button_rect.center)
-    screen.blit(avatar_text, avatar_text_rect)
-    
-    # Bouton "Nom"
-    nom_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 2, button_width, button_height)
-    pygame.draw.rect(screen, BLUE, nom_button_rect)
-    pygame.draw.rect(screen, WHITE, nom_button_rect, 3)
-    nom_text = font_button.render("Nom", True, WHITE)
-    nom_text_rect = nom_text.get_rect(center=nom_button_rect.center)
-    screen.blit(nom_text, nom_text_rect)
-    
+    # Boutons arcade violet (même esprit que les tuiles Avatar)
+    button_width = 220
+    button_height = 64
+    button_spacing = 82
+    start_y = WINDOW_HEIGHT // 2 - button_height
+    btn_fill = (55, 28, 95)
+    btn_accent = (190, 90, 230)
+    mouse_pos = pygame.mouse.get_pos()
+
+    font_button_rect = pygame.Rect(WINDOW_WIDTH // 2 - button_width // 2, start_y, button_width, button_height)
+    draw_arcade_menu_button(
+        screen, font_button_rect, "Font",
+        fill=btn_fill, accent=btn_accent, font_size=48, radius=12, mouse_pos=mouse_pos,
+    )
+
+    avatar_button_rect = pygame.Rect(
+        WINDOW_WIDTH // 2 - button_width // 2, start_y + button_spacing, button_width, button_height,
+    )
+    draw_arcade_menu_button(
+        screen, avatar_button_rect, "Avatar",
+        fill=btn_fill, accent=btn_accent, font_size=48, radius=12, mouse_pos=mouse_pos,
+    )
+
+    nom_button_rect = pygame.Rect(
+        WINDOW_WIDTH // 2 - button_width // 2, start_y + button_spacing * 2, button_width, button_height,
+    )
+    draw_arcade_menu_button(
+        screen, nom_button_rect, "Nom",
+        fill=btn_fill, accent=btn_accent, font_size=48, radius=12, mouse_pos=mouse_pos,
+    )
+
     # Bouton retour
     retour_button = draw_retour_button(screen)
-    
+
     # Bouton de validation — création ou édition du profil
     creer_compte_button = None
     if player_name and selected_avatar and selected_font:
-        creer_compte_button = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 3, button_width, button_height)
-        pygame.draw.rect(screen, (0, 200, 0), creer_compte_button)  # Vert
-        pygame.draw.rect(screen, WHITE, creer_compte_button, 3)
+        creer_compte_button = pygame.Rect(
+            WINDOW_WIDTH // 2 - button_width // 2, start_y + button_spacing * 3, button_width, button_height,
+        )
         action_label = "Valider" if editing_profile else "Créer le compte"
-        creer_text = font_button.render(action_label, True, WHITE)
-        creer_text_rect = creer_text.get_rect(center=creer_compte_button.center)
-        screen.blit(creer_text, creer_text_rect)
+        draw_arcade_menu_button(
+            screen, creer_compte_button, action_label,
+            fill=(20, 110, 55), accent=(80, 230, 140),
+            font_size=40, radius=12, mouse_pos=mouse_pos,
+        )
     
     return retour_button, font_button_rect, avatar_button_rect, nom_button_rect, creer_compte_button, avatar_circle_rect
 
