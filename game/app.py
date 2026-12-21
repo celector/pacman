@@ -75,6 +75,8 @@ from game.constants import (
     BLUE,
     CAPACITE_MAX_LEVEL,
     CELL_SIZE,
+    CREATIVE_ALLOWED_DAILY_EVENTS,
+    CREATIVE_ALLOWED_TROPHIES,
     DARK_BLUE,
     DEFAULT_GAME_CHARACTER,
     EQUIPMENT_TROPHY_TREE,
@@ -520,6 +522,7 @@ async def main():
     settings_binding_action = None
     settings_ui_cache = None
     mobile_layout_drag = None  # {"kind", "grab"} pendant édition photo contrôles
+    volume_slider_drag = None  # "music" | "sfx" pendant glisser du curseur volume
     daily_quests_ui_cache = None
     defis_button = None
     lives_lost_this_level = 0
@@ -1218,10 +1221,12 @@ async def main():
         current_state = GAME
         lives_lost_this_level = 0
         progress_daily_quest("play_creative", 1, save_now=True)
-        progress_daily_quest("play_games", 1, save_now=True)
         note_creative_test(level_name)
 
     def progress_daily_quest(event_name, amount=1, save_now=False):
+        # En créatif : seulement les défis qui parlent du créatif.
+        if is_creative_mode and event_name not in CREATIVE_ALLOWED_DAILY_EVENTS:
+            return
         if current_account_index is None or not (0 <= current_account_index < len(accounts)):
             return
         acc = accounts[current_account_index]
@@ -1241,7 +1246,8 @@ async def main():
 
     def unlock_trophy(trophy_id, message="Nouveau succès débloqué !"):
         nonlocal achievement_toasts, jeton_poche, crown_poche, gemme_poche
-        if is_creative_mode and trophy_id != TROPHY_SECRET_CREATEUR:
+        # En créatif : seulement les succès qui parlent du créatif.
+        if is_creative_mode and trophy_id not in CREATIVE_ALLOWED_TROPHIES:
             return
         if grant_account_trophy(accounts, current_account_index, trophy_id):
             enqueue_achievement_toast(achievement_toasts, trophy_id, message)
@@ -1486,7 +1492,8 @@ async def main():
         nonlocal ghosts_killed_level1_this_game, run_ghosts_killed, battle_pass_xp
         if current_account_index is None:
             return
-        if is_creative_mode and not creative_rewards_enabled:
+        if is_creative_mode:
+            # Le créatif ne compte pas pour les défis / succès de fantômes.
             return
         if not (0 <= current_account_index < len(accounts)):
             return
@@ -2075,7 +2082,7 @@ async def main():
             creative_levels_scroll = max(0, min(creative_levels_scroll + wheel_delta * scroll_speed, max_scroll))
         elif current_state == DAILY_REWARD_MENU:
             cur_page = (
-                default_streak_page(login_streak, streak_claimed_milestones)
+                default_streak_page(login_streak, streak_claimed_milestones, last_daily_reward_date)
                 if rewards_streak_page is None
                 else rewards_streak_page
             )
@@ -2111,6 +2118,42 @@ async def main():
             owned_accessories,
             equipped_accessories,
         )
+    avatar_rects = []
+    avatar_retour_button = None
+    boutique_exchange1_button = None
+    boutique_exchange2_button = None
+    boutique_exchange3_button = None
+    boutique_retour_button = None
+    daily_claim_button = None
+    daily_retour_button = None
+    equipement_skill_tree_retour_button = None
+    font_rects = []
+    font_retour_button = None
+    inventaire_button = None
+    jeu_button = None
+    jour_button = None
+    magasin_button = None
+    more_button = None
+    name_input_rect = None
+    name_retour_button = None
+    passe_arrow_button = None
+    passe_combat_button = None
+    passe_plus_arrow_left_button = None
+    passe_plus_buy_button = None
+    passe_plus_gain_xp_button = None
+    passe_plus_retour_button = None
+    passe_plus_reward_rects = []
+    passe_retour_button = None
+    passe_reward_rects = []
+    poche_button = None
+    skill_tree_equipement_button = None
+    skill_tree_retour_button = None
+    skill_tree_secrets_button = None
+    skill_tree_survie_button = None
+    star_retour_button = None
+    survie_skill_tree_retour_button = None
+    vente_item_rects = []
+    vente_retour_button = None
 
     running = True
     while running:
@@ -2194,6 +2237,30 @@ async def main():
                         continue
                     if current_state == SETTINGS_MENU:
                         ui = settings_ui_cache or {}
+                        # Glisser le rond / la barre de volume (appui maintenu)
+                        started_volume_drag = False
+                        for kind, bar_key, knob_key in (
+                            ("music", "music_bar", "music_knob"),
+                            ("sfx", "sfx_bar", "sfx_knob"),
+                        ):
+                            bar = ui.get(bar_key)
+                            knob = ui.get(knob_key)
+                            hit = (knob and knob.collidepoint(mouse_pos)) or (
+                                bar and bar.inflate(0, 14).collidepoint(mouse_pos)
+                            )
+                            if hit and bar is not None:
+                                volume_slider_drag = kind
+                                rel = max(0.0, min(1.0, (mouse_pos[0] - bar.x) / max(1, bar.width)))
+                                if kind == "music":
+                                    game_settings["music_volume"] = rel
+                                    music.set_volume(rel)
+                                else:
+                                    game_settings["sfx_volume"] = rel
+                                    music.set_sfx_volume(rel)
+                                started_volume_drag = True
+                                break
+                        if started_volume_drag:
+                            continue
                         photo = ui.get("mobile_photo") if ui.get("mobile_mode") else None
                         if photo:
                             kind = hit_mobile_control_preview(photo, mouse_pos)
@@ -2350,6 +2417,22 @@ async def main():
                     virtual_joystick.move(event.pos, MOUSE_POINTER_ID)
                 if (
                     current_state == SETTINGS_MENU
+                    and volume_slider_drag
+                    and pygame.mouse.get_pressed()[0]
+                ):
+                    ui = settings_ui_cache or {}
+                    bar = ui.get("music_bar" if volume_slider_drag == "music" else "sfx_bar")
+                    if bar is not None:
+                        rel = (event.pos[0] - bar.x) / max(1, bar.width)
+                        rel = max(0.0, min(1.0, rel))
+                        if volume_slider_drag == "music":
+                            game_settings["music_volume"] = rel
+                            music.set_volume(rel)
+                        else:
+                            game_settings["sfx_volume"] = rel
+                            music.set_sfx_volume(rel)
+                if (
+                    current_state == SETTINGS_MENU
                     and mobile_layout_drag
                     and pygame.mouse.get_pressed()[0]
                 ):
@@ -2393,6 +2476,11 @@ async def main():
                     creative_paint_last_cell = None
                     creative_paint_active = False
                     finished_mobile_layout_drag = False
+                    finished_volume_slider_drag = False
+                    if volume_slider_drag is not None:
+                        volume_slider_drag = None
+                        finished_volume_slider_drag = True
+                        save_settings(game_settings)
                     if mobile_layout_drag is not None:
                         mobile_layout_drag = None
                         finished_mobile_layout_drag = True
@@ -3177,13 +3265,17 @@ async def main():
                                 })
                     elif current_state == CUSTOMIZATION_MENU:
                         # Calculer les positions des boutons (même logique que dans draw_customization_menu)
-                        button_width = 200
-                        button_height = 60
-                        button_spacing = 80
-                        start_y = WINDOW_HEIGHT//2 - button_height
-                        font_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y, button_width, button_height)
-                        avatar_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing, button_width, button_height)
-                        nom_button_rect = pygame.Rect(WINDOW_WIDTH//2 - button_width//2, start_y + button_spacing * 2, button_width, button_height)
+                        button_width = 220
+                        button_height = 64
+                        button_spacing = 82
+                        start_y = WINDOW_HEIGHT // 2 - button_height
+                        font_button_rect = pygame.Rect(WINDOW_WIDTH // 2 - button_width // 2, start_y, button_width, button_height)
+                        avatar_button_rect = pygame.Rect(
+                            WINDOW_WIDTH // 2 - button_width // 2, start_y + button_spacing, button_width, button_height,
+                        )
+                        nom_button_rect = pygame.Rect(
+                            WINDOW_WIDTH // 2 - button_width // 2, start_y + button_spacing * 2, button_width, button_height,
+                        )
                         retour_button = pygame.Rect(10, 10, 100, 40)
                         
                         # Bouton "Créer le compte" - apparaît seulement si tout est choisi
@@ -4115,11 +4207,12 @@ async def main():
                                         music.play(tid)
                                     break
                     elif current_state == SETTINGS_MENU:
-                        if not finished_mobile_layout_drag:
+                        if not finished_mobile_layout_drag and not finished_volume_slider_drag:
                             ui = settings_ui_cache or {}
                             if ui.get("retour") and ui["retour"].collidepoint(mouse_pos):
                                 settings_binding_action = None
                                 mobile_layout_drag = None
+                                volume_slider_drag = None
                                 virtual_joystick.apply_layout(game_settings)
                                 current_state = MENU
                             elif ui.get("music_minus") and ui["music_minus"].collidepoint(mouse_pos):
@@ -4283,7 +4376,9 @@ async def main():
                             if not bonus_clicked:
                                 streak_nav = get_streak_nav_rects()
                                 cur_page = (
-                                    default_streak_page(login_streak, streak_claimed_milestones)
+                                    default_streak_page(
+                                        login_streak, streak_claimed_milestones, last_daily_reward_date
+                                    )
                                     if rewards_streak_page is None
                                     else rewards_streak_page
                                 )
@@ -4295,6 +4390,7 @@ async def main():
                                     for row_rect, day_req, kind in get_claimable_streak_milestones(
                                         login_streak, streak_claimed_milestones, accounts, current_account_index,
                                         streak_page=rewards_streak_page,
+                                        last_daily_reward_date=last_daily_reward_date,
                                     ):
                                         if row_rect.collidepoint(mouse_pos):
                                             rewards_star_payload = ("streak", day_req, kind)
@@ -4605,6 +4701,7 @@ async def main():
                                             auto_save_account_data(current_account_index, pouvoir_items, gadget_items, objet_items, capacite_items, inventaire_items, jeton_poche, crown_poche, bon_marche_ameliore, battle_pass_xp, battle_pass_claimed_rewards, gemme_poche, used_stars, accounts, battle_pass_plus_claimed_rewards, used_stars_plus, pass_plus_purchased)
                                     break
                     elif current_state == STAR_UPGRADE_MENU:
+                        star_retour_button = pygame.Rect(10, 10, 100, 40)
                         if star_retour_button.collidepoint(mouse_pos):
                             current_state = star_return_state or PASSE_MENU
                             star_punch_timer = 0
@@ -7179,7 +7276,6 @@ async def main():
                 _play.vulnerable_ghosts_eaten_this_game = vulnerable_ghosts_eaten_this_game
                 _play.ghost_friend_touching = ghost_friend_touching
                 _play.ghost_timers = ghost_timers
-                _play.row = row
                 step_maze(_play)
                 is_multi_map_mode = _play.is_multi_map_mode
                 level = _play.level
@@ -7235,7 +7331,6 @@ async def main():
                 vulnerable_ghosts_eaten_this_game = _play.vulnerable_ghosts_eaten_this_game
                 ghost_friend_touching = _play.ghost_friend_touching
                 ghost_timers = _play.ghost_timers
-                row = _play.row
                 game_logic_accum -= _logic_ms
                 _burst += 1
         
@@ -7765,6 +7860,42 @@ async def main():
         _draw.vulnerable_ghosts_eaten_this_game = vulnerable_ghosts_eaten_this_game
         _draw.game_retour_button = game_retour_button
         _draw.game_gadget_button = game_gadget_button
+        _draw.avatar_rects = avatar_rects
+        _draw.avatar_retour_button = avatar_retour_button
+        _draw.boutique_exchange1_button = boutique_exchange1_button
+        _draw.boutique_exchange2_button = boutique_exchange2_button
+        _draw.boutique_exchange3_button = boutique_exchange3_button
+        _draw.boutique_retour_button = boutique_retour_button
+        _draw.daily_claim_button = daily_claim_button
+        _draw.daily_retour_button = daily_retour_button
+        _draw.equipement_skill_tree_retour_button = equipement_skill_tree_retour_button
+        _draw.font_rects = font_rects
+        _draw.font_retour_button = font_retour_button
+        _draw.inventaire_button = inventaire_button
+        _draw.jeu_button = jeu_button
+        _draw.jour_button = jour_button
+        _draw.magasin_button = magasin_button
+        _draw.more_button = more_button
+        _draw.name_input_rect = name_input_rect
+        _draw.name_retour_button = name_retour_button
+        _draw.passe_arrow_button = passe_arrow_button
+        _draw.passe_combat_button = passe_combat_button
+        _draw.passe_plus_arrow_left_button = passe_plus_arrow_left_button
+        _draw.passe_plus_buy_button = passe_plus_buy_button
+        _draw.passe_plus_gain_xp_button = passe_plus_gain_xp_button
+        _draw.passe_plus_retour_button = passe_plus_retour_button
+        _draw.passe_plus_reward_rects = passe_plus_reward_rects
+        _draw.passe_retour_button = passe_retour_button
+        _draw.passe_reward_rects = passe_reward_rects
+        _draw.poche_button = poche_button
+        _draw.skill_tree_equipement_button = skill_tree_equipement_button
+        _draw.skill_tree_retour_button = skill_tree_retour_button
+        _draw.skill_tree_secrets_button = skill_tree_secrets_button
+        _draw.skill_tree_survie_button = skill_tree_survie_button
+        _draw.star_retour_button = star_retour_button
+        _draw.survie_skill_tree_retour_button = survie_skill_tree_retour_button
+        _draw.vente_item_rects = vente_item_rects
+        _draw.vente_retour_button = vente_retour_button
         draw_frame(_draw)
         account_tuto_on = _draw.account_tuto_on
         start_menu_scroll_offset = _draw.start_menu_scroll_offset
@@ -7914,6 +8045,42 @@ async def main():
         vulnerable_ghosts_eaten_this_game = _draw.vulnerable_ghosts_eaten_this_game
         game_retour_button = _draw.game_retour_button
         game_gadget_button = _draw.game_gadget_button
+        avatar_rects = _draw.avatar_rects
+        avatar_retour_button = _draw.avatar_retour_button
+        boutique_exchange1_button = _draw.boutique_exchange1_button
+        boutique_exchange2_button = _draw.boutique_exchange2_button
+        boutique_exchange3_button = _draw.boutique_exchange3_button
+        boutique_retour_button = _draw.boutique_retour_button
+        daily_claim_button = _draw.daily_claim_button
+        daily_retour_button = _draw.daily_retour_button
+        equipement_skill_tree_retour_button = _draw.equipement_skill_tree_retour_button
+        font_rects = _draw.font_rects
+        font_retour_button = _draw.font_retour_button
+        inventaire_button = _draw.inventaire_button
+        jeu_button = _draw.jeu_button
+        jour_button = _draw.jour_button
+        magasin_button = _draw.magasin_button
+        more_button = _draw.more_button
+        name_input_rect = _draw.name_input_rect
+        name_retour_button = _draw.name_retour_button
+        passe_arrow_button = _draw.passe_arrow_button
+        passe_combat_button = _draw.passe_combat_button
+        passe_plus_arrow_left_button = _draw.passe_plus_arrow_left_button
+        passe_plus_buy_button = _draw.passe_plus_buy_button
+        passe_plus_gain_xp_button = _draw.passe_plus_gain_xp_button
+        passe_plus_retour_button = _draw.passe_plus_retour_button
+        passe_plus_reward_rects = _draw.passe_plus_reward_rects
+        passe_retour_button = _draw.passe_retour_button
+        passe_reward_rects = _draw.passe_reward_rects
+        poche_button = _draw.poche_button
+        skill_tree_equipement_button = _draw.skill_tree_equipement_button
+        skill_tree_retour_button = _draw.skill_tree_retour_button
+        skill_tree_secrets_button = _draw.skill_tree_secrets_button
+        skill_tree_survie_button = _draw.skill_tree_survie_button
+        star_retour_button = _draw.star_retour_button
+        survie_skill_tree_retour_button = _draw.survie_skill_tree_retour_button
+        vente_item_rects = _draw.vente_item_rects
+        vente_retour_button = _draw.vente_retour_button
         
         update_achievement_toasts(
             achievement_toasts, music, game_settings.get("sfx_volume", 0.6)
