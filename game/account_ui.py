@@ -1308,7 +1308,7 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         if font_image is not None:
             screen.blit(font_image, rect.topleft)
         else:
-            pygame.draw.rect(screen, WHITE, rect, 2)
+            pygame.draw.rect(screen, (60, 40, 70), rect, 2, border_radius=4)
         font_identifier = normalize_font_selection(font_file)
         unlocked = is_font_unlocked(font_file, owned_fonts, account_index, all_unlocked=all_unlocked)
         if not unlocked:
@@ -1320,13 +1320,14 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
         is_selected = unlocked and active_selection is not None and font_identifier == active_selection
         if is_selected:
             glow = pygame.Surface((rect.w + 8, rect.h + 8), pygame.SRCALPHA)
-            pygame.draw.rect(glow, (255, 220, 80, 90), glow.get_rect(), border_radius=6)
+            pygame.draw.rect(glow, (255, 200, 80, 90), glow.get_rect(), border_radius=6)
             screen.blit(glow, (rect.x - 4, rect.y - 4))
-            pygame.draw.rect(screen, (255, 230, 90), rect, 4, border_radius=4)
+            pygame.draw.rect(screen, (255, 210, 70), rect, 3, border_radius=4)
         elif not unlocked:
-            pygame.draw.rect(screen, (110, 100, 120), rect, 2, border_radius=4)
+            pygame.draw.rect(screen, (90, 70, 110), rect, 2, border_radius=4)
         else:
-            pygame.draw.rect(screen, (220, 210, 240), rect, 2, border_radius=4)
+            # Bord violet discret, plus de blanc
+            pygame.draw.rect(screen, (140, 80, 160), rect, 2, border_radius=4)
     # Afficher un message si aucune image n'est trouvée
     if not font_option_rects:
         font_info = get_game_font(36)
