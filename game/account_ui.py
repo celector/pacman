@@ -69,7 +69,7 @@ from game.rewards_save import (
     STAR_RARITY_COLORS,
     STAR_RARITY_NAMES,
     draw_prize_star,
-    draw_starr_tap_pips,
+    draw_star_reveal_fx,
     normalize_star_rarity,
     save_accounts_data,
 )
@@ -1078,13 +1078,12 @@ def draw_reward_animation(screen, reward_animations):
             reward_animations.remove(anim)
 
 def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch_timer=0):
-    """Menu d'étoile façon Brawl Stars : animation, clic partout, 5 ronds en bas."""
+    """Menu d'étoile : révélation animée, clic partout (sans ronds de progression)."""
     _draw_page_background(screen, "shop")
-
-    retour_button = draw_retour_button(screen)
 
     star_rarity = normalize_star_rarity(star_rarity)
     star_color = STAR_RARITY_COLORS.get(star_rarity, (40, 210, 70))
+    rarity_name = STAR_RARITY_NAMES.get(star_rarity, "RARE")
     t = pygame.time.get_ticks() / 1000.0
     punch = max(0, int(punch_timer))
     punch_scale = 1.0 + (0.22 if punch > 0 else 0.0) * (punch / 8.0)
@@ -1093,37 +1092,25 @@ def draw_star_upgrade_menu(screen, star_rarity="rare", clicks_remaining=5, punch
     shake_y = int(((punch // 2) % 3 - 1) * 3) if punch > 0 else 0
 
     star_center_x = WINDOW_WIDTH // 2 + shake_x
-    star_center_y = WINDOW_HEIGHT // 2 - 10 + shake_y
-    star_radius = int(78 * idle_pulse * punch_scale)
+    star_center_y = WINDOW_HEIGHT // 2 - 20 + shake_y
+    star_radius = int(86 * idle_pulse * punch_scale)
 
-    # Halo lumineux sous l'étoile
-    glow = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    glow_r = star_radius + 36
-    pygame.draw.circle(glow, (*star_color, 55), (star_center_x, star_center_y), glow_r)
-    pygame.draw.circle(glow, (255, 255, 255, 28), (star_center_x, star_center_y), max(20, star_radius // 2))
-    screen.blit(glow, (0, 0))
-
+    draw_star_reveal_fx(
+        screen, star_center_x, star_center_y, star_radius, star_color, t,
+        punch=punch, label=rarity_name,
+    )
     draw_prize_star(
         screen, star_center_x, star_center_y, star_radius, star_color,
-        spin=t * (2.4 if punch > 0 else 1.1),
+        spin=t * (2.6 if punch > 0 else 1.15),
     )
 
-    # Étincelles sur punch
-    if punch > 0:
-        for i in range(10):
-            ang = t * 8 + i * (math.pi / 5)
-            dist = star_radius + 18 + (8 - punch) * 4
-            px = int(star_center_x + math.cos(ang) * dist)
-            py = int(star_center_y + math.sin(ang) * dist)
-            pygame.draw.circle(screen, star_color, (px, py), max(2, 5 - punch // 2))
+    # Hint discret (pas de ronds)
+    hint_a = int(140 + 60 * abs(math.sin(t * 2.4)))
+    hint = get_game_font(22).render("Touche pour continuer", True, (255, 245, 200))
+    hint.set_alpha(hint_a)
+    screen.blit(hint, hint.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 36)))
 
-    font_rarity = pygame.font.Font(None, 48)
-    rarity_text = font_rarity.render(STAR_RARITY_NAMES.get(star_rarity, "RARE"), True, star_color)
-    screen.blit(rarity_text, rarity_text.get_rect(center=(WINDOW_WIDTH // 2, star_center_y + star_radius + 46)))
-
-    draw_starr_tap_pips(screen, clicks_remaining, total=5, fill=star_color)
-
-    # Zone cliquable = tout l'écran (le retour est testé à part)
+    retour_button = draw_retour_button(screen)
     star_clickable_rect = pygame.Rect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
     return retour_button, star_clickable_rect
 
@@ -1455,8 +1442,15 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
                 or (sel_base and os.path.basename(path) == sel_base)
                 or _avatar_id_matches(current_selection, path)
             )
-            border_color = YELLOW if selected else ((120, 120, 130) if not unlocked else WHITE)
-            pygame.draw.rect(screen, border_color, rect, 4 if selected else 2)
+            if selected:
+                glow = pygame.Surface((rect.w + 8, rect.h + 8), pygame.SRCALPHA)
+                pygame.draw.rect(glow, (255, 200, 80, 90), glow.get_rect(), border_radius=6)
+                screen.blit(glow, (rect.x - 4, rect.y - 4))
+                pygame.draw.rect(screen, (255, 210, 70), rect, 3, border_radius=4)
+            elif not unlocked:
+                pygame.draw.rect(screen, (90, 70, 110), rect, 2, border_radius=4)
+            else:
+                pygame.draw.rect(screen, (140, 80, 160), rect, 2, border_radius=4)
     else:
         font_info = get_game_font(36)
         info_text = font_info.render("Images d'avatar non trouvées", True, WHITE)
@@ -1611,18 +1605,6 @@ def draw_settings_menu(screen, settings, binding_action=None, layout_drag_kind=N
     tr = title.get_rect(center=(WINDOW_WIDTH // 2, 52))
     screen.blit(title_shadow, tr.move(2, 2))
     screen.blit(title, tr)
-    # Soulignement néon sous le titre
-    underline_w = title.get_width() + 24
-    uy = tr.bottom + 4
-    pygame.draw.line(
-        screen, (80, 190, 255),
-        (WINDOW_WIDTH // 2 - underline_w // 2, uy),
-        (WINDOW_WIDTH // 2 + underline_w // 2, uy),
-        2,
-    )
-    pulse = 0.5 + 0.5 * math.sin(now * 2.2)
-    pygame.draw.circle(screen, (120, 220, 255), (WINDOW_WIDTH // 2 - underline_w // 2, uy), int(3 + pulse))
-    pygame.draw.circle(screen, (120, 220, 255), (WINDOW_WIDTH // 2 + underline_w // 2, uy), int(3 + pulse))
 
     font_section = get_game_font(30)
     font_row = get_game_font(26)
