@@ -104,9 +104,9 @@ UNLOCKABLE_AVATAR_BASENAMES = (
     "avatar_15_etoile.png",
     "avatar_26_etoile_or.png",
     "avatar_28_bouclier_vert.png",
-    "avatar_56_etoile_rouge.png",
+    "avatar_56_diamant_rouge.png",
     "avatar_57_lune_argent.png",
-    "avatar_58_eclat_rouge.png",
+    "avatar_58_croix_rouge.png",
     "avatar_60_spirale_turbo.png",
 )
 
@@ -117,9 +117,9 @@ UNLOCKABLE_AVATAR_HINTS = {
     "avatar_15_etoile.png": "Pour débloquer : avoir 20 abonnés",
     "avatar_26_etoile_or.png": "Pour débloquer : avoir 50 likes sur 1 map",
     "avatar_28_bouclier_vert.png": "Pour débloquer : avoir 30 abonnés et 60 likes",
-    "avatar_56_etoile_rouge.png": "Pour débloquer : avoir 40 abonnés",
+    "avatar_56_diamant_rouge.png": "Pour débloquer : avoir 40 abonnés",
     "avatar_57_lune_argent.png": "Pour débloquer : avoir 80 likes sur 1 map",
-    "avatar_58_eclat_rouge.png": "Pour débloquer : avoir 50 abonnés et 100 likes",
+    "avatar_58_croix_rouge.png": "Pour débloquer : avoir 50 abonnés et 100 likes",
     "avatar_60_spirale_turbo.png": "Pour débloquer : avoir 100 abonnés et 500 likes",
 }
 
