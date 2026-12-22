@@ -46,7 +46,7 @@ from game.assets import (
     render_fitted_label,
     render_fitted_name,
 )
-from game.backgrounds import _draw_music_listener_background, _draw_page_background
+from game.backgrounds import _draw_music_listener_background, _draw_page_background, redraw_page_frame
 from game.entities import (
     _draw_theme_star,
     _theme_lighten,
@@ -237,6 +237,10 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
     row_h = margin["row_h"]
     row_x = margin["row_x"]
 
+    # Les comptes scrollés ne doivent pas passer au-dessus du cadre néon
+    prev_clip = screen.get_clip()
+    screen.set_clip(pygame.Rect(12, 14, WINDOW_WIDTH - 24, WINDOW_HEIGHT - 28))
+
     profile_rects = []
     for slot_index, (i, account) in enumerate(display):
         col = slot_index % cols
@@ -287,51 +291,25 @@ def draw_start_menu(screen, accounts=None, current_account_index=None, scroll_of
         screen.blit(plus_text, plus_text.get_rect(center=plus_button.center))
     else:
         plus_button = None
-        footer_y = start_y + margin["rows"] * row_h - scroll_offset + 8
-        banner_w = min(WINDOW_WIDTH - 32, 500)
-        banner_rect = pygame.Rect((WINDOW_WIDTH - banner_w) // 2, footer_y, banner_w, 54)
-        banner_surf = pygame.Surface(banner_rect.size, pygame.SRCALPHA)
-        banner_surf.fill((70, 22, 26, 210))
-        screen.blit(banner_surf, banner_rect.topleft)
-        pygame.draw.rect(screen, (255, 130, 100), banner_rect, 2, border_radius=10)
-        line1 = get_game_font(22).render(
-            f"Limite atteinte : {MAX_ACCOUNTS_PER_PC} comptes max par PC",
-            True,
-            (255, 220, 110),
-        )
-        line2 = get_game_font(17).render(
-            "Maintenez un compte 1s pour le supprimer",
-            True,
-            (225, 225, 235),
-        )
-        screen.blit(line1, line1.get_rect(center=(banner_rect.centerx, banner_rect.y + 18)))
-        screen.blit(line2, line2.get_rect(center=(banner_rect.centerx, banner_rect.y + 39)))
 
-    # Compteur de comptes en haut à droite (fixe au-dessus du défilement)
-    count_label = (
-        f"{len(display)}/{MAX_ACCOUNTS_PER_PC} comptes (max)"
-        if limit_reached
-        else f"{len(display)}/{MAX_ACCOUNTS_PER_PC} comptes"
-    )
-    count_text = get_game_font(22).render(
-        count_label,
-        True,
-        (255, 215, 110) if limit_reached else WHITE,
-    )
-    pill_w = count_text.get_width() + 22
-    pill_h = 36
-    pill_rect = pygame.Rect(WINDOW_WIDTH - 12 - pill_w, 12, pill_w, pill_h)
-    pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
-    pill_surf.fill((90, 24, 28, 225) if limit_reached else (18, 24, 42, 210))
-    screen.blit(pill_surf, pill_rect.topleft)
-    pygame.draw.rect(
-        screen,
-        (255, 125, 95) if limit_reached else (140, 180, 235),
-        pill_rect,
-        2,
-        border_radius=8,
-    )
-    screen.blit(count_text, count_text.get_rect(center=pill_rect.center))
+    # Compteur uniquement à 50 comptes (limite atteinte)
+    if limit_reached:
+        count_text = get_game_font(22).render(
+            f"{MAX_ACCOUNTS_PER_PC} comptes",
+            True,
+            (255, 215, 110),
+        )
+        pill_w = count_text.get_width() + 22
+        pill_h = 36
+        pill_rect = pygame.Rect(WINDOW_WIDTH - 12 - pill_w, 12, pill_w, pill_h)
+        pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
+        pill_surf.fill((90, 24, 28, 225))
+        screen.blit(pill_surf, pill_rect.topleft)
+        pygame.draw.rect(screen, (255, 125, 95), pill_rect, 2, border_radius=8)
+        screen.blit(count_text, count_text.get_rect(center=pill_rect.center))
+
+    screen.set_clip(prev_clip)
+    redraw_page_frame(screen, "start")
 
     # Hauteur de scroll = grille 50 comptes pour atteindre la piste tout en bas
     return plus_button, profile_rects, max(margin["total_height"], margin_max["total_height"])
@@ -545,25 +523,31 @@ def draw_enter_account_guide(screen, accounts, account_index, profile_rects):
 
 def draw_account_tuto_button(screen):
     """Bouton qui lance le guide de création de compte."""
-    label = pygame.font.Font(None, 32).render("Tuto", True, BLACK)
-    rect = pygame.Rect(12, 12, label.get_width() + 28, label.get_height() + 14)
-    pygame.draw.rect(screen, YELLOW, rect, border_radius=8)
-    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
-    screen.blit(label, label.get_rect(center=rect.center))
+    mouse_pos = pygame.mouse.get_pos()
+    label = get_game_font(28).render("TUTO", True, WHITE)
+    rect = pygame.Rect(12, 12, max(100, label.get_width() + 36), 40)
+    draw_arcade_menu_button(
+        screen, rect, "TUTO",
+        fill=(170, 140, 10), accent=(255, 230, 80),
+        font_size=26, radius=10, mouse_pos=mouse_pos,
+    )
     return rect
 
 
 def draw_mobile_mode_button(screen, use_joystick=False, below_rect=None):
     """Bascule Mobile ↔ PC sur l'écran des comptes. Affiche le mode cible au clic."""
     # En PC → bouton « Mobile » ; en Mobile → bouton « PC »
-    label_text = "PC" if use_joystick else "Mobile"
-    fill = (40, 130, 90) if use_joystick else (60, 100, 180)
-    label = pygame.font.Font(None, 32).render(label_text, True, WHITE)
-    top = (below_rect.bottom + 8) if below_rect is not None else 12
-    rect = pygame.Rect(12, top, max(110, label.get_width() + 28), label.get_height() + 14)
-    pygame.draw.rect(screen, fill, rect, border_radius=8)
-    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=8)
-    screen.blit(label, label.get_rect(center=rect.center))
+    mouse_pos = pygame.mouse.get_pos()
+    label_text = "PC" if use_joystick else "MOBILE"
+    fill = (20, 110, 70) if use_joystick else (30, 70, 150)
+    accent = (90, 255, 160) if use_joystick else (90, 180, 255)
+    top = (below_rect.bottom + 10) if below_rect is not None else 12
+    rect = pygame.Rect(12, top, 120, 40)
+    draw_arcade_menu_button(
+        screen, rect, label_text,
+        fill=fill, accent=accent,
+        font_size=24, radius=10, mouse_pos=mouse_pos,
+    )
     return rect
 
 def draw_choice_button_guide(screen, button, title, caption, fill=BLUE):
@@ -832,31 +816,19 @@ def _place_trophy_tooltip_box(box_w, box_h, mouse_pos, margin=8):
     return tx, ty
 
 def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
-    """Dessine un arbre de trophées : cases carrées sur une grille."""
+    """Dessine un arbre de trophées : cases arcade sans quadrillage."""
     if unlocked_trophies is None:
         unlocked_trophies = []
     unlocked_set = set(unlocked_trophies)
 
     _draw_page_background(screen, "trophy")
 
-    font_title = pygame.font.Font(None, 48)
+    mouse_pos = pygame.mouse.get_pos()
+    font_title = get_game_font(42)
     title_text = font_title.render(title, True, YELLOW)
-    title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, 36))
-    screen.blit(title_text, title_rect)
+    screen.blit(title_text, title_text.get_rect(center=(WINDOW_WIDTH // 2, 36)))
 
     retour_button = draw_retour_button(screen)
-
-    cell = SURVIVAL_TROPHY_CELL
-    ox, oy = SURVIVAL_TROPHY_GRID_ORIGIN
-    grid_right = WINDOW_WIDTH - (WINDOW_WIDTH - ox) % cell
-    grid_bottom = WINDOW_HEIGHT - 40
-    grid_bottom -= (grid_bottom - oy) % cell
-
-    for x in range(ox, grid_right + 1, cell):
-        pygame.draw.line(screen, (38, 38, 52), (x, oy), (x, grid_bottom), 1)
-    for y in range(oy, grid_bottom + 1, cell):
-        pygame.draw.line(screen, (38, 38, 52), (ox, y), (grid_right, y), 1)
-    pygame.draw.rect(screen, (70, 70, 90), pygame.Rect(ox, oy, grid_right - ox, grid_bottom - oy), 2)
 
     def cell_center(col, row):
         rect = _survival_trophy_cell_rect(col, row)
@@ -870,13 +842,15 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
                 continue
             pcol, prow = trophy_tree[parent_id]["position"]
             parent = cell_center(pcol, prow)
-            line_color = (100, 200, 100) if parent_id in unlocked_set else (70, 70, 80)
+            unlocked_link = parent_id in unlocked_set
+            line_color = (80, 230, 120) if unlocked_link else (90, 80, 60)
             mid = (child[0], parent[1])
             pygame.draw.line(screen, line_color, parent, mid, 4)
             pygame.draw.line(screen, line_color, mid, child, 4)
 
     trophy_rects = {}
     inset = 8
+    font_name = get_game_font(18)
     for trophy_id, trophy_data in trophy_tree.items():
         col, row = trophy_data["position"]
         cell_rect = _survival_trophy_cell_rect(col, row)
@@ -884,19 +858,20 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
         is_unlocked = trophy_id in unlocked_set
         parents_unlocked = all(parent_id in unlocked_set for parent_id in trophy_data["parents"])
         is_accessible = len(trophy_data["parents"]) == 0 or parents_unlocked
+        hovered_cell = trophy_rect.collidepoint(mouse_pos)
 
         if is_unlocked:
-            trophy_color = (255, 215, 0)
-            border_color = (255, 255, 0)
+            fill, accent = (160, 120, 20), (255, 230, 90)
         elif is_accessible:
-            trophy_color = (150, 150, 150)
-            border_color = (200, 200, 200)
+            fill, accent = (70, 70, 85), (200, 200, 210)
         else:
-            trophy_color = (60, 60, 60)
-            border_color = (100, 100, 100)
+            fill, accent = (36, 34, 40), (90, 90, 100)
 
-        pygame.draw.rect(screen, trophy_color, trophy_rect)
-        pygame.draw.rect(screen, border_color, trophy_rect, 3)
+        draw_arcade_menu_button(
+            screen, trophy_rect, "",
+            fill=fill, accent=accent, radius=10,
+            mouse_pos=mouse_pos, pulse=is_unlocked or (is_accessible and hovered_cell),
+        )
 
         cx, cy = trophy_rect.center
         if is_unlocked:
@@ -910,7 +885,6 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
                 ))
             pygame.draw.polygon(screen, WHITE, star_points)
         else:
-            # Cadenas dessiné (pas un rectangle vide)
             lock_w = max(8, trophy_rect.width // 3)
             lock_h = max(7, trophy_rect.height // 4)
             lock_rect = pygame.Rect(cx - lock_w // 2, cy - lock_h // 4, lock_w, lock_h)
@@ -923,7 +897,6 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
             pygame.draw.circle(screen, (60, 60, 70), (cx, cy + 1), 2)
 
         trophy_rects[trophy_id] = cell_rect
-        font_name = pygame.font.Font(None, 18)
         name_text = font_name.render(trophy_data["name"], True, WHITE if is_unlocked else (150, 150, 150))
         name_y = min(trophy_rect.bottom + 12, WINDOW_HEIGHT - 28)
         name_rect = name_text.get_rect(center=(cx, name_y))
@@ -931,12 +904,10 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
         name_rect.y = max(4, min(name_rect.y, WINDOW_HEIGHT - name_rect.height - 4))
         screen.blit(name_text, name_rect)
 
-    mouse_pos = pygame.mouse.get_pos()
     hovered = None
     for trophy_id, rect in trophy_rects.items():
         if rect.collidepoint(mouse_pos):
             hovered = trophy_id
-            pygame.draw.rect(screen, YELLOW, rect, 3)
             break
 
     if hovered:
@@ -953,7 +924,6 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
         title_lines = _wrap_trophy_tooltip_text(font_tip_title, data.get("name", ""), max_text_w)
         desc_lines = _wrap_trophy_tooltip_text(font_tip_desc, data.get("description", ""), max_text_w)
 
-        # Limiter le nombre de lignes pour que la boîte tienne entièrement à l'écran
         line_gap = 2
         title_line_h = font_tip_title.get_height() + line_gap
         desc_line_h = font_tip_desc.get_height() + line_gap
@@ -991,8 +961,12 @@ def draw_trophy_tree_menu(screen, title, trophy_tree, unlocked_trophies=None):
         box_h = min(max_box_h, title_h + desc_h + pad * 3)
         tx, ty = _place_trophy_tooltip_box(box_w, box_h, mouse_pos, margin=margin)
         box = pygame.Rect(tx, ty, box_w, box_h)
-        pygame.draw.rect(screen, (25, 25, 35), box, border_radius=8)
-        pygame.draw.rect(screen, YELLOW if is_unlocked else (180, 180, 190), box, 2, border_radius=8)
+        draw_arcade_menu_button(
+            screen, box, "",
+            fill=(30, 28, 40),
+            accent=(255, 220, 90) if is_unlocked else (180, 180, 190),
+            radius=10, mouse_pos=(-1, -1),
+        )
 
         prev_clip = screen.get_clip()
         screen.set_clip(box.inflate(-4, -4))
@@ -1214,9 +1188,8 @@ def draw_customization_menu(screen, player_name="", selected_avatar=None, select
     # Rectangle de clic pour le cercle avatar (initialisé à None)
     avatar_circle_rect = None
     
-    # Afficher un cercle avec le fond de police et l'avatar à l'intérieur si défini
-    # (en création de compte, uniquement quand le nom, l'avatar et le fond sont tous choisis)
-    if player_name and (editing_profile or (selected_avatar and selected_font)):
+    # Aperçu à gauche seulement quand le nom, l'avatar et le fond sont tous choisis
+    if player_name and selected_avatar and selected_font:
         # Zone de profil en haut à gauche
         profile_y = 200
         profile_x = 50
@@ -1420,9 +1393,13 @@ def draw_font_menu(screen, selected_font=None, pending_font=None, owned_fonts=No
     retour_button = draw_retour_button(screen)
     unlock_all_button = _draw_unlock_all_button(screen) if has_locked else None
     
-    # Bouton Valider - apparaît seulement si une sélection temporaire existe
+    # Bouton Valider : sélection temporaire, ou fond déjà choisi et encore valide
     valider_button = None
-    if normalized_pending is not None and is_font_unlocked(pending_font, owned_fonts, account_index, all_unlocked=all_unlocked):
+    valider_font = pending_font if pending_font is not None else selected_font
+    if (
+        normalize_font_selection(valider_font) is not None
+        and is_font_unlocked(valider_font, owned_fonts, account_index, all_unlocked=all_unlocked)
+    ):
         valider_button = _draw_valider_button(screen, pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50))
 
     if hovered_locked is not None:
@@ -1494,7 +1471,8 @@ def draw_avatar_menu(screen, selected_avatar=None, pending_avatar=None, owned_av
     unlock_all_button = _draw_unlock_all_button(screen) if has_locked else None
 
     valider_button = None
-    if pending_avatar is not None and is_avatar_unlocked(pending_avatar, owned_avatars, account_index, all_unlocked=all_unlocked):
+    valider_avatar = pending_avatar if pending_avatar is not None else selected_avatar
+    if valider_avatar is not None and is_avatar_unlocked(valider_avatar, owned_avatars, account_index, all_unlocked=all_unlocked):
         valider_button = _draw_valider_button(screen, pygame.Rect(WINDOW_WIDTH - 120, WINDOW_HEIGHT - 60, 110, 50))
 
     if hovered_locked is not None:
@@ -1516,13 +1494,13 @@ def _avatar_id_matches(avatar_id, path):
             return True
     return False
 
-def _layout_avatar_row(rects, row_paths, current_y, small_size, spacing):
-    """Ajoute une ligne centrée d'avatars à rects. Retourne le y suivant."""
+def _layout_avatar_row(rects, row_paths, current_y, small_size, spacing, items_per_row=5):
+    """Ajoute une ligne d'avatars alignée sur la grille. Retourne le y suivant."""
     row_count = len(row_paths)
     if row_count <= 0:
         return current_y
-    row_w = row_count * small_size + max(0, row_count - 1) * (spacing - small_size)
-    start_x = max(10, (WINDOW_WIDTH - row_w) // 2)
+    full_w = items_per_row * small_size + max(0, items_per_row - 1) * (spacing - small_size)
+    start_x = max(10, (WINDOW_WIDTH - full_w) // 2)
     for col, path in enumerate(row_paths):
         rects[path] = pygame.Rect(start_x + col * spacing, current_y, small_size, small_size)
     return current_y + spacing
