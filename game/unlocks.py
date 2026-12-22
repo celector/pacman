@@ -185,11 +185,11 @@ def avatar_unlock_requirement_met(avatar_path, account_index=None):
         return max_likes >= 50
     if base == "avatar_28_bouclier_vert.png":
         return subs >= 30 and total_likes >= 60
-    if base == "avatar_56_hex_rouge.png":
+    if base == "avatar_56_etoile_rouge.png":
         return subs >= 40
     if base == "avatar_57_lune_argent.png":
         return max_likes >= 80
-    if base == "avatar_58_anneau_rouge.png":
+    if base == "avatar_58_eclat_rouge.png":
         return subs >= 50 and total_likes >= 100
     if base == "avatar_60_spirale_turbo.png":
         return subs >= 100 and total_likes >= 500
