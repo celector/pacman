@@ -528,7 +528,7 @@ def _draw_menu_bottom_chase(screen, t, chase_y=None):
     if chase_y is None:
         chase_y = WINDOW_HEIGHT - 56
     # Les corps sont centrés sur la piste : on les remonte pour qu'ils posent dessus
-    actor_y = chase_y - 24
+    actor_y = chase_y - 36
     tp_left = 34
     tp_right = WINDOW_WIDTH - 34
     span = max(1, tp_right - tp_left)
