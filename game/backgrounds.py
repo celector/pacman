@@ -2663,6 +2663,13 @@ def _draw_page_background(screen, theme="menu", playing=False, scroll_offset=0, 
     _draw_luxury_frame(screen, frame, frame2)
 
 
+def redraw_page_frame(screen, theme="menu"):
+    """Replace le cadre néon par-dessus le contenu (scroll des comptes, etc.)."""
+    theme = theme if theme in _BG_THEMES else "menu"
+    _, _, frame, frame2 = _BG_THEMES[theme]
+    _draw_luxury_frame(screen, frame, frame2)
+
+
 def _draw_music_listener_background(screen, playing=False):
     """Fond du menu musique (vinyles, notes, égaliseur lumineux)."""
     _draw_page_background(screen, "music", playing=playing)
